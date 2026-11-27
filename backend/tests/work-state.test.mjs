@@ -155,9 +155,9 @@ test('desktop import validates extensions, preserves fields, and backs up the co
   assert.equal(legacy.signals, undefined);
 });
 
-async function serverSetup(t) {
-  const environment = await setup(t);
-  const server = createDemoServer({ dataPath: environment.dataPath, distPath: environment.directory, loader: environment.loader });
+async function serverSetup(t, seed = source, clock = now) {
+  const environment = await setup(t, seed, { now: clock });
+  const server = createDemoServer({ dataPath: environment.dataPath, distPath: environment.directory, loader: environment.loader, now: clock });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
@@ -210,11 +210,38 @@ test('display endpoint emits exactly the shared snapshot, with bounded GET/HEAD 
   const body = await response.text();
   assert.equal(Buffer.byteLength(body), Number(response.headers.get('content-length')));
   assert.ok(Buffer.byteLength(body) <= 4096);
-  assert.deepEqual(JSON.parse(body), buildDisplaySnapshot(overview));
+  const snapshot = JSON.parse(body);
+  const expected = buildDisplaySnapshot(overview);
+  assert.match(snapshot.revision, /^goal-1:tasks4:[a-f0-9]{64}$/);
+  assert.deepEqual({ ...snapshot, revision: expected.revision }, expected);
   const head = await fetch(origin + '/api/v1/display-snapshot', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(head.headers.get('content-length'), response.headers.get('content-length'));
   assert.equal(await head.text(), '');
   assert.equal((await fetch(origin + '/api/v1/display-snapshot', { method: 'POST' })).status, 405);
+  assert.deepEqual(await readFile(dataPath), raw);
+});
+
+test('device date and revision follow local midnight independently of the saved task date', async t => {
+  let clock = Date.parse('2026-11-27T15:59:59.000Z');
+  const seed = { ...source, timezone: 'Asia/Shanghai' };
+  const { origin, read, dataPath } = await serverSetup(t, seed, () => clock);
+  const raw = await readFile(dataPath);
+  const overview = await read();
+  const readDisplay = async () => {
+    const response = await fetch(origin + '/api/v1/display-snapshot');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const header = snapshot => snapshot.commands.find(command => command[0] === 1 && command[2] === 25 && command[1] > 200)?.[5];
+  const before = await readDisplay();
+  assert.equal(header(before), 'FRI, NOV 27');
+  clock += 1000;
+  const after = await readDisplay();
+  assert.equal(header(after), 'SAT, NOV 28');
+  assert.notEqual(after.revision, before.revision);
+  assert.equal((await readDisplay()).revision, after.revision);
+  assert.equal((await read()).revision, overview.revision);
+  assert.equal((await read()).date, seed.date);
   assert.deepEqual(await readFile(dataPath), raw);
 });

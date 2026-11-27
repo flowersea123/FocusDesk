@@ -21,7 +21,7 @@ import { getServerInfo } from './network-info.ts';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointStore } from './checkpoint-store.ts';
 import { checkPrivateRequest, createCheckpointHttp, privateInput, privateJson } from './checkpoint-http.ts';
-import { CalendarError } from '../../contracts/calendar.ts';
+import { calendarDay, CalendarError } from '../../contracts/calendar.ts';
 import { createScreenObservationService } from './screen-observation.ts';
 import { createForegroundRecorder, type RecorderOptions } from './foreground-recorder.ts';
 import { createRecorderHttp } from './recorder-http.ts';
@@ -242,7 +242,11 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
               snapshot.revision = 'project:' + createHash('sha256')
                 .update(snapshot.layout_version).update(JSON.stringify(snapshot.commands)).digest('hex');
               payload = snapshot;
-            } else payload = buildDisplaySnapshot(overview);
+            } else {
+              const date = calendarDay((now ?? Date.now)(), overview.timezone);
+              const revision = createHash('sha256').update(date).update(overview.revision).digest('hex');
+              payload = buildDisplaySnapshot({ ...overview, date, revision });
+            }
           } else {
             const view = new URLSearchParams(request.url?.split('?')[1]).get('view');
             const legacyDevice = view === 'device' || (view !== 'workspace' && !isLoopback(request.socket.remoteAddress));
