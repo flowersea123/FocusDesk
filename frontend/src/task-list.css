@@ -10,7 +10,16 @@
   min-width: 0; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .task-check-hit { display: inline-grid; place-items: center; min-height: 40px; min-width: 30px; cursor: pointer; }
 .task-check-hit input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent, #6650a5); cursor: pointer; }
-.task-row-actions, .task-compose-actions { display: flex; align-items: center; gap: 2px; }
+.task-row-actions, .task-compose-actions, .task-order-actions { display: flex; align-items: center; gap: 2px; }
+.task-order-actions { margin-inline-end: 4px; }
+.task-list-control .task-order-actions .task-grip[draggable=true] { cursor: grab; }
+.desk-tasks.task-items > .task-row[data-drop-target=true] {
+  background: var(--yellow-soft, #fff9e2); box-shadow: inset 3px 0 var(--red, #d22020);
+}
+@media (max-width: 600px) {
+  .desk-tasks.task-items > .task-row:has(.task-order-actions) { grid-template-columns: auto minmax(0, 1fr); }
+  .desk-tasks.task-items > .task-row:has(.task-order-actions) > .task-row-actions { grid-column: 2 / -1; flex-wrap: wrap; }
+}
 .task-list-control :is(.task-row-actions, .task-compose-actions, .task-list-notice, .task-form-conflict) button, .task-list-control .task-add {
   min-height: 36px; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; }
 .task-list-control .task-row-actions button { display: inline-grid; place-items: center; width: 40px; min-width: 40px; height: 40px;

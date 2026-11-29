@@ -3,7 +3,7 @@
 用于浏览器 Mock 与本地联网 Demo 的统一类型、运行时校验和固定样例。用户已授权直接完成本轮服务，不再等待 B；本目录只维护契约，服务实现位于 `backend/`。语义规范见 [API_CONTRACT.md](../docs/API_CONTRACT.md)。
 
 - `daily-overview.ts`：`DailyOverview` / `Task` 类型、`parseDailyOverview`、`parseDailyOverviewText` 和容量常量。
-- `focus-update.ts`：固定 25 分钟专注的 start/stop 写请求；`DailyOverview.focus` 为可选兼容扩展，缺失/null 表示总览。
+- `focus-update.ts`：支持可选分钟数的专注 start/stop 写请求，默认 25 分钟；`DailyOverview.focus` 为可选兼容扩展，缺失/null 表示总览。
 - `fixtures/focus.json`：英文专注快照，结束时间跨越上海本地午夜，供前端/固件一致性验证。
 - `fixtures/today.json`：固定演示日期 2026-11-02，含 todo/done。
 - `fixtures/empty.json`：合法空列表。

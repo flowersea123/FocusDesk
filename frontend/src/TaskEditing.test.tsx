@@ -28,6 +28,25 @@ function focusSecond(data: DailyOverview) {
 }
 
 describe('task rows', () => {
+  it('persists native drag and keyboard moves with the latest revision', async () => {
+    const data = initial();
+    const [first, middle, last] = data.tasks;
+    const save = saving(data);
+    render(<TaskEditor overview={data} saving={false} onSave={save} />);
+    const list = screen.getByRole('list', { name: '今日任务顺序' });
+    const originalRows = within(list).getAllByRole('listitem');
+    const dataTransfer = { setData: vi.fn(), effectAllowed: 'none', dropEffect: 'none' };
+    fireEvent.dragStart(button('调整 ' + last.title + ' 的位置'), { dataTransfer });
+    fireEvent.dragOver(originalRows[0], { dataTransfer });
+    expect(originalRows[0]).toHaveAttribute('data-drop-target', 'true');
+    await act(async () => { fireEvent.drop(originalRows[0], { dataTransfer }); });
+    expect(save.mock.calls[0][0]).toEqual({ revision: data.revision, tasks: [last, first, middle] });
+    expect(within(list).getAllByRole('listitem')[0]).toHaveAttribute('data-task-id', last.id);
+    await key(button('调整 ' + last.title + ' 的位置'), 'ArrowDown');
+    expect(save.mock.calls[1][0]).toEqual({ revision: 'saved-1', tasks: [first, last, middle] });
+    expect(button('调整 ' + last.title + ' 的位置')).toHaveFocus();
+  });
+
   it('renames in place, previews edits, and persists completion immediately with stable IDs and due dates', async () => {
     const data = focusSecond(initial()); const save = saving(data); const preview = vi.fn();
     const row = data.tasks[1];

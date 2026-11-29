@@ -6,7 +6,13 @@ export const MAX_TASKS = 10;
 export const SCHEMA_VERSION = '1.0';
 
 export type TaskStatus = 'todo' | 'done';
-export const FOCUS_DURATION_MS = 25 * 60 * 1000;
+export const DEFAULT_FOCUS_MINUTES = 25;
+export const MAX_FOCUS_MINUTES = 1440;
+export const FOCUS_DURATION_MS = DEFAULT_FOCUS_MINUTES * 60_000;
+
+export function isFocusDurationMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_FOCUS_MINUTES;
+}
 
 export interface FocusSession {
   task_id: string;
@@ -165,8 +171,8 @@ export function parseDailyOverview(input: unknown): DailyOverview {
       // Canonical millisecond precision keeps browser/device validation equal.
       const canonical = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
       if (!canonical.test(started_at) || !canonical.test(ends_at) ||
-          Date.parse(ends_at) - Date.parse(started_at) !== FOCUS_DURATION_MS) {
-        fail('focus must contain canonical UTC timestamps exactly 25 minutes apart');
+          !isFocusDurationMinutes((Date.parse(ends_at) - Date.parse(started_at)) / 60_000)) {
+        fail(`focus must contain canonical UTC timestamps 1 to ${MAX_FOCUS_MINUTES} whole minutes apart`);
       }
       if (!tasks.some(task => task.id === task_id && task.status === 'todo')) {
         fail('focus.task_id must reference an unfinished task');

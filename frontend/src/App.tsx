@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Task } from '../../contracts/daily-overview';
+import { DEFAULT_FOCUS_MINUTES, isFocusDurationMinutes, type Task } from '../../contracts/daily-overview';
 import { createConfiguredSource, type DemoScenario, type OverviewSource } from './data/overview-source';
 import { useOverview } from './data/use-overview';
+import { useWorkspaceDay } from './data/workspace-clock';
 import { CheckpointWorkspace } from './CheckpointWorkspace';
 import { RecorderButton, RecorderFeedback, RecorderStatusLine, useForegroundRecorder } from './ForegroundRecord';
 import DailyReview from './DailyReview';
@@ -89,6 +90,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   const [taskDraft, setTaskDraft] = useState<Task[] | null>(null);
   const [suggestionDraft, setSuggestionDraft] = useState<string | null>(null);
   const { overview, loading, error, lastRead, saving, reload, saveTasks, saveFocus, saveAISuggestion } = useOverview(source, scenario);
+  const [focusMinutes, setFocusMinutes] = useState(DEFAULT_FOCUS_MINUTES);
   const [digestOpen, setDigestOpen] = useState(false);
   const [chosenTask, chooseTask] = useState('');
   const tasks = overview?.tasks ?? [];
@@ -104,7 +106,8 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   const local = !mock && Boolean(source.updateTasks);
   const reviewKey = (overview?.revision ?? '') + ':' + checkpointVersion;
   const activity = useFocusReview({ active: !!overview && !!source.localWorkspace && view === 'today', focus:overview?.focus, refreshKey: reviewKey });
-  const activityDate = activity.review?.date ?? overview?.date;
+  const currentDay = useWorkspaceDay(mock ? undefined : overview?.timezone);
+  const workspaceDate = currentDay ?? overview?.date;
   const next = useMemo(() => overview && source.localWorkspace ? nextAction(overview, activity.review) : null,
     [overview, source.localWorkspace, activity.review]);
   const [revealApp, setRevealApp] = useState<{ name: string; request: number; date: string } | null>(null);
@@ -124,8 +127,11 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
     requestAnimationFrame(() => document.getElementById('project-progress')?.focus());
   }
   async function startRecommended(task: Task) {
-    if (!overview) return;
-    await saveFocus({ action: 'start', revision: overview.revision, task_id: task.id });
+    if (!overview || !isFocusDurationMinutes(focusMinutes)) return;
+    await saveFocus({
+      action: 'start', revision: overview.revision, task_id: task.id,
+      ...(focusMinutes === DEFAULT_FOCUS_MINUTES ? {} : { duration_minutes: focusMinutes }),
+    });
     chooseTask(task.id);
   }
   const showView = useCallback((next: View) => {
@@ -198,7 +204,10 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
     return { ...overview, tasks, focus, ...(suggestionDraft === null ? {} : { ai_suggestion: suggestionDraft }) };
   }, [overview, taskDraft, suggestionDraft]);
 
-  const focusPanel = overview && <FocusPanel overview={overview} saving={saving} preferredTaskId={selected?.status === 'todo' ? selected.id : next?.task?.id} onTaskSelect={chooseTask} onSave={source.updateFocus ? saveFocus : undefined} />;
+  const focusPanel = overview && <FocusPanel overview={overview} saving={saving}
+    preferredTaskId={selected?.status === 'todo' ? selected.id : next?.task?.id}
+    onTaskSelect={chooseTask} onSave={source.updateFocus ? saveFocus : undefined}
+    durationMinutes={focusMinutes} onDurationChange={setFocusMinutes} />;
   return <div className="dashboard">
     <a className="desk-skip" href="#workspace">跳至工作台</a>
     <header className="desk-header" ref={header} data-open={navOpen}>
@@ -237,9 +246,9 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           {activity.review && <div><dt>今日专注</dt><dd>{formatActivityDuration(activity.review.totalSeconds)}</dd></div>}
           {activity.review && <div><dt>已记录前台</dt><dd>{formatActivityDuration((activity.review.appSessions ?? []).reduce((sum, item) => sum + item.seconds, 0))}</dd></div>}
           {overview && <div><dt>已完成任务</dt><dd>{completed} / {count}</dd></div>}
-          {activityDate && <div className="desk-masthead-date">
-            <dt>{dateFormat.format(new Date(activityDate + 'T12:00:00Z'))}</dt>
-            <dd><time dateTime={activityDate}>{activityDate}</time></dd>
+          {workspaceDate && <div className="desk-masthead-date">
+            <dt>{dateFormat.format(new Date(workspaceDate + 'T12:00:00Z'))}</dt>
+            <dd><time dateTime={workspaceDate}>{workspaceDate}</time></dd>
           </div>}
         </dl>}
         <button type="button" className="desk-reload" disabled={loading || saving} onClick={() => { reload(); activity.refresh(); }} title="重新读取" aria-label="重新读取">
@@ -282,12 +291,12 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           {source.localWorkspace && <div className="desk-project">
             <ProjectProgress overview={overview} selected={selected} manual={!!manual} onFollow={() => chooseTask('')}
               recorder={recorder} refreshKey={checkpointVersion} data={progress} onData={setProgress} onChange={checkpointsChanged} />
-            {overview && <NextTask overview={overview} next={next} saving={saving} onStart={source.updateFocus ? startRecommended : undefined}
+            {overview && <NextTask overview={overview} next={next} saving={saving} durationMinutes={focusMinutes} onStart={source.updateFocus ? startRecommended : undefined}
               onInspect={task => inspectTask(task.id)} onApp={inspectApp} onHistory={inspectHistory} />}
           </div>}
           <aside className="desk-device" aria-label="专注与设备">
             {focusPanel}
-            <EpaperPreview overview={previewOverview} project={pinned} onUnpin={restoreOverview} draft={taskDraft !== null || suggestionDraft !== null} />
+            <EpaperPreview overview={previewOverview} displayDate={workspaceDate} project={pinned} onUnpin={restoreOverview} draft={taskDraft !== null || suggestionDraft !== null} />
           </aside>
           {source.localWorkspace && overview && <div className="desk-activity">
             <ActivityTimeline recorder={recorder} review={activity.review} tasks={tasks}
@@ -310,7 +319,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           <div><span>{error ? '上次成功版本' : '数据版本'}</span><code>{overview?.revision ?? '等待读取'}</code></div>
           <div><span>最近读取</span>{lastRead ? lastRead.toLocaleTimeString('zh-CN', { hour12: false }) : '尚无记录'}</div>
         </div>
-        <p>{mock ? '合成任务使用固定演示日期。' : '工作台日期取自任务文件。'}{overview && ` ${overview.date} · ${overview.timezone}`}</p>
+        <p>{mock ? '合成任务使用固定演示日期。' : '工作台日期按 Hub 时区显示。'}{overview && ` ${workspaceDate} · ${overview.timezone}`}</p>
         {mock && <div className="scenario-options" role="group" aria-label="切换演示样例">{scenarios.map(item =>
           <button type="button" key={item.value} onClick={() => setScenario(item.value)} aria-pressed={scenario === item.value}>{item.label}</button>)}</div>}
       </details>

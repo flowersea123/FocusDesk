@@ -71,6 +71,7 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
   const [focusKey, setFocusKey] = useState('');
+  const [drag, setDrag] = useState<{ taskId: string; targetId?: string } | null>(null);
   const group = useRef<HTMLDivElement>(null);
   const writing = useRef(false);
   const alive = useRef(true);
@@ -202,6 +203,17 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
     }
     setFailure(''); setFailedRevision(''); setFocusKey('input');
   }
+  async function move(taskId: string, target: number, refocus = false) {
+    const index = tasks.findIndex(task => task.id === taskId);
+    if (locked || index < 0 || index === target || target < 0 || target >= tasks.length) return;
+    const next = tasks.slice();
+    const [task] = next.splice(index, 1);
+    next.splice(target, 0, task);
+    if (await persist(next)) {
+      setMessage('任务已移到第 ' + (target + 1) + ' 位。');
+      if (refocus) setFocusKey('move:' + taskId);
+    }
+  }
   async function toggle(task: Task) {
     if (locked) return;
     const status = task.status === 'done' ? 'todo' : 'done';
@@ -285,13 +297,27 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
       <small className={full ? undefined : 'task-shortcut-note'}>{full ? '已达 ' + MAX_TASKS + ' 项上限' : '任务行内按 Shift + Enter 插入'}</small>
     </div>}
     {tasks.length === 0 && !draft && <p className="desk-empty">今天没有安排的任务</p>}
-    <ul className="desk-tasks task-items">{tasks.map(task => {
+    <ul className="desk-tasks task-items" aria-label="今日任务顺序">{tasks.map((task, index) => {
       const status = statuses?.find(item => item.taskId === task.id);
       const reading = readingLocation(status);
       const done = task.status === 'done';
       const selected = !!onSelect && selectedId === task.id;
       const editing = draft?.kind === 'edit' && draft.id === task.id;
-      return <Fragment key={task.id}><li className={'task-row' + (done ? ' task-done' : '')} data-task-id={task.id} data-selected={selected || undefined}>
+      return <Fragment key={task.id}><li className={'task-row' + (done ? ' task-done' : '')}
+        data-task-id={task.id} data-selected={selected || undefined}
+        data-drop-target={!locked && drag?.targetId === task.id && drag.taskId !== task.id || undefined}
+        onDragOver={event => {
+          if (locked || !drag) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          if (drag.targetId !== task.id) setDrag({ taskId: drag.taskId, targetId: task.id });
+        }}
+        onDrop={event => {
+          if (locked || !drag) return;
+          event.preventDefault();
+          setDrag(null);
+          void move(drag.taskId, index);
+        }}>
         {editing ? compose() : <>
           {onSave ? <label className="task-check-hit" title={current.focus?.task_id === task.id ? '完成此任务会结束当前专注计时' : undefined}><input type="checkbox" aria-label={task.title + ' 已完成'} checked={done} disabled={locked}
             data-task-focus={'check:' + task.id} onChange={() => void toggle(task)} /></label> :
@@ -309,6 +335,25 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
             </div>
           </div>
           {onSave && <div className="task-row-actions">
+            {tasks.length > 1 && <div className="task-order-actions">
+              <button type="button" className="task-grip" aria-label={'调整 ' + task.title + ' 的位置'}
+                aria-keyshortcuts="ArrowUp ArrowDown" title="拖动调整顺序，或按上下方向键"
+                disabled={locked} draggable={!locked} data-task-focus={'move:' + task.id}
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('application/x-focusdesk-task', task.id);
+                  setDrag({ taskId: task.id });
+                }} onDragEnd={() => setDrag(null)}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  void move(task.id, index + (event.key === 'ArrowUp' ? -1 : 1), true);
+                }}>⠿</button>
+              <button type="button" aria-label={'上移 ' + task.title} title="上移任务"
+                disabled={locked || index === 0} onClick={() => void move(task.id, index - 1, true)}>↑</button>
+              <button type="button" aria-label={'下移 ' + task.title} title="下移任务"
+                disabled={locked || index === tasks.length - 1} onClick={() => void move(task.id, index + 1, true)}>↓</button>
+            </div>}
             <button type="button" disabled={locked} data-task-focus={'edit:' + task.id} aria-label={'编辑 ' + task.title} title="编辑任务"
               onClick={() => openDraft('edit', task, 'edit:' + task.id)}><TaskIcon action="edit" /></button>
             <button type="button" disabled={locked || full} data-task-focus={'add:' + task.id} aria-label={'在 ' + task.title + ' 后添加任务'}

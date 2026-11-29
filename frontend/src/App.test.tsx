@@ -121,6 +121,23 @@ describe('Dashboard', () => {
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
   });
 
+  it('shows the current Hub day in the header and preview and updates both at Shanghai midnight', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T15:59:59.000Z'));
+    const data = { ...parseDailyOverview(today), timezone: 'Asia/Shanghai' };
+    const read = vi.fn().mockResolvedValue(data);
+    render(<App source={{ kind: 'http', read }} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText('2026-11-29', { selector: 'time' })).toBeVisible();
+    expect(document.getElementById('preview-transcript')).toHaveTextContent('SUN, NOV 29');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(screen.getByText('2026-11-30', { selector: 'time' })).toBeVisible();
+    expect(document.getElementById('preview-transcript')).toHaveTextContent('MON, NOV 30');
+    expect(screen.getAllByText(data.tasks[0].title).length).toBeGreaterThan(0);
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it('shows initial loading, then an explicit failure without inventing empty data, and supports retry', async () => {
     let rejectRead!: (reason: Error) => void;
     const read = vi.fn<OverviewSource['read']>()
@@ -142,7 +159,7 @@ describe('Dashboard', () => {
     render(<App source={source} />);
     await screen.findAllByText(today.tasks[0].title);
     expect(screen.getByText('只读 Hub')).toBeVisible();
-    expect(screen.getByText(/工作台日期取自任务文件/)).toBeInTheDocument();
+    expect(screen.getByText(/工作台日期按 Hub 时区显示/)).toBeInTheDocument();
     expect(screen.getByText(/请在本机打开 FocusDesk 编辑任务/)).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Mail' })).not.toBeInTheDocument();
     expect(screen.queryByText(/尚待成员 B/)).not.toBeInTheDocument();

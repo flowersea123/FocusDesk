@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { open, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { FOCUS_DURATION_MS, MAX_OVERVIEW_BYTES, type DailyOverview, type FocusSession } from '../../contracts/daily-overview.ts';
+import { FOCUS_DURATION_MS, isFocusDurationMinutes, MAX_OVERVIEW_BYTES, type DailyOverview, type FocusSession } from '../../contracts/daily-overview.ts';
 import { createAiActivityJournal } from './ai-activity.ts';
 import { summarizeReview } from '../../contracts/focus-review.ts';
 import type { ReviewObservation, FocusReview, ReviewExperiment, ReviewSegment } from '../../contracts/focus-review.ts';
@@ -24,6 +24,7 @@ interface Segment {
   taskId: string;
   title: string;
   start: number; // Original Hub timer, kept for idempotent reconciliation.
+  plannedEnd?: number; // Absent in the original fixed-duration journal.
   from: number;  // Time covered by the recorder.
   seen: number;  // Last durable observation or actual end.
   end: Exclude<ReviewSegment['end'], 'continued'>;
@@ -56,10 +57,15 @@ function validTime(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) < 8.64e15 - RETENTION;
 }
 
+function segmentEnd(segment: Segment): number {
+  return segment.plannedEnd ?? segment.start + FOCUS_DURATION_MS;
+}
+
 function validSegment(s: Segment): boolean {
   return s && typeof s.taskId === 'string' && typeof s.title === 'string' &&
     validTime(s.start) && validTime(s.from) && validTime(s.seen) &&
-    s.start <= s.from && s.from <= s.seen && s.seen <= s.start + FOCUS_DURATION_MS &&
+    (s.plannedEnd === undefined || (validTime(s.plannedEnd) && isFocusDurationMinutes((s.plannedEnd - s.start) / 60_000))) &&
+    s.start <= s.from && s.from <= s.seen && s.seen <= segmentEnd(s) &&
     ['running', 'stopped', 'expired', 'unobserved'].includes(s.end);
 }
 
@@ -174,7 +180,7 @@ export function createFocusReview(dataPath: string, { now = Date.now }: { now?: 
     try {
       const raw: FocusSession | undefined = (await readSmallFile(dataPath, MAX_OVERVIEW_BYTES)).focus;
       return raw?.task_id === active.taskId && Date.parse(raw.started_at) === active.start &&
-        Date.parse(raw.ends_at) === active.start + FOCUS_DURATION_MS;
+        Date.parse(raw.ends_at) === segmentEnd(active);
     } catch { return false; }
   }
 
@@ -203,12 +209,13 @@ export function createFocusReview(dataPath: string, { now = Date.now }: { now?: 
         latestZone = overview.timezone;
         const focus = overview.focus;
         const start = focus ? Date.parse(focus.started_at) : NaN;
+        const plannedEnd = focus ? Date.parse(focus.ends_at) : NaN;
         const last = data.sessions.at(-1);
         const same = Boolean(last && focus && last.taskId === focus.task_id && last.start === start);
         let changed = false;
         const sessions = data.sessions.slice();
         if (last?.end === 'running') {
-          const expires = last.start + FOCUS_DURATION_MS;
+          const expires = segmentEnd(last);
           if (same && at < expires) {
             if (at - last.seen >= CHECKPOINT_MS) {
               sessions[sessions.length - 1] = { ...last, seen: at };
@@ -223,11 +230,11 @@ export function createFocusReview(dataPath: string, { now = Date.now }: { now?: 
             changed = true;
           }
         }
-        if (focus && !same && start <= at && at < Date.parse(focus.ends_at) && !sessions.some(s => s.start === start && s.taskId === focus.task_id)) {
+        if (focus && !same && start <= at && at < plannedEnd && !sessions.some(s => s.start === start && s.taskId === focus.task_id)) {
           const from = start < data.since && cause !== 'start' ? at : Math.max(start, data.since);
           sessions.push({
             taskId: focus.task_id, title: overview.tasks.find(t => t.id === focus.task_id)?.title ?? focus.task_id,
-            start, from, seen: Math.max(from, at), end: 'running',
+            start, plannedEnd, from, seen: Math.max(from, at), end: 'running',
           });
           changed = true;
         }
@@ -252,13 +259,14 @@ export function createFocusReview(dataPath: string, { now = Date.now }: { now?: 
         let elapsed = 0;
         for (const s of data.sessions) {
           const from = Math.max(s.from, begin, floor);
-          const until = s.end === 'running' && reconciled ? Math.max(s.seen, Math.min(at, s.start + FOCUS_DURATION_MS)) : s.seen;
+          const expires = segmentEnd(s);
+          const until = s.end === 'running' && reconciled ? Math.max(s.seen, Math.min(at, expires)) : s.seen;
           const to = Math.min(until, end);
           if (to < from || (to === from && (s.from !== from || s.from < begin || s.from >= end))) continue;
           elapsed += to - from;
           sessions.push({ taskId: s.taskId, title: s.title, from: iso(from), to: iso(to), seconds: Math.floor((to - from) / 1000),
             end: until > end ? 'continued' : s.end === 'running' && !reconciled ? 'unobserved' :
-              s.end === 'running' && at >= s.start + FOCUS_DURATION_MS ? 'expired' : s.end });
+              s.end === 'running' && at >= expires ? 'expired' : s.end });
         }
         const dailyObservations = observations.filter(o => typeof o.summary === 'string' && o.summary.trim() &&
           Date.parse(o.at) >= begin && Date.parse(o.at) < end && Date.parse(o.at) <= at)

@@ -21,7 +21,13 @@ const sampleTasks: Task[] = [
   'Prepare tomorrow’s outline', 'Organize research notes', 'Reply to project feedback',
 ].map((title, index) => ({ id: `preview-${index}`, title, status: 'todo', due_at: null }));
 
-export default function EpaperPreview({ overview, draft, project, onUnpin }: { overview: DailyOverview | null; draft: boolean; project?: ProjectStatus | null; onUnpin?: () => Promise<void> }) {
+export default function EpaperPreview({ overview, displayDate, draft, project, onUnpin }: {
+  overview: DailyOverview | null;
+  displayDate?: string;
+  draft: boolean;
+  project?: ProjectStatus | null;
+  onUnpin?: () => Promise<void>;
+}) {
   const [sample, setSample] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +45,7 @@ export default function EpaperPreview({ overview, draft, project, onUnpin }: { o
   const ordered = priority ? [priority, ...pending.filter(task => task.id !== priority.id)] : [];
   const visible = ordered.slice(0, DISPLAY_TASK_LIMIT).map(task => ({ ...task, title:deviceTaskLabel(task) }));
   const hidden = Math.max(0, ordered.length - visible.length);
-  const date = overview?.date ?? '2026-11-12';
+  const date = displayDate ?? overview?.date ?? '2026-11-12';
   const dateLabel = overviewDate
     .format(new Date(`${date}T12:00:00Z`)).toUpperCase();
   const progress = `${tasks.filter(task => task.status === 'done').length} / ${tasks.length} DONE`;

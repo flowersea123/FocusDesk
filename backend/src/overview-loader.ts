@@ -1,7 +1,7 @@
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { MAX_OVERVIEW_BYTES, FOCUS_DURATION_MS, OverviewValidationError, parseDailyOverview, type DailyOverview, type FocusSession, type Task } from '../../contracts/daily-overview.ts';
+import { MAX_OVERVIEW_BYTES, DEFAULT_FOCUS_MINUTES, OverviewValidationError, parseDailyOverview, type DailyOverview, type FocusSession, type Task } from '../../contracts/daily-overview.ts';
 import { parseTaskUpdateRequest, type TaskUpdateRequest } from '../../contracts/task-update.ts';
 import { parseFocusUpdateRequest, type FocusUpdateRequest } from '../../contracts/focus-update.ts';
 import { parseWorkStateUpdateRequest, type WorkStateUpdateRequest } from '../../contracts/work-state.ts';
@@ -224,7 +224,12 @@ export function createOverviewLoader(dataPath: string, persistence: PersistenceO
           throw new OverviewValidationError('Choose an unfinished task from the saved overview.');
         }
         const now = (persistence.now ?? Date.now)();
-        const focus = { task_id: update.task_id, started_at: new Date(now).toISOString(), ends_at: new Date(now + FOCUS_DURATION_MS).toISOString() };
+        const duration = (update.duration_minutes ?? DEFAULT_FOCUS_MINUTES) * 60_000;
+        const focus = {
+          task_id: update.task_id,
+          started_at: new Date(now).toISOString(),
+          ends_at: new Date(now + duration).toISOString(),
+        };
         return persist(current, current.tasks, focus);
       });
     },

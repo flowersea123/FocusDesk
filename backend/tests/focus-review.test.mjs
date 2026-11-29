@@ -21,9 +21,11 @@ async function setup(t, at = localMidnight - 10 * min) {
   const loader = createOverviewLoader(file, { now });
   const review = make();
   return { dir, file, loader, review, make, advance: ms => { at += ms; },
-    async start() {
+    async start(duration_minutes) {
       const current = await loader.load();
-      const active = await loader.updateFocus({ action: 'start', task_id: task.id, revision: current.revision });
+      const active = await loader.updateFocus({ action: 'start', task_id: task.id, revision: current.revision,
+        ...(duration_minutes === undefined ? {} : { duration_minutes }),
+      });
       await review.observe(active, 'start');
       return active;
     },
@@ -52,6 +54,37 @@ test('a real Hub timer crossing local midnight is split by day and recovered at 
   assert.equal((await recovered.read('2026-11-16', 'UTC')).totalSeconds, 1500);
   await recovered.observe(projected);
   assert.deepEqual(await recovered.read(), today);
+});
+
+test('recovers a fixed-duration legacy journal and persists the actual expiry of a custom focus', async t => {
+  const { file, make, start, review, loader, advance } = await setup(t, localMidnight);
+  const legacy = await start();
+  const journalPath = file + '.focus-review.json';
+  const journal = JSON.parse(await readFile(journalPath, 'utf8'));
+  delete journal.sessions[0].plannedEnd;
+  await writeFile(journalPath, JSON.stringify(journal));
+  advance(30 * min);
+  const recoveredLegacy = make();
+  await recoveredLegacy.observe(await loader.load());
+  const previous = (await recoveredLegacy.read()).sessions[0];
+  assert.equal(previous.to, legacy.focus.ends_at);
+  assert.equal(previous.end, 'expired');
+
+  const active = await start(37);
+  advance(30 * min);
+  const current = make();
+  await current.observe(await loader.load());
+  assert.equal((await current.read()).sessions.at(-1).seconds, 30 * 60);
+  assert.equal((await current.read()).sessions.at(-1).end, 'running');
+  advance(10 * min);
+  const recovered = make();
+  const projected = await loader.load();
+  assert.equal(projected.focus, null);
+  await recovered.observe(projected);
+  const result = await recovered.read();
+  assert.equal(result.sessions.at(-1).seconds, 37 * 60);
+  assert.equal(result.sessions.at(-1).to, active.focus.ends_at);
+  assert.equal(result.sessions.at(-1).end, 'expired');
 });
 
 test('manual stop or completing the focused task closes once at the confirmed change', async t => {

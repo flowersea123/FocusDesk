@@ -1,6 +1,6 @@
 import { workspaceClock } from './data/workspace-clock';
 import { useState } from 'react';
-import type { DailyOverview, Task } from '../../contracts/daily-overview';
+import { isFocusDurationMinutes, type DailyOverview, type Task } from '../../contracts/daily-overview';
 import type { FocusReview } from '../../contracts/focus-review';
 
 interface NextAction {
@@ -49,16 +49,17 @@ export function nextAction(overview: DailyOverview, review: FocusReview | null):
   return { task, reason, action: checkpoint?.nextStep?.trim() || checkpoint?.summary || '' };
 }
 
-export default function NextTask({ overview, next, saving, onStart, onInspect, onHistory, onApp }: {
-  overview: DailyOverview; next: NextAction | null; saving: boolean;
+export default function NextTask({ overview, next, saving, durationMinutes, onStart, onInspect, onHistory, onApp }: {
+  overview: DailyOverview; next: NextAction | null; saving: boolean; durationMinutes: number;
   onStart?(task: Task): Promise<void>; onInspect(task: Task): void; onHistory(): void; onApp(app: string): void;
 }) {
   const [failure, setFailure] = useState('');
   const task = next?.task;
   const running = !!task && task.id === overview.focus?.task_id;
   const canStart = !!onStart && !running;
+  const validDuration = isFocusDurationMinutes(durationMinutes);
   async function start() {
-    if (!task || !onStart || saving) return;
+    if (!task || !onStart || saving || !validDuration) return;
     setFailure('');
     try { await onStart(task); } catch (error) { setFailure(error instanceof Error ? error.message : '专注计时暂时无法开始。'); }
   }
@@ -68,8 +69,10 @@ export default function NextTask({ overview, next, saving, onStart, onInspect, o
       <strong className="next-task-name">{task?.title ?? next.action}</strong>
       {task && next.action && <p className="next-task-description">{next.action}</p>}
       <small className="next-task-reason">{next.reason}</small>
-      {task ? <button type="button" className="next-task-action" disabled={saving}
-        onClick={() => canStart ? void start() : onInspect(task)}>{canStart ? '专注这项任务 · 25 分钟' : '查看任务详情'}</button> :
+      {task ? <button type="button" className="next-task-action" disabled={saving || (canStart && !validDuration)}
+        onClick={() => canStart ? void start() : onInspect(task)}>{canStart
+          ? validDuration ? `专注这项任务 · ${durationMinutes} 分钟` : '专注这项任务'
+          : '查看任务详情'}</button> :
         <button type="button" className="next-task-action" onClick={() => next.appName ? onApp(next.appName) : onHistory()}>{next.appName ? '查看应用活动' : '打开记录时间线'}</button>}
     </> : <p className="next-task-description">{overview.tasks.length ? '清单里的任务都已完成。' : '添加一项待办，或开始记录当前工作，下一步会显示在这里。'}</p>}
     {failure && <p role="alert">{failure}</p>}
