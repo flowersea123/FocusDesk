@@ -4,7 +4,15 @@ import { deviceTaskLabel } from '../../contracts/device-task-label';
 import type { ProjectStatus } from '../../contracts/project-progress';
 import { buildProjectDisplay, DISPLAY_TASK_LIMIT, type DisplaySnapshot } from '../../contracts/display-snapshot';
 import { paintDisplaySnapshot } from './simulator/canvas';
+import mascotUrl from './assets/focusdesk-mascot.png';
 import './epaper-preview.css';
+
+const appearancePreferenceKey = 'focusdesk.preview.showAppearance';
+
+function readAppearancePreference() {
+  try { return window.localStorage.getItem(appearancePreferenceKey) !== 'false'; }
+  catch { return true; }
+}
 
 const overviewDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -29,8 +37,17 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
   onUnpin?: () => Promise<void>;
 }) {
   const [sample, setSample] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(readAppearancePreference);
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState('');
+
+  function toggleAppearance() {
+    const next = !showAppearance;
+    setShowAppearance(next);
+    try { window.localStorage.setItem(appearancePreferenceKey, String(next)); }
+    catch { /* The current preview can still be changed if storage is unavailable. */ }
+  }
+
   async function unpin() {
     if (restoring || !onUnpin) return;
     setRestoring(true); setError('');
@@ -63,9 +80,13 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
     'AI RECOMMENDATION', recommendation].filter(Boolean).join(' ') : '';
   return <section className="preview-card" aria-labelledby="preview-title">
     <div className="section-heading"><h2 id="preview-title" lang="en">E-Paper Preview</h2><span className="dimension-label">400 × 300</span></div>
-    <div className="preview-source-options" role="group" aria-label="预览内容">
-      <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
-      <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
+    <div className="preview-controls">
+      <div className="preview-source-options" role="group" aria-label="预览内容">
+        <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
+        <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
+      </div>
+      <button type="button" className="preview-appearance-toggle" aria-pressed={showAppearance}
+        disabled={Boolean(snapshot)} onClick={toggleAppearance}>显示外观</button>
     </div>
     <a className="device-stage" href="/simulator" target="_blank" rel="noreferrer"
       aria-label="打开模拟屏查看设备已保存的画面（新标签页）" title="打开设备模拟屏">
@@ -75,6 +96,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
         {snapshot ? <ProjectCanvas snapshot={snapshot} /> : available ? <div className="paper-layout" aria-hidden="true">
           <div className="paper-heading"><strong>FOCUSDESK</strong><span>{dateLabel}</span></div>
           <div className="paper-summary"><strong>Tasks</strong><span>{progress}</span></div>
+          {showAppearance && <img className="paper-mascot" src={mascotUrl} alt="" width={1536} height={1024} />}
           {focusLabel && <div className="paper-focus-caption">{focusLabel}</div>}
           <div className="paper-tasks">{visible.map((task, index) => <div className={`paper-task${index === 0 ? ' is-current' : ''}`} key={task.id}>
             <span className="paper-task-check" /><span className="preview-task-title" title={task.title}>{task.title}</span>
@@ -92,7 +114,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
       <button type="button" disabled={restoring} onClick={() => void unpin()}>{restoring ? '正在恢复…' : '恢复电子屏总览'}</button>
     </div>}
     {error && project && <p role="alert">{error}</p>}
-    <p className="preview-note">{pinned ? '模拟屏与设备读取同一份任务进度。' : sample ? '合成任务仅用于查看排版。' : '浏览器内随编辑更新，设备下次读取时使用已保存的内容。'}</p>
+    <p className="preview-note">{pinned ? '模拟屏与设备读取同一份任务进度。' : sample ? '合成任务仅用于查看排版。' : '浏览器内随编辑更新，设备下次读取时使用已保存的任务内容。'}</p>
     <div className="display-colors" aria-label="电子纸四色"><span><i className="color-black" />黑</span><span><i className="color-white" />白</span><span><i className="color-yellow" />黄</span><span><i className="color-red" />红</span></div>
     <a className="connection-link" href="/connect"><span lang="en">Devices</span> <span aria-hidden="true">↗</span></a>
   </section>;

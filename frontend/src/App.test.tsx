@@ -63,6 +63,37 @@ describe('Dashboard', () => {
     expect(screen.getByLabelText('1 项已完成，共 3 项')).toBeInTheDocument();
   });
 
+  it('toggles the task appearance and remembers the selection after reopening the Hub', async () => {
+    const user = userEvent.setup();
+    const source = createMockSource(0);
+    const key = 'focusdesk.preview.showAppearance';
+    window.localStorage.removeItem(key);
+    try {
+      const view = render(<App source={source} />);
+      const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
+      const toggle = screen.getByRole('button', { name: '显示外观' });
+      await waitFor(() => expect(preview.querySelector('.paper-mascot')).toBeInTheDocument());
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(preview.querySelector('.paper-mascot')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '多任务示例' }));
+      expect(preview.querySelector('.paper-mascot')).not.toBeInTheDocument();
+      view.unmount();
+
+      render(<App source={source} />);
+      const reopened = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
+      await waitFor(() => expect(reopened).toHaveAttribute('data-source-revision', today.revision));
+      const reopenedToggle = screen.getByRole('button', { name: '显示外观' });
+      expect(reopenedToggle).toHaveAttribute('aria-pressed', 'false');
+      await user.click(reopenedToggle);
+      expect(reopened.querySelector('.paper-mascot')).toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem(key);
+    }
+  });
+
   it('shows five sample tasks with a hidden count without saving or replacing workspace tasks', async () => {
     const user = userEvent.setup(); const data = parseDailyOverview(today); const original = structuredClone(data);
     const updateTasks = vi.fn(); const updateFocus = vi.fn(); const updateWorkState = vi.fn();
