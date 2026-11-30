@@ -296,7 +296,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           </div>}
           <aside className="desk-device" aria-label="专注与设备">
             {focusPanel}
-            <EpaperPreview overview={previewOverview} displayDate={workspaceDate} project={pinned} onUnpin={restoreOverview} draft={taskDraft !== null || suggestionDraft !== null} />
+            <EpaperPreview overview={previewOverview} displayDate={workspaceDate} project={pinned} onUnpin={restoreOverview} onApplyAppearance={source.applyDisplayAppearance} draft={taskDraft !== null || suggestionDraft !== null} />
           </aside>
           {source.localWorkspace && overview && <div className="desk-activity">
             <ActivityTimeline recorder={recorder} review={activity.review} tasks={tasks}

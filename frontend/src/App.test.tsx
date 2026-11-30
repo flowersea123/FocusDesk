@@ -6,6 +6,7 @@ import { createMockSource, type OverviewSource } from './data/overview-source';
 import { parseDailyOverview, type DailyOverview } from '../../contracts/daily-overview';
 import today from '../../contracts/fixtures/today.json';
 import whaleMascotUrl from './assets/focusdesk-mascot.png';
+import whalePortraitUrl from './assets/dafeiyu-portrait-53x57.png';
 import thinkingMascotUrl from './assets/focusdesk-thinking-mascot.png';
 
 const deviceTitles = ['Zheng li jin tian de zhong dian ren wu', 'Wan cheng Dashboard ye mian yan zheng'];
@@ -79,6 +80,8 @@ describe('Dashboard', () => {
       expect(toggle).toHaveAttribute('aria-pressed', 'true');
       expect(picker).toHaveDisplayValue('大肥鱼');
 
+      await user.selectOptions(picker, '大肥鱼2');
+      expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', whalePortraitUrl);
       await user.selectOptions(picker, '思考小黄');
       expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
       await user.click(screen.getByRole('button', { name: '多任务示例' }));

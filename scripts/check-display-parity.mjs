@@ -47,6 +47,9 @@ for (const status of ['acknowledged', 'ignored', 'closed']) {
   variants[status] = { ...variants.urgent, signals: variants.urgent.signals.map(signal => ({ ...signal, status })) };
 }
 const scenes = Object.fromEntries(Object.entries(variants).map(([name, overview]) => [name, buildDisplaySnapshot(overview)]));
+for (const mascot of ['whale', 'whale-portrait', 'thinking']) {
+  scenes['mascot-' + mascot] = buildDisplaySnapshot(variants['ten-tasks'], mascot);
+}
 const project = { taskId:'paper', title:'Read the paper', total:5, remaining:[], evidence:null };
 for (const [name, percent, completed] of [
   ['project-unknown', null, []], ['project-empty', 0, []],

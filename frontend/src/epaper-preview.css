@@ -23,6 +23,7 @@
 .paper-summary strong { font-size: 4.25cqw; font-weight: 700; }
 .paper-summary > span { font-size: 2.75cqw; }
 .paper-mascot { position: absolute; top: 2.7cqw; right: 26.3cqw; width: auto; height: 14.2cqw; }
+.paper-mascot.is-pixel-art { image-rendering: pixelated; }
 .paper-focus-caption { position: absolute; top: 16cqw; left: 4cqw; font-size: 2.5cqw; line-height: 3cqw; }
 .paper-tasks { position: absolute; top: 20cqw; left: 4cqw; right: 4cqw; }
 .paper-task { position: relative; display: flex; align-items: center; gap: 3cqw; height: 7.25cqw; padding-left: 4cqw; }

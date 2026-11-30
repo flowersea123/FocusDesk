@@ -22,6 +22,12 @@
 .simulator-canvas-scroll { overflow: auto; padding: 18px; background: #eee; border-radius: 8px; }
 .simulator-canvas-frame { position: relative; flex-shrink: 0; margin: 0 auto; background: #fff; outline: 1px solid #ccc; }
 .simulator-canvas-frame canvas { display: block; image-rendering: pixelated; }
+.simulator-mascot-cover { position: absolute; background: #fff; pointer-events: none; }
+.simulator-mascot { position: absolute; image-rendering: pixelated; pointer-events: none; }
+.simulator-appearance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; font-size: 13px; }
+.simulator-appearance label { display: flex; align-items: center; gap: 10px; }
+.simulator-appearance select { padding: 6px 9px; }
+.simulator-appearance span { color: #555; }
 .simulator-canvas-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #555; font-size: 14px; }
 .simulator-status { display: flex; align-items: center; gap: 10px; margin-top: 22px; font-size: 14px; line-height: 1.8; }
 .simulator-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #000; flex-shrink: 0; }

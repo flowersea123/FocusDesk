@@ -8,6 +8,7 @@ import { parseTaskUpdateRequest, type TaskUpdateRequest } from '../../../contrac
 import { parseFocusUpdateRequest, type FocusUpdateRequest } from '../../../contracts/focus-update';
 import { parseWorkStateUpdateRequest, type WorkStateUpdateRequest } from '../../../contracts/work-state';
 import { parseAISuggestionUpdateRequest, type AISuggestionUpdateRequest } from '../../../contracts/ai-suggestion';
+import type { DisplayMascotId } from '../../../contracts/display-mascots';
 import today from '../../../contracts/fixtures/today.json';
 import empty from '../../../contracts/fixtures/empty.json';
 import completed from '../../../contracts/fixtures/completed.json';
@@ -22,6 +23,7 @@ export interface OverviewSource {
   updateFocus?(input: FocusUpdateRequest, signal: AbortSignal): Promise<DailyOverview>;
   updateWorkState?(input: WorkStateUpdateRequest, signal: AbortSignal): Promise<DailyOverview>;
   updateAISuggestion?(input: AISuggestionUpdateRequest, signal: AbortSignal): Promise<DailyOverview>;
+  applyDisplayAppearance?(mascot: DisplayMascotId | null): Promise<void>;
 }
 
 export function createMockSource(delayMs = 220): OverviewSource {
@@ -140,6 +142,14 @@ export function createHttpSource({ baseUrl, timeoutMs = 5_000, fetcher = fetch,
     localWorkspace: canWrite && new URL(endpoint, pageOrigin).pathname === '/api/v1/daily-overview',
     read(_scenario, signal) { return request(canWrite || !pageOrigin ? endpoint : endpoint + '?view=workspace', signal); },
     ...(canWrite ? {
+      async applyDisplayAppearance(mascot: DisplayMascotId | null) {
+        const url = new URL('/api/v1/display-appearance', pageOrigin);
+        const response = await fetcher(url, {
+          method: 'PUT', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs),
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ mascot }),
+        });
+        if (!response.ok) throw new Error('电子纸外观保存失败，请重试。');
+      },
       updateTasks(input: TaskUpdateRequest, signal: AbortSignal) {
         return request(`${endpoint}/tasks`, signal, JSON.stringify(parseTaskUpdateRequest(input)));
       },

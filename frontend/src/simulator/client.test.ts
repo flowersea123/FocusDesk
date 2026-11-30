@@ -13,7 +13,7 @@ describe('display snapshot HTTP reader', () => {
   it('reads the real same-origin device endpoint and validates the response', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(snapshotBody, { headers }));
     expect(await readDisplaySnapshot(new AbortController().signal, fetcher)).toEqual(snapshot);
-    expect(fetcher).toHaveBeenCalledWith('/api/v1/display-snapshot', expect.objectContaining({
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/display-snapshot?mascots=1', expect.objectContaining({
       cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' },
     }));
   });
