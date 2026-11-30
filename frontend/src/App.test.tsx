@@ -5,6 +5,8 @@ import App from './App';
 import { createMockSource, type OverviewSource } from './data/overview-source';
 import { parseDailyOverview, type DailyOverview } from '../../contracts/daily-overview';
 import today from '../../contracts/fixtures/today.json';
+import whaleMascotUrl from './assets/focusdesk-mascot.png';
+import thinkingMascotUrl from './assets/focusdesk-thinking-mascot.png';
 
 const deviceTitles = ['Zheng li jin tian de zhong dian ren wu', 'Wan cheng Dashboard ye mian yan zheng'];
 
@@ -63,22 +65,27 @@ describe('Dashboard', () => {
     expect(screen.getByLabelText('1 项已完成，共 3 项')).toBeInTheDocument();
   });
 
-  it('toggles the task appearance and remembers the selection after reopening the Hub', async () => {
+  it('switches mascots and remembers the selection and visibility independently', async () => {
     const user = userEvent.setup();
     const source = createMockSource(0);
-    const key = 'focusdesk.preview.showAppearance';
-    window.localStorage.removeItem(key);
+    const keys = ['focusdesk.preview.showAppearance', 'focusdesk.preview.mascot'];
+    for (const key of keys) window.localStorage.removeItem(key);
     try {
       const view = render(<App source={source} />);
       const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
       const toggle = screen.getByRole('button', { name: '显示外观' });
-      await waitFor(() => expect(preview.querySelector('.paper-mascot')).toBeInTheDocument());
+      const picker = screen.getByRole('combobox', { name: '选择形象' });
+      await waitFor(() => expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', whaleMascotUrl));
       expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(picker).toHaveDisplayValue('大肥鱼');
 
+      await user.selectOptions(picker, '思考小黄');
+      expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
+      await user.click(screen.getByRole('button', { name: '多任务示例' }));
+      expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
       await user.click(toggle);
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      expect(preview.querySelector('.paper-mascot')).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: '多任务示例' }));
+      expect(picker).toBeDisabled();
       expect(preview.querySelector('.paper-mascot')).not.toBeInTheDocument();
       view.unmount();
 
@@ -86,11 +93,17 @@ describe('Dashboard', () => {
       const reopened = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
       await waitFor(() => expect(reopened).toHaveAttribute('data-source-revision', today.revision));
       const reopenedToggle = screen.getByRole('button', { name: '显示外观' });
+      const reopenedPicker = screen.getByRole('combobox', { name: '选择形象' });
       expect(reopenedToggle).toHaveAttribute('aria-pressed', 'false');
+      expect(reopenedPicker).toHaveDisplayValue('思考小黄');
+      expect(reopened.querySelector('.paper-mascot')).not.toBeInTheDocument();
+
       await user.click(reopenedToggle);
-      expect(reopened.querySelector('.paper-mascot')).toBeInTheDocument();
+      expect(reopened.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
+      await user.selectOptions(reopenedPicker, '大肥鱼');
+      expect(reopened.querySelector('.paper-mascot')).toHaveAttribute('src', whaleMascotUrl);
     } finally {
-      window.localStorage.removeItem(key);
+      for (const key of keys) window.localStorage.removeItem(key);
     }
   });
 

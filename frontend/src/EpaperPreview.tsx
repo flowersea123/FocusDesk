@@ -4,14 +4,29 @@ import { deviceTaskLabel } from '../../contracts/device-task-label';
 import type { ProjectStatus } from '../../contracts/project-progress';
 import { buildProjectDisplay, DISPLAY_TASK_LIMIT, type DisplaySnapshot } from '../../contracts/display-snapshot';
 import { paintDisplaySnapshot } from './simulator/canvas';
-import mascotUrl from './assets/focusdesk-mascot.png';
+import whaleMascotUrl from './assets/focusdesk-mascot.png';
+import thinkingMascotUrl from './assets/focusdesk-thinking-mascot.png';
 import './epaper-preview.css';
 
 const appearancePreferenceKey = 'focusdesk.preview.showAppearance';
+const mascotPreferenceKey = 'focusdesk.preview.mascot';
+const mascots = [
+  { id: 'whale', label: '大肥鱼', url: whaleMascotUrl, width: 1536, height: 1024 },
+  { id: 'thinking', label: '思考小黄', url: thinkingMascotUrl, width: 1293, height: 1216 },
+] as const;
 
-function readAppearancePreference() {
-  try { return window.localStorage.getItem(appearancePreferenceKey) !== 'false'; }
-  catch { return true; }
+function readPreviewPreference(key: string) {
+  try { return window.localStorage.getItem(key); }
+  catch { return null; }
+}
+
+function writePreviewPreference(key: string, value: string) {
+  try { window.localStorage.setItem(key, value); }
+  catch { /* The current preview can still be changed if storage is unavailable. */ }
+}
+
+function findMascot(id: string | null) {
+  return mascots.find(mascot => mascot.id === id) ?? mascots[0];
 }
 
 const overviewDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -37,15 +52,21 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
   onUnpin?: () => Promise<void>;
 }) {
   const [sample, setSample] = useState(false);
-  const [showAppearance, setShowAppearance] = useState(readAppearancePreference);
+  const [showAppearance, setShowAppearance] = useState(() => readPreviewPreference(appearancePreferenceKey) !== 'false');
+  const [mascot, setMascot] = useState(() => findMascot(readPreviewPreference(mascotPreferenceKey)));
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState('');
 
   function toggleAppearance() {
     const next = !showAppearance;
     setShowAppearance(next);
-    try { window.localStorage.setItem(appearancePreferenceKey, String(next)); }
-    catch { /* The current preview can still be changed if storage is unavailable. */ }
+    writePreviewPreference(appearancePreferenceKey, String(next));
+  }
+
+  function changeMascot(id: string) {
+    const next = findMascot(id);
+    setMascot(next);
+    writePreviewPreference(mascotPreferenceKey, next.id);
   }
 
   async function unpin() {
@@ -85,8 +106,14 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
         <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
         <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
       </div>
-      <button type="button" className="preview-appearance-toggle" aria-pressed={showAppearance}
-        disabled={Boolean(snapshot)} onClick={toggleAppearance}>显示外观</button>
+      <div className="preview-appearance-controls" role="group" aria-label="预览外观">
+        <button type="button" className="preview-appearance-toggle" aria-pressed={showAppearance}
+          disabled={Boolean(snapshot)} onClick={toggleAppearance}>显示外观</button>
+        <select className="preview-mascot-picker" aria-label="选择形象" value={mascot.id}
+          disabled={Boolean(snapshot) || !showAppearance} onChange={event => changeMascot(event.currentTarget.value)}>
+          {mascots.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+      </div>
     </div>
     <a className="device-stage" href="/simulator" target="_blank" rel="noreferrer"
       aria-label="打开模拟屏查看设备已保存的画面（新标签页）" title="打开设备模拟屏">
@@ -96,7 +123,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
         {snapshot ? <ProjectCanvas snapshot={snapshot} /> : available ? <div className="paper-layout" aria-hidden="true">
           <div className="paper-heading"><strong>FOCUSDESK</strong><span>{dateLabel}</span></div>
           <div className="paper-summary"><strong>Tasks</strong><span>{progress}</span></div>
-          {showAppearance && <img className="paper-mascot" src={mascotUrl} alt="" width={1536} height={1024} />}
+          {showAppearance && <img className="paper-mascot" src={mascot.url} alt="" width={mascot.width} height={mascot.height} />}
           {focusLabel && <div className="paper-focus-caption">{focusLabel}</div>}
           <div className="paper-tasks">{visible.map((task, index) => <div className={`paper-task${index === 0 ? ' is-current' : ''}`} key={task.id}>
             <span className="paper-task-check" /><span className="preview-task-title" title={task.title}>{task.title}</span>
