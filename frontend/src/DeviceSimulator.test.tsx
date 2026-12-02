@@ -28,7 +28,9 @@ describe('device simulator screen', () => {
     expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'first');
     const pixels = rasterizeDisplaySnapshot(first);
     const rgba = putImageData.mock.calls[0][0].data as Uint8ClampedArray;
-    expect(rgba).toEqual(Uint8ClampedArray.from([...pixels].flatMap(pixel => [...DISPLAY_PALETTE[pixel], 255])));
+    const expected = Buffer.alloc(pixels.length * 4);
+    pixels.forEach((pixel, i) => expected.set([...DISPLAY_PALETTE[pixel], 255], i * 4));
+    expect(Buffer.from(rgba).equals(expected)).toBe(true);
     await advance(1000);
     expect(read).toHaveBeenCalledTimes(2); expect(putImageData).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent('版本未变');

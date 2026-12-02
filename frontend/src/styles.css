@@ -1,4 +1,10 @@
-:root { font-family: 'DM Sans', 'Segoe UI', sans-serif; color: #000; background: #fff; font-synthesis: none; }
+:root {
+  --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --display-font: var(--ui-font);
+  --ink: #202738; --muted: #566173; --line: #dce3ed; --quiet: #f0f4fa;
+  --paper: #fafbff; --accent: #2456ae; --accent-soft: #dce9ff;
+  font-family: var(--ui-font); color: var(--ink); background: var(--paper); font-synthesis: none;
+}
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
 button, input, textarea, select { font: inherit; }

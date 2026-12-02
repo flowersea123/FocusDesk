@@ -1,0 +1,23 @@
+import type {CaptureGapReason} from '../../contracts/foreground-recorder';
+import type {FocusReview} from '../../contracts/focus-review';
+import {formatActivityDuration} from './timeline-scale';
+
+export interface LiveCaptureGap {reason: CaptureGapReason; since: string}
+
+export default function CaptureCoverage({gaps,live,time,hasReader}:{gaps:NonNullable<FocusReview['captureGaps']>;
+  live?:LiveCaptureGap; time:(at:string)=>string; hasReader:boolean}) {
+  const last = gaps.at(-1);
+  if (!last && !live) return null;
+  const locked = (live?.reason ?? last?.reason) === 'screen-locked';
+  return <aside className="activity-capture-gap" aria-label="前台采集缺口">
+    <strong>{live ? '前台画面正在暂停记录' : '前台画面曾暂停记录'}</strong>
+    <p>{live ? <>{time(live.since)} 起</> : last && <>{time(last.from)}–{time(last.to)}</>}
+      {' · '}{locked ? '系统确认屏幕已锁定，暂停屏幕采样。' : 'macOS 安全输入期间暂停读取屏幕内容。'}
+      {hasReader && !locked ? '论文阅读器已单独记录题名和页码。' : 'AI 可独立运行。'}</p>
+    {live?.reason === 'secure-input' && <p>安全输入结束后会自动恢复屏幕记录。<a href="/?paper=" target="_blank" rel="noopener">用阅读器打开 arXiv 论文</a>可在暂停期间记录页码。</p>}
+    {gaps.length > (live ? 0 : 1) && <details>
+      <summary>查看已记录的暂停时段（{gaps.length}）</summary>
+      <ul>{gaps.map(gap=><li key={gap.reason+gap.from}>{time(gap.from)}–{time(gap.to)} · {gap.reason==='screen-locked' ? '屏幕锁定' : '安全输入'} · {formatActivityDuration(gap.seconds)}</li>)}</ul>
+    </details>}
+  </aside>;
+}

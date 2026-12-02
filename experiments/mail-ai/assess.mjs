@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeviceTaskTitle } from '../../contracts/task-update.ts';
-import { deriveDeadline, deriveDeadlineDate } from './task-import.mjs';
+import { deriveDeadline, deriveDeadlineDate, mailSentences } from './task-import.mjs';
 import { canvasAssignmentKey } from './canvas.mjs';
 import { beijingMinute } from './analyze.mjs';
 
@@ -13,8 +13,7 @@ export function assessMail(mail, result, { canvasOrigin } = {}) {
   const matchText = text => /[\r\n\u2028\u2029]/u.test(text.trim()) ? '' :
     clean(text.trim().replace(/(?<=\p{Script=Han})\p{Zs}+(?=[0-9])|(?<=[0-9])\p{Zs}+(?=\p{Script=Han})/gu, ''));
   const originals = new Map();
-  for (const line of mail.body.split(/\n|(?<=[。！？!?])|(?<=\.)\s+/u)) {
-    const sentence = line.trim();
+  for (const sentence of mailSentences(mail.body)) {
     const key = matchText(sentence);
     if (key) originals.set(key, originals.has(key) ? null : sentence);
   }

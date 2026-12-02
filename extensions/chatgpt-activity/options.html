@@ -1,1 +1,11 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>FocusDesk 连接</title><form><label>本机 Hub 端口 <input type="number" min="1" max="65535" required></label> <button>保存</button> <output></output></form><script src="options.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>FocusDesk 浏览器设置</title>
+<form>
+  <p><label>本机 Hub 端口 <input id="port" type="number" min="1" max="65535" required></label></p>
+  <p><label><input id="papers" type="checkbox"> 录制期间，用 FocusDesk 打开 arXiv PDF 并记录所读页码</label></p>
+  <button>保存</button> <output aria-live="polite"></output>
+</form>
+<script src="options.js"></script>
+</html>

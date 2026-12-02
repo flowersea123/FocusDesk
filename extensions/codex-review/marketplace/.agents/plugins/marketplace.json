@@ -1,0 +1,12 @@
+{
+  "name": "focusdesk-local",
+  "interface": {"displayName": "FocusDesk"},
+  "plugins": [
+    {
+      "name": "focusdesk-review",
+      "source": {"source": "local", "path": "./plugins/focusdesk-review"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Productivity"
+    }
+  ]
+}

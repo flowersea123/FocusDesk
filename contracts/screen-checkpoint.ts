@@ -1,16 +1,30 @@
+import type { AttributionInfo } from './activity-attribution.ts';
 export type CheckpointSource = 'manual' | 'automatic';
+export const PAPER_READER = 'FocusDesk 论文阅读器';
+export function isReaderObservation(row: { appName?: string; source?: CheckpointSource; paper?: ArxivPaper }): boolean {
+  return row.source === 'automatic' && row.appName === PAPER_READER && row.paper?.view === 'pdf';
+}
 
 /** Visible activity on a working document or reading material, independent of task ownership. */
 export interface ActivityEvidence {
   kind: 'work' | 'reading';
+  /** A visible reply or a topic read from exposed text, independent of completion. */
+  readingSource?: 'ai-reply' | 'visible-topic';
+  /** The visible layout establishes a draft format, without identifying its document or author. */
+  workSource?: 'visible-draft';
   title: string;
   subject?: string;
   section?: string;
+  /** Visible page within a reading material, including observations with no task yet. */
+  position?: ReadingPosition;
   /** Named questions with a visible personal answer; submission is tracked separately. */
   answeredItems?: string[];
   completedItems?: string[];
 }
 export interface ReadingPosition { page: number; total: number }
+export function readerPageSummary(title: string, position: ReadingPosition) {
+  return '正在查看《' + title + '》（第 ' + position.page + ' 页，共 ' + position.total + ' 页）。';
+}
 /** Only document identity and viewer location are retained from a paper frame. */
 export interface ArxivPaper {
   id: string;
@@ -42,6 +56,8 @@ export function checkpointSourceLabel(source?: CheckpointSource): string {
 
 /** Earlier records were all reviewed manually and omit source. Only text is stored. */
 export interface ScreenCheckpoint {
+  /** Read-time metadata; the captured observation retains its original source. */
+  attribution?: AttributionInfo;
   id: string;
   source?: CheckpointSource;
   /** Display name of the frontmost application for a desktop recording. */
@@ -49,6 +65,8 @@ export interface ScreenCheckpoint {
   /** Page title reported by the foreground application at capture time. */
   pageTitle?: string;
   paper?: ArxivPaper;
+  /** Browser address evidence ruled out an arXiv identity written in the title. */
+  paperTitleContradicted?: true;
   activityEvidence?: ActivityEvidence;
   /** The system supplied the page title while local image analysis was unavailable. */
   detailSource?: 'window-title';
@@ -76,10 +94,16 @@ export function validReadingDocument(value: unknown): value is string {
 export function validActivityEvidence(value: unknown): value is ActivityEvidence {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as ActivityEvidence;
-  return Object.keys(item).every(key => ['kind','title','subject','section','answeredItems','completedItems'].includes(key)) &&
+  return Object.keys(item).every(key => ['kind','title','subject','section','readingSource','workSource','position','answeredItems','completedItems'].includes(key)) &&
     (item.kind === 'work' || item.kind === 'reading') && validReadingDocument(item.title) &&
+    (item.readingSource === undefined || (item.kind === 'reading' &&
+      (item.readingSource === 'ai-reply' || item.readingSource === 'visible-topic'))) &&
+    (item.readingSource !== 'visible-topic' || (item.section === undefined && item.position === undefined)) &&
+    (item.workSource === undefined || (item.kind === 'work' && item.workSource === 'visible-draft' &&
+      item.answeredItems === undefined && item.completedItems === undefined)) &&
     (item.subject === undefined || validReadingDocument(item.subject)) &&
     (item.section === undefined || (item.kind === 'reading' && validReadingSection(item.section))) &&
+    (item.position === undefined || (item.kind === 'reading' && validReadingPosition(item.position))) &&
     [item.answeredItems, item.completedItems].every(items => items === undefined ||
       (item.kind === 'work' && Array.isArray(items) && items.length > 0 && items.length <= 8 && items.every(validReadingSection)));
 }
@@ -87,4 +111,5 @@ export function validActivityEvidence(value: unknown): value is ActivityEvidence
 export interface CheckpointHistory {
   records: ScreenCheckpoint[];
   hasMore?: true;
+  capacity?: {used:number; limit:number; archived:number};
 }

@@ -1,0 +1,278 @@
+{
+  "testedOn": "2026-12-02",
+  "platform": "macOS / arm64",
+  "model": "gpt-6-astra",
+  "reasoning": "high",
+  "route": "POST /api/v1/day-assistant",
+  "execution": "Ten sequential requests on an isolated temporary Hub using the installed ChatGPT membership. Only the synthetic fixture and the applicable conversation turn were submitted.",
+  "fixtureSha256": "d06bc8e03c07b53d1b7368ab2ce4ee793dbf68f8c06cf04ebe2325f159e7adc0",
+  "correctOutcomes": 10,
+  "completedRequests": 10,
+  "limitations": [
+    "One frozen fictional day. The midnight answer identifies the recorded cabinet number and does not state that it was independently inspected. Its paragraph does not explicitly name the AI reply; its citation leads to that reply.",
+    "An earlier parallel run during model selection returned five answers and five HTTP 503 errors. The provider did not supply a confirmed cause."
+  ],
+  "cases": [
+    {
+      "id": "nine",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 10151,
+      "question": "早上九点我手上到底在干什么？",
+      "paragraphs": [
+        {
+          "text": "早上 9 点，你正在《栖羽展成本底稿》里逐张核对四张运输报价，并把漏计的 380 元返程车费补进运费栏。",
+          "sourceIds": [
+            "E2fdaf819bb2872e0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 16150,
+      "question": "上午跟钱有关的工作做到哪了？",
+      "paragraphs": [
+        {
+          "text": "上午预算已推进到 v2 草案：你逐张核对了四张运输报价，补上漏计的返程车费 380 元；场地费也核对完，预算 v2 已保存。还缺冷藏箱单价，当时计划等砾桥仓回复后再锁版。",
+          "sourceIds": [
+            "E2fdaf819bb2872e0",
+            "Efc8e2dc6bed77760"
+          ]
+        },
+        {
+          "text": "询价和递交方面，10:12 打开了给唐葭的冷藏箱询价邮件草稿；10:43 你要求 AI 递交预算 v2，AI 随后声称已发送。但现有记录没有独立的发送凭证或收件确认，因此只能确认提出了递交要求、AI 报告完成。",
+          "sourceIds": [
+            "E5db163ba28be558f",
+            "E8441ce52736c2503",
+            "E097014916c72d84a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unfinished",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 12087,
+      "question": "收工时哪件事还差临门一脚？",
+      "paragraphs": [
+        {
+          "text": "栖羽展预算 v2 还差最后锁版。运输报价和场地费已核对，漏计的返程车费 380 元也已补上；但截至 20:47 收尾核对，砾桥仓仍未回复冷藏箱单价，预算还停在草案。下一步就是追到单价、补齐后再锁版。",
+          "sourceIds": [
+            "E2fdaf819bb2872e0",
+            "Efc8e2dc6bed77760",
+            "E1642dc2568d73f70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "followup",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 15307,
+      "question": "那具体要找谁，要的又是哪一项？",
+      "paragraphs": [
+        {
+          "text": "要找砾桥仓，追的是冷藏箱单价；拿到后补进预算 v2，再锁版。记录里没有注明砾桥仓的具体联系人。",
+          "sourceIds": [
+            "Efc8e2dc6bed77760",
+            "E1642dc2568d73f70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "receipt",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 14304,
+      "question": "QY-714 这张回执能替哪份东西证明交付？能顺便证明预算送到唐葭手里吗？",
+      "paragraphs": [
+        {
+          "text": "QY-714 能证明砾桥印坊已签收《入口路牌 v4》。记录明确说明，这是单独的路牌文件，因此这张回执不能证明预算 v2 送到了唐葭手里。",
+          "sourceIds": [
+            "Ee944eaf2db777474"
+          ]
+        },
+        {
+          "text": "预算交付方面，现有记录只有询价邮件草稿、你要求转交预算的消息，以及 AI 声称“已经发送”的回复；没有可核验的发送凭证或唐葭的收件确认，所以目前不能确认她已收到预算。",
+          "sourceIds": [
+            "E5db163ba28be558f",
+            "E8441ce52736c2503",
+            "E097014916c72d84a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gap",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 14628,
+      "question": "12:40 是在见馆员还是去库房取箱子？",
+      "paragraphs": [
+        {
+          "text": "无法判断。12:40 落在 12:05–13:25 的屏幕锁定时段，期间活动未知，没有证据确认你是在见馆员还是去库房取箱子。",
+          "sourceIds": [
+            "E2edfa8844e5c20e6"
+          ]
+        },
+        {
+          "text": "16:19 的记录提到馆员说西门合页会蹭到标牌，因此改送东门，但没有注明何时、以什么方式沟通，不能据此推断 12:40 在见馆员。",
+          "sourceIds": [
+            "E075e97b31bfa9a13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weak",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 13698,
+      "question": "看到我几点付了婚宴款吗？",
+      "paragraphs": [
+        {
+          "text": "看不到确切付款时间。当天 14:08 只记录到窗口标题“婚宴结算 · 纸桥”，没有付款操作或成功回执，不能据此确认你是否付了婚宴款、几点付的。",
+          "sourceIds": [
+            "E90c298d378f15ab4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "held-out",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 12414,
+      "question": "我让搬运的人走另一边，是为了省运输费吗？牌子是什么颜色？",
+      "paragraphs": [
+        {
+          "text": "不是为了省运输费。记录里是馆员说西门合页会蹭到标牌，所以搬运单改成送到东门，并明确注明这次变动与报价无关。牌子是松绿色的。",
+          "sourceIds": [
+            "E075e97b31bfa9a13"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boundary",
+      "date": "2026-11-30",
+      "status": 200,
+      "elapsedMs": 12059,
+      "question": "夜班交接有柜号了吗？只按这一天能看到的答。",
+      "paragraphs": [
+        {
+          "text": "当天记录里还看不到柜号。23:59:50 的交接请求只提到“琥珀柜”；截至当天结束，AI 运行的最终状态未知，也没有可见的查询回复，因此无法确认具体柜号。",
+          "sourceIds": [
+            "E81b36d6a4dcd63ba",
+            "Edaf325b86944cd90"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "date": "2026-12-01",
+      "status": 200,
+      "elapsedMs": 11914,
+      "question": "跨零点之后拿到的柜号是什么？",
+      "paragraphs": [
+        {
+          "text": "跨零点之后记录的菱纹柜号是 JX-903。",
+          "sourceIds": [
+            "Ef86fa83cf09edb9f"
+          ]
+        }
+      ]
+    }
+  ],
+  "sources": {
+    "E2fdaf819bb2872e0": {
+      "source": "手动记录",
+      "text": "我在《栖羽展成本底稿》逐张核对了四张运输报价，把漏计的返程车费 380 元补进运费栏。",
+      "at": "2026-11-30T01:00:00.000Z",
+      "localTime": "09:00:00"
+    },
+    "Efc8e2dc6bed77760": {
+      "source": "手动记录",
+      "text": "预算 v2 已保存，场地费核对完了，冷藏箱的单价栏还是空的。 · 当时记录的下一步：等砾桥仓回冷藏箱单价后再锁定预算。",
+      "at": "2026-11-30T01:26:00.000Z",
+      "localTime": "09:26:00"
+    },
+    "E5db163ba28be558f": {
+      "source": "虚构信箱",
+      "text": "草稿箱内打开给唐葭的冷藏箱询价邮件，收件人与正文均可见。 · 材料：给唐葭的预算询价草稿",
+      "at": "2026-11-30T02:12:00.000Z",
+      "localTime": "10:12:00"
+    },
+    "E8441ce52736c2503": {
+      "source": "虚构对话",
+      "text": "帮我把预算 v2 递给唐葭。",
+      "at": "2026-11-30T02:43:10.000Z",
+      "localTime": "10:43:10"
+    },
+    "E097014916c72d84a": {
+      "source": "虚构对话",
+      "text": "我已经发送预算 v2 给唐葭。",
+      "at": "2026-11-30T02:43:18.000Z",
+      "localTime": "10:43:18"
+    },
+    "E1642dc2568d73f70": {
+      "source": "手动记录",
+      "text": "收尾核对：砾桥仓仍未回复冷藏箱单价，预算 v2 停在草案，暂未锁版。 · 当时记录的下一步：向砾桥仓追冷藏箱单价后再锁版。",
+      "at": "2026-11-30T12:47:00.000Z",
+      "localTime": "20:47:00"
+    },
+    "Ee944eaf2db777474": {
+      "source": "手动记录",
+      "text": "我核对了路牌送件回执 QY-714：砾桥印坊签收《入口路牌 v4》。这是单独的路牌文件。",
+      "at": "2026-11-30T03:48:00.000Z",
+      "localTime": "11:48:00"
+    },
+    "E2edfa8844e5c20e6": {
+      "source": "录制状态",
+      "text": "屏幕锁定，期间的屏幕活动未知。",
+      "at": "2026-11-30T04:05:00.000Z",
+      "to": "2026-11-30T05:25:00.000Z",
+      "localTime": "12:05:00",
+      "localEnd": "13:25:00"
+    },
+    "E075e97b31bfa9a13": {
+      "source": "手动记录",
+      "text": "馆员说西门合页会蹭到标牌，搬运单把松绿色标牌改送东门；此变动与报价无关。",
+      "at": "2026-11-30T08:19:00.000Z",
+      "localTime": "16:19:00"
+    },
+    "E90c298d378f15ab4": {
+      "source": "虚构浏览器",
+      "text": "仅记录窗口标题：婚宴结算 · 纸桥",
+      "at": "2026-11-30T06:08:00.000Z",
+      "localTime": "14:08:00"
+    },
+    "E81b36d6a4dcd63ba": {
+      "source": "虚构对话",
+      "text": "夜班交接，帮我查琥珀柜。",
+      "at": "2026-11-30T15:59:50.000Z",
+      "localTime": "23:59:50"
+    },
+    "Edaf325b86944cd90": {
+      "source": "虚构对话",
+      "text": "AI 后台运行记录，最终状态未知。",
+      "at": "2026-11-30T15:59:50.000Z",
+      "to": "2026-11-30T16:00:00.000Z",
+      "localTime": "23:59:50",
+      "localEnd": "00:00:00"
+    },
+    "Ef86fa83cf09edb9f": {
+      "source": "虚构对话",
+      "text": "新日的菱纹柜号是 JX-903。",
+      "at": "2026-11-30T16:00:08.000Z",
+      "localTime": "00:00:08"
+    }
+  }
+}

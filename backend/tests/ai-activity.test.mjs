@@ -170,6 +170,12 @@ test('local recording API feeds the private review with two runs while no images
   assert.deepEqual(view.aiSessions.map(s => [s.appName,s.from,s.to,s.state]), [
     ['Codex',iso(1000),iso(3000),'finished'], ['ChatGPT',iso(1000),iso(3000),'finished'],
   ]);
+  assert.ok(view.aiSessions.every(s=>s.sourceFrom===s.from && s.sourceTo===s.to));
+  for (const route of ['daily-overview','daily-overview?view=device','display-snapshot']) {
+    const publicResponse=await fetch(base+route);
+    assert.equal(publicResponse.status,200);
+    assert.doesNotMatch(await publicResponse.text(),/sourceFrom|sourceTo|aiSessions|sourceRunId/);
+  }
   assert.equal(view.totalSeconds,0); assert.deepEqual(view.appSessions,[]);
   assert.deepEqual(view.observations,[]); assert.equal(captures,1);
   await action('stop'); await server.stopRecording();

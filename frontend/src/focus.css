@@ -1,104 +1,59 @@
 .focus-panel {
   container: focus-panel / inline-size;
   min-width: 0;
-  padding: var(--panel-padding);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  color: var(--ink);
-  background: var(--surface);
-}
-.focus-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "label" "dial" "task" "time" "actions" "error";
-}
-.focus-label {
-  grid-area: label;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 19px;
-  font-weight: 750;
-  letter-spacing: -.025em;
-}
-.focus-label i { width: 4px; height: .95em; background: var(--red); }
-.focus-task, .focus-panel .focus-choice {
-  grid-area: task;
   width: 100%;
-  min-width: 0;
-  margin: 13px 0 0;
-  padding: 9px 0 0;
-  color: var(--ink);
-  border: 0;
-  border-top: 1px solid var(--line);
-  font-size: 14px;
-  font-weight: 650;
-  overflow-wrap: anywhere;
+  padding: clamp(18px, 2vw, 30px);
+  border: 1px solid #2a426d;
+  border-radius: 18px;
+  color: #f3f7ff;
+  background: #263b62;
 }
-.focus-panel .focus-choice { border-radius: 0; padding: 9px 4px 3px; text-overflow: ellipsis; cursor: pointer; }
-.focus-panel .focus-choice:enabled:hover { background: var(--quiet); }
+.focus-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 20px;
+  grid-template-areas: "label dial" "task dial" "time dial" "actions dial" "error error"; }
+.focus-label { grid-area: label; display: flex; align-items: center; gap: 8px; color: #dbe7fa; font-size: 13px; font-weight: 600; margin: 0; }
+.focus-label i { width: 9px; height: 9px; border: 2px solid #adcaef; border-radius: 50%; }
+.focus-task { grid-area: task; margin: 10px 0 0; color: #fff; font-size: clamp(22px, 2.5vw, 32px); font-weight: 600; line-height: 1.25; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.focus-panel .focus-choice {
+  grid-area: task; min-width: 0; width: 100%; max-width: 28em; margin: 9px 0 0; padding: 7px 8px;
+  border: 1px solid #6981a6; border-radius: 6px; background: #344e78; color: #fff; color-scheme: dark;
+  font-size: 17px; font-weight: 600; line-height: 1.4; text-overflow: ellipsis; cursor: pointer;
+}
+.focus-choice:enabled:hover { border-color: #a5bbdd; }
 .focus-panel .focus-choice:disabled { opacity: .65; cursor: default; }
-.focus-time { grid-area: time; margin: 5px 0 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.focus-actions { grid-area: actions; margin-top: 12px; }
-.focus-duration { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.focus-duration label { flex: 1 1 96px; min-width: 0; color: var(--text-muted); font-size: 12px; }
-.focus-duration :is(select, input) { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 7px;
-  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
-.focus-duration input[aria-invalid=true] { border-color: var(--red-ink); }
-.focus-dial .dial-clock[data-long=true] { font-size: clamp(25px, 13cqi, 54px); }
-.focus-panel .focus-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 43px;
-  padding: 7px 14px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--yellow);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 750;
+.focus-time { grid-area: time; margin: 7px 0 0; color: #d9e5f7; font-size: 12px; line-height: 1.6; }
+.focus-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 9px; margin-top: 17px; }
+.focus-duration { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
+.focus-duration label { flex: 1 1 90px; min-width: 0; color: #d9e5f7; font-size: 12px; }
+.focus-duration :is(select, input) {
+  display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 6px 8px; border: 1px solid #6981a6; border-radius: 6px;
+  background: #344e78; color: #fff; color-scheme: dark; font: inherit;
 }
-.focus-panel .focus-action:enabled:hover { background: var(--yellow-soft); }
-.focus-panel .focus-action:has(.stop-icon) { background: var(--surface); color: var(--red-ink); border-color: var(--red-ink); }
-.focus-panel .focus-action:has(.stop-icon):enabled:hover { background: var(--red-soft); }
-.focus-panel .focus-action:disabled { opacity: .55; }
-.play-icon { width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 8px solid currentColor; }
-.stop-icon { width: 8px; height: 8px; background: currentColor; }
-.focus-error { grid-area: error; margin: 10px 0 0; color: var(--red-ink); font-size: 13px; }
-
-.focus-dial {
-  --dial-size: clamp(50px, 26cqi, 86px);
-  --dial-progress: 15%;
-  grid-area: dial;
-  display: flex;
-  align-items: center;
-  position: relative;
-  min-width: 0;
-  min-height: var(--dial-size);
-  margin-top: 11px;
-  padding-right: calc(var(--dial-size) + 9px);
-}
-.focus-dial:has([role=timer]) { --dial-progress: var(--time-arc); }
-.focus-dial::before, .focus-dial::after {
-  content: '';
-  position: absolute;
-  width: var(--dial-size);
-  height: var(--dial-size);
-  right: 0;
-  border-radius: 50%;
-  mask: radial-gradient(farthest-side, transparent calc(100% - 6px), black calc(100% - 5px));
-}
-.focus-dial::before { background: repeating-conic-gradient(var(--line) 0 2deg, transparent 2deg 22.5deg); }
-.focus-dial::after { background: conic-gradient(var(--red) var(--dial-progress), transparent 0); }
-.dial-label { display: block; margin: 0 0 1px; color: var(--text-muted); font-size: 11px; }
-.dial-clock {
-  display: block;
-  font-size: clamp(32px, 19cqi, 68px);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.065em;
-  line-height: 1;
+.focus-duration input[aria-invalid=true] { border-color: #ffc6c6; }
+.focus-duration :is(input, select):focus-visible { outline: 2px solid #e7f1ff; outline-offset: 2px; }
+.focus-panel .focus-action { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 40px; padding: 0 15px; border: 1px solid #cddffc; border-radius: 22px; background: #e1edff; color: #1c345d; font-size: 13px; font-weight: 650; }
+.focus-panel .focus-action:enabled:hover { background: #f2f7ff; }
+.focus-panel .focus-action:disabled { background: #415675; border-color: #566d92; border-style: solid; color: #d2def0; }
+.play-icon { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid currentColor; }
+.stop-icon { width: 8px; height: 8px; background: currentColor; border-radius: 1px; }
+.focus-panel .focus-choice:focus-visible, .focus-panel .focus-action:focus-visible { outline: 2px solid #e7f1ff; outline-offset: 3px; }
+.focus-error { grid-area: error; margin: 12px 0 0; color: #ffc6c6; font-size: 13px; }
+.focus-dial { grid-area: dial; position: relative; width: clamp(95px, 12vw, 145px); aspect-ratio: 1; display: grid; place-items: center; border: 1px solid #4d668e; border-radius: 50%; }
+.focus-dial::before, .focus-dial::after { content: ''; position: absolute; border-radius: 50%; }
+.focus-dial::before { inset: 6px; background: repeating-conic-gradient(from -.5deg, #98b5dc 0 1deg, transparent 1deg 6deg); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+.focus-dial::after { inset: 15px; background: conic-gradient(#bbd4ff var(--time-arc), #49648a 0); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px)); }
+.focus-dial-face { text-align: center; }
+.dial-label { display: block; margin: 0 0 3px; color: #c6d8f2; font-size: 11px; }
+.dial-clock { font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: clamp(25px, 3.05vw, 42px); font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: -.065em; line-height: 1.12; }
+.dial-clock[data-long=true] { font-size: clamp(19px, 2.2vw, 30px); }
+@container focus-panel (max-width: 400px) {
+  .focus-grid { grid-template-areas: "label dial" "task task" "time time" "actions actions" "error error"; column-gap: 12px; }
+  .focus-task { font-size: 22px; }
+  .focus-panel .focus-choice { font-size: 16px; }
+  .focus-dial { width: 73px; }
+  .focus-dial::before { inset: 4px; mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); }
+  .focus-dial::after { inset: 10px; }
+  .dial-clock { font-size: 21px; }
+  .dial-clock[data-long=true] { font-size: 14px; }
+  .dial-label { font-size: 9px; margin-bottom: 0; }
+  .focus-actions { margin-top: 12px; }
 }

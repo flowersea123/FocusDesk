@@ -37,6 +37,7 @@ async function fixture(t, { build = true } = {}) {
     'focusdesk.config.json': JSON.stringify({ host: '0.0.0.0', port: 8787 }),
     'Start FocusDesk.cmd': '@echo off\r\nnode "%~dp0scripts\\start-focusdesk.mjs"\r\n',
     'scripts/start-focusdesk.mjs': "import '../backend/server.ts';\n",
+    'scripts/start-local-model.mjs': "console.log('Local model launcher');\n",
     'docs/WINDOWS_LAN.md': '# Portable Windows usage\nNode.js 24 is required.\n',
     'backend/server.ts': "import { readSeed } from './src/runtime.ts';\nconsole.log('PORTABLE_READY ' + readSeed());\n",
     'backend/src/runtime.ts': "import { readFileSync } from 'node:fs';\nimport { SCHEMA_VERSION } from '../../contracts/daily-overview.ts';\nexport function readSeed(): string { const source = JSON.parse(readFileSync(new URL('../data/tasks.json', import.meta.url), 'utf8')); return SCHEMA_VERSION + ' ' + source.tasks[0].title; }\n",
@@ -94,7 +95,7 @@ test('exports only the runtime and synthetic seed, preserving personal source da
     'backend/public/connect.html', 'backend/server.ts', 'backend/src/runtime.ts',
     'contracts/DISPLAY_FONT_LICENSE.txt', 'contracts/ai-suggestion.ts', 'contracts/daily-overview.ts', 'contracts/display-fonts.ts',
     'contracts/display-snapshot.ts', 'contracts/work-state.ts', 'docs/WINDOWS_LAN.md', 'focusdesk.config.json',
-    'frontend/dist/assets/app.js', 'frontend/dist/index.html', 'package.json', 'scripts/start-focusdesk.mjs',
+    'frontend/dist/assets/app.js', 'frontend/dist/index.html', 'package.json', 'scripts/start-focusdesk.mjs', 'scripts/start-local-model.mjs',
   ].sort());
   assert.equal(result.files, files.length);
   const seed = JSON.parse(await readFile(path.join(output, 'backend/data/tasks.json'), 'utf8'));
@@ -153,6 +154,27 @@ test('the exported Hub serves device, recorder, checkpoint, project and daily re
     const review = await fetch(origin + '/api/v1/focus-review');
     assert.equal(review.status, 200);
     assert.deepEqual((await review.json()).sessions, []);
+
+    // The clean bundle serves no model at this address. Only the isolated Hub is contacted.
+    const previousModel = process.env.FOCUSDESK_MODEL_URL;
+    process.env.FOCUSDESK_MODEL_URL = origin;
+    t.after(() => { if (previousModel === undefined) delete process.env.FOCUSDESK_MODEL_URL; else process.env.FOCUSDESK_MODEL_URL = previousModel; });
+    const openReader = await fetch(origin + '/mail/preview', {redirect:'manual'});
+    assert.equal(openReader.status, 302);
+    const readerOrigin = new URL(openReader.headers.get('location')).origin;
+    const post = (route, type, body) => fetch(readerOrigin + route, { method:'POST', headers:{ Origin:readerOrigin, 'Content-Type':type }, body });
+    const entries = async () => (await (await fetch(origin + '/api/v1/calendar')).json()).entries;
+    const initial = await entries();
+    const sample = await (await post('/api/sample','message/rfc822',null)).json();
+    const [action] = sample.candidates;
+    assert.ok(sample.analysisError && action.quoteInBody && action.dueAt && action.planTicket);
+    assert.deepEqual(await entries(), initial);
+    const saved = await post('/api/import','application/json',JSON.stringify({ ticket:action.planTicket, plannedDate:action.dueDate, expectedRevision:action.planRevision }));
+    assert.equal(saved.status, 200);
+    const entry = (await saved.json()).entry;
+    assert.equal(entry.source, 'mail');
+    assert.equal(entry.dueAt, action.dueAt);
+    assert.equal((await entries()).filter(item => item.id === entry.id).length, 1);
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

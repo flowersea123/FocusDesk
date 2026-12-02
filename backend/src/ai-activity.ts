@@ -1,10 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AiConversationFields, AiSession } from '../../contracts/focus-review.ts';
+import {AI_RUN_FRESHNESS_MS as MAX_GAP_MS, type AiConversationFields, type AiSession} from '../../contracts/focus-review.ts';
 import type { AiActivitySource, AiRunObservation } from './ai-activity-types.ts';
 
 const RETENTION_MS = 90 * 86_400_000;
 const MAX_SPANS = 4096;
-const MAX_GAP_MS = 30_000;
 const FLUSH_MS = 60_000;
 type Span = Omit<AiSession, 'from' | 'to'> & { from: number; to: number };
 type Journal = { version: 1; spans: Span[] };
@@ -75,10 +74,14 @@ export function createAiActivityJournal(io: {
       return serialized(current => current.flatMap(s => {
         const from = Math.max(begin, now - RETENTION_MS, s.from);
         const to = Math.min(end, now, s.to);
-        if (to < from || (to === from && (s.from !== from || from >= end))) return [];
+        // A finished source can acquire readable Codex metadata after the run ends.
+        // Preserve its exact midnight endpoint for the next day's evidence lookup.
+        const finishedBoundary = s.state === 'finished' && s.to === begin;
+        if (to < from || (to === from && ((s.from !== from && !finishedBoundary) || from >= end))) return [];
         // Preserve a just-started point. A run is never extended to the time at which a page is opened.
         const state = s.state === 'running' && now - s.to > MAX_GAP_MS ? 'interrupted' : s.state;
-        return [{ ...s, state, from: new Date(from).toISOString(), to: new Date(to).toISOString() }];
+        return [{ ...s, state, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+          sourceFrom:new Date(s.from).toISOString(), sourceTo:new Date(s.to).toISOString() }];
       }).sort((a,b) => a.from.localeCompare(b.from) || a.runId.localeCompare(b.runId)));
     },
 
@@ -179,9 +182,10 @@ export function createAiActivityJournal(io: {
 
 export async function monitorAiActivity(
   source: AiActivitySource, journal: ReturnType<typeof createAiActivityJournal>, signal: AbortSignal,
-  now = Date.now, pollMs = 4_000,
+  now = Date.now, pollMs = 4_000, onChangedTurns?: (at:number)=>Promise<void>,
 ) {
   let previous = now();
+  let signatures = new Map<string,string>();
   try {
     while (!signal.aborted) {
       let observations: AiRunObservation[] = [];
@@ -190,6 +194,15 @@ export async function monitorAiActivity(
       const at = now();
       const gap = at < previous || at - previous > MAX_GAP_MS;
       await journal.record(observations, gap ? at : previous, at, gap);
+      if (onChangedTurns) {
+        const next = new Map(observations.map(row=>[keyOf(row),JSON.stringify([row.state,row.conversationId,row.conversationTurnId,row.userExcerpt,row.assistantExcerpt])]));
+        if ([...next].some(([id,value])=>signatures.get(id)!==value)) {
+          // A transient attribution failure must not stop the source journal. A later changed
+          // observation or the first review of a legacy record can establish the match.
+          try { await onChangedTurns(at); } catch { /* Retry through later enrichment. */ }
+        }
+        signatures = next;
+      }
       previous = at;
       await delay(pollMs, undefined, { signal });
     }

@@ -13,7 +13,8 @@ function helper(operation) {
     send({type:'ready'});
     let count=0;
     readline.createInterface({input:process.stdin}).on('line', line=>{
-      if (line!=='capture') process.exit(4);
+      const rules = JSON.parse(line).capture;
+      if (!Array.isArray(rules)) process.exit(4);
       count++;
       ${operation}
     });
@@ -94,4 +95,27 @@ test('ignores frames from interactive-unsupported Wayland and remote X11 without
     assert.match(JSON.parse(stdout).message,/Wayland、远程 X11/);
     assert.equal(JSON.parse(stdout).supported,false);
   }
+});
+
+test('native capture receives all aliases before pixels and accepts only minimal time-only metadata', async t=>{
+  const state=new AbortController();
+  const session=await connectForegroundHelper(helper(`
+    if (!['微信','wechat','weixin'].every(app=>rules.some(rule=>rule.app===app&&rule.mode==='time-only'))) process.exit(5);
+    send({type:'frame',frame:count===1 ? {kind:'app-only',app:'WeChat',reason:'policy'} :
+      {kind:'app-only',app:'WeChat',reason:'policy',pageTitle:'must not cross this boundary'}});
+  `),{signal:state.signal,onStop(){}});
+  t.after(()=>session.close());
+  assert.deepEqual(await session.capture(state.signal),{kind:'app-only',app:'WeChat',reason:'policy'});
+  await assert.rejects(session.capture(state.signal),/响应无效/);
+});
+
+test('drops frames with unrepresentable app identities before decoding any image', async t => {
+  const owner = new AbortController();
+  const session = await connectForegroundHelper(helper(`
+    const apps = ['x'.repeat(61), 'ﬃ'.repeat(21), '\\u3000', 'app\\u200b', '𝑨'.repeat(60)];
+    send({type:'frame', frame:{...frame, app:apps[count-1], image:count===5 ? frame.image : 'must never decode'}});
+  `), {signal:owner.signal,onStop(){}});
+  t.after(()=>session.close());
+  for (let i=0; i<4; i++) assert.equal(await session.capture(owner.signal),null);
+  assert.equal((await session.capture(owner.signal)).app,'𝑨'.repeat(60));
 });

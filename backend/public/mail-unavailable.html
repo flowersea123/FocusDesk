@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>邮件与待办 · FocusDesk</title>
+<style>
+:root{color-scheme:light;font:15px/1.9 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#202738;background:#f8faff}*{box-sizing:border-box}body{margin:0;min-width:320px}
+header{height:80px;border-bottom:1px solid #e0e6f1;display:flex;justify-content:space-between;align-items:center;padding:0 max(calc((100vw - 960px)/2),22px)}header strong{font-size:24px;letter-spacing:-.8px;font-weight:650;color:#2456ae}header a{font-size:13px;text-decoration:none}
+main{max-width:680px;margin:clamp(40px,9vh,90px) auto;padding:0 22px 60px}h1{color:#2456ae;font:500 clamp(29px,5vw,38px)/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;margin:12px 0 22px;letter-spacing:-.5px}p{color:#647188;font-size:13px}a{color:#49617f;text-underline-offset:.25em}.eyebrow{font-size:11px;letter-spacing:1px;color:#647188}
+.action{display:inline-block;background:#2456ae;color:#f8faff;padding:10px 18px;border-radius:7px;margin:0 14px 12px 0;text-decoration:none;font-size:13px}details{border-top:1px solid #e0e6f1;margin-top:40px;padding-top:18px;color:#647188;font-size:13px}summary{cursor:pointer;color:#49617f}code{overflow-wrap:anywhere}a:focus-visible,summary:focus-visible{outline:3px solid #9cbcf0;outline-offset:3px}
+@media(max-width:520px){header{height:72px;padding:0 18px}header strong{font-size:22px}header a{font-size:12px}main{padding:0 18px 40px}}
+</style>
+<header><strong>FocusDesk</strong><a href="/">返回工作台</a></header><main><p class="eyebrow">邮件与待办</p><h1>Outlook 连接组件尚未就绪</h1>
+<p>先打开一封 EML 或试读示例，核对后就可以安排到日历。连接 Outlook 可自动处理之后收到的邮件。</p>
+<p><a class="action" href="/mail/preview">先试读一封邮件</a><a href="/mail/connect">重新检查 Outlook 连接</a></p>
+<p><a href="/">返回工作台</a></p>
+<details><summary>如何启动开发版邮件组件</summary><p>使用 FocusDesk 源码版时，在项目目录运行以下命令。首次使用需要安装邮件组件的依赖。</p>
+<p><code>npm --prefix experiments/mail-ai ci</code></p><p><code>node experiments/mail-ai/trial.mjs</code></p>
+<p>保持该服务运行，再点「重新检查」。自动提取邮件事项还需要运行本机模型。</p></details></main></html>

@@ -1,12 +1,14 @@
-import type { ArxivPaper } from '../../../contracts/screen-checkpoint.ts';
+import { rulesForNativeCapture, validCaptureApp, type AppCaptureRule } from '../../../contracts/foreground-recorder.ts';
+import type { AppOnlySample, CaptureResult, ForegroundFrame } from '../foreground-recorder.ts';
+export type { ForegroundFrame } from '../foreground-recorder.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, chmod, writeFile, rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
 
-export interface ForegroundFrame { image: string; app: string; pageKey: string; pageTitle?: string; paper?: ArxivPaper }
+type NativeSample = ForegroundFrame | AppOnlySample;
 export interface ForegroundCapture {
-  capture(signal?: AbortSignal): Promise<ForegroundFrame | null>;
+  capture(signal?: AbortSignal, rules?: readonly AppCaptureRule[]): Promise<CaptureResult>;
   close(): Promise<void>;
 }
 export interface ForegroundOptions { signal?: AbortSignal; onStop?: (message: string) => void }
@@ -18,8 +20,12 @@ const canceled = () => new ForegroundError('ABORTED', '已停止本次前台记�
 const jsonLine = (message: unknown) => JSON.stringify(message) + '\n';
 const maxLine = 1_405_000;
 
-function validFrame(value: ForegroundFrame): boolean {
-  if (!value || typeof value.app !== 'string' || !value.app || value.app.length > 128 ||
+function validSample(value: NativeSample): boolean {
+  if (!value || !validCaptureApp(value.app)) return false;
+  if ('kind' in value) return value.kind === 'app-only' && (value.reason === 'policy' || value.reason === 'obscured') &&
+    Object.keys(value).every(key => ['kind','reason','app'].includes(key));
+  if (Object.keys(value).some(key => !['app','image','pageKey','pageTitle','partial'].includes(key)) ||
+      (value.partial !== undefined && (value.partial !== true || value.pageTitle !== undefined)) ||
       !/^[0-9a-f]{64}$/.test(value.pageKey) ||
       (value.pageTitle !== undefined && (typeof value.pageTitle !== 'string' || [...value.pageTitle].length > 160)) ||
       typeof value.image !== 'string' || !value.image.startsWith('data:image/jpeg;base64,') || value.image.length > maxLine) return false;
@@ -29,7 +35,7 @@ function validFrame(value: ForegroundFrame): boolean {
 }
 
 /** The launcher passes only the private socket path to the named macOS app. */
-export async function connectForegroundHelper(options: ForegroundOptions, launch: (socketPath: string) => Promise<void>): Promise<ForegroundCapture> {
+export async function connectForegroundHelper(options: ForegroundOptions, launch: (socketPath: string) => Promise<void>, frameTimeoutMs = 12_000): Promise<ForegroundCapture> {
   const { signal, onStop } = options;
   if (signal?.aborted) throw canceled();
   // Darwin's sun_path is 104 bytes. The randomized directory is accessible only to this user.
@@ -44,7 +50,7 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
   let started = false;
   let closed: Promise<void> | undefined;
   let id = 0;
-  let pending: { id: number; resolve: (r: ForegroundFrame | null) => void; reject: (e: Error) => void } | undefined;
+  let pending: { id: number; resolve: (r: NativeSample | null) => void; reject: (e: Error) => void } | undefined;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => { void finish(canceled(), false); };
 
@@ -86,7 +92,7 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
           const error = new ForegroundError(String(message.code ?? 'STOPPED'), String(message.message ?? '前台记录已停止。'));
           void finish(error, true); return;
         } else if (message?.event === 'frame' && started && pending && pending.id === message.id) {
-          if (message.frame !== null && !validFrame(message.frame)) { void finish(failure('采集助手返回了无效的窗口画面。'), true); return; }
+          if (message.frame !== null && !validSample(message.frame)) { void finish(failure('采集助手返回了无效的窗口画面。'), true); return; }
           pending.resolve(message.frame); pending = undefined;
         }
       }
@@ -115,19 +121,24 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
     throw error;
   }
   return {
-    async capture(frameSignal) {
+    async capture(frameSignal, rules) {
       if (frameSignal?.aborted) throw canceled();
       if (closed || !peer) throw failure('前台记录已停止。');
       if (pending) return null;
       const ticket = ++id;
-      const result = Promise.withResolvers<ForegroundFrame | null>();
+      const result = Promise.withResolvers<CaptureResult>();
       pending = {id: ticket, ...result};
       const cancelFrame = () => {
         if (pending?.id === ticket) { pending = undefined; peer?.write(jsonLine({op:'cancel', id:ticket})); result.reject(canceled()); }
       };
-      const timer = setTimeout(() => { void finish(failure('读取当前窗口超时，记录已停止。可重新开始。'), true); }, 12_000);
+      const timer = setTimeout(() => {
+        if (pending?.id !== ticket) return;
+        pending = undefined;
+        peer?.write(jsonLine({op:'cancel',id:ticket}));
+        result.resolve({kind:'unavailable',reason:'window-timeout'});
+      }, frameTimeoutMs);
       frameSignal?.addEventListener('abort', cancelFrame, {once:true});
-      peer.write(jsonLine({op:'capture', id:ticket}));
+      peer.write(jsonLine({op:'capture', id:ticket, rules:rulesForNativeCapture(rules)}));
       try { return await result.promise; }
       finally { clearTimeout(timer); frameSignal?.removeEventListener('abort', cancelFrame); }
     },

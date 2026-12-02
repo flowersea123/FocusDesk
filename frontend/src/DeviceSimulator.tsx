@@ -8,6 +8,7 @@ import { useSimulator, type SnapshotReader } from './simulator/use-simulator';
 import dafeiyuBitmap from './assets/dafeiyu-85x57.png';
 import dafeiyuPortraitBitmap from './assets/dafeiyu-portrait-53x57.png';
 import thinkingBitmap from './assets/thinking-yellow-61x57.png';
+import brandMark from './assets/focusdesk-mark.svg';
 import './device-simulator.css';
 
 const mascotBitmaps = [
@@ -78,9 +79,9 @@ export default function DeviceSimulator({ readSnapshot }: { readSnapshot?: Snaps
   }
 
   return <div className="app-shell simulator-shell">
-    <header className="topbar"><a className="brand" href="/">FocusDesk</a>
-      <nav aria-label="Main navigation" lang="en"><a href="/">Workspace</a><a className="nav-current" href="/simulator">Simulator</a><a href="/connect">Devices</a></nav>
-      <span className="source-badge">本机开发</span></header>
+    <header className="topbar"><a className="brand" href="/"><img className="simulator-brand-mark" src={brandMark} alt=""/>FocusDesk</a>
+      <nav aria-label="页面导航"><a href="/">返回工作台</a><a className="nav-current" href="/simulator" aria-current="page">模拟屏</a><a href="/connect">设备连接</a></nav>
+      <span className="source-badge">设备预览</span></header>
     <main className="simulator-main">
       <div className="page-heading"><h1 lang="en">E-Paper Simulator</h1>
         <a className="simulator-editor-link" href="/" target="_blank" rel="noreferrer">另开任务面板 ↗</a></div>

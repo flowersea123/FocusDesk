@@ -11,14 +11,24 @@ import thinkingMascotUrl from './assets/focusdesk-thinking-mascot.png';
 
 const deviceTitles = ['Zheng li jin tian de zhong dian ren wu', 'Wan cheng Dashboard ye mian yan zheng'];
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 describe('Dashboard', () => {
   it('opens the local mail page from the editable Hub without leaving the task editor', async () => {
+    vi.stubEnv('VITE_MAIL_PAGE_URL', '');
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)), updateTasks: vi.fn() }} />);
     await screen.findAllByText(today.tasks[0].title);
-    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: 'Mail' });
-    expect(mail).toHaveAttribute('href', `http://127.0.0.1:${Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184)}/`);
+    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: '邮件与待办' });
+    expect(mail).toHaveAttribute('href', '/mail');
+    expect(mail).toHaveAttribute('target', '_blank');
+  });
+
+  it('keeps an explicitly configured mail page reachable alongside the local preview route', async () => {
+    vi.stubEnv('VITE_MAIL_PAGE_URL', 'http://127.0.0.1:5814/');
+    render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)), updateTasks: vi.fn() }} />);
+    await screen.findAllByText(today.tasks[0].title);
+    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: '邮件与待办' });
+    expect(mail).toHaveAttribute('href', 'http://127.0.0.1:5814/');
     expect(mail).toHaveAttribute('target', '_blank');
   });
 
@@ -48,6 +58,7 @@ describe('Dashboard', () => {
     await within(taskRegion).findByText(today.tasks[0].title);
     expect(screen.getByText('本地演示')).toBeVisible();
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
+    expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime',today.date);
     expect(screen.getByText(/浏览器内随编辑更新/)).toBeVisible();
     const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
     const pageTitles = within(taskRegion).getAllByRole('listitem').map(item => item.querySelector('.task-title')?.textContent);
@@ -166,6 +177,7 @@ describe('Dashboard', () => {
     expect(screen.getByText('2026-11-03', { selector: 'time' })).toHaveAttribute('datetime', '2026-11-03');
     expect(screen.getByText('星期二')).toBeVisible();
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
+    expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime','2026-11-03');
   });
 
   it('shows the current Hub day in the header and preview and updates both at Shanghai midnight', async () => {
