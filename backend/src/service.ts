@@ -10,6 +10,7 @@ import type { AiActivitySource } from './ai-activity-types.ts';
 import { createReviewHttp } from './focus-review-http.ts';
 import { projectStatus } from '../../contracts/project-progress.ts';
 import type { DayModel } from './day-assistant-model.ts';
+import { createDayModelSettings } from './day-model-settings.ts';
 import { createCodexHandoff, createCodexHandoffHttp } from './codex-handoff.ts';
 import { createToolLookup, createToolLookupHttp } from './tool-lookup.ts';
 import { createStorylineSemantics } from './storyline-semantics.ts';
@@ -111,7 +112,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
   const summarizeChats = createConversationSummaries({fetcher:backgroundFetch});
   const reviewHttp = createReviewHttp(reviews, checkpoints, () => loader.load(), attribution, now, summarizeChats,
     createStorylineSemantics({fetcher:backgroundFetch}), {
-      model:dayAssistantModel, signal:lifetime.signal,
+      model:dayAssistantModel, models:createDayModelSettings(dataPath,dayAssistantModel), signal:lifetime.signal,
       async taskContext(overview, records) {
         const [config, calendar] = await Promise.all([projects.readConfig(), loader.readCalendar()]);
         return {projects:overview.tasks.map(task => projectStatus(task,config.plans.find(plan => plan.taskId === task.id),records)), calendar:calendar.entries};
@@ -239,7 +240,8 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       }
       if (pathname === '/api/v1/focus-review/codex-handoff') { await codexHandoffHttp(request, response); return; }
       if (pathname === '/api/v1/focus-review/tool-lookup') { await toolLookupHttp(request, response); return; }
-      if (['/api/v1/focus-review', '/api/v1/focus-review/experiment', '/api/v1/focus-review/synthesis', '/api/v1/day-assistant'].includes(pathname)) {
+      if (['/api/v1/focus-review', '/api/v1/focus-review/experiment', '/api/v1/focus-review/synthesis', '/api/v1/day-assistant',
+        '/api/v1/day-assistant/models','/api/v1/day-assistant/models/test'].includes(pathname)) {
         await reviewHttp(request, response);
         return;
       }

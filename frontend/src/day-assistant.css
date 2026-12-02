@@ -80,3 +80,46 @@
   .day-chat-close { width: 44px; }
   .day-chat-topics button,.day-chat-all { min-height: 40px; }
 }
+.day-chat-head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.day-chat-model-toggle,.day-model-settings button,.day-chat-model-footer button { border: 1px solid #dde3ed; border-radius: 9px; background: #fff; color: #44536c; padding: 8px 12px; font: inherit; font-size: 12px; }
+.day-chat-model-toggle[aria-pressed=true] { color: #2456ae; background: #dce9ff; border-color: #dce9ff; }
+.day-chat-recipient { margin: 0 8px 9px; color: #566173; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.day-chat-model-footer { padding: 12px 28px max(22px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f6; }
+.day-chat-model-footer [role=alert] { color: #9a6542; font-size: 12px; margin-bottom: 8px; }
+.day-model-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.day-model-heading h3 { font-size: 22px; font-weight: 550; }
+.day-model-help { font-size: 12px; color: #566173; line-height: 1.7; margin: 10px 0 !important; }
+.day-model-list { display: grid; gap: 8px; margin-top: 20px; }
+.day-model-row { display: flex; gap: 7px; }
+.day-model-row > button:first-child { flex: 1; min-width: 0; text-align: left; padding: 12px; }
+.day-model-row > button[aria-pressed=true] { background: #eef4ff; border-color: #9cb9ec; }
+.day-model-row strong,.day-model-row span,.day-model-row small { display: block; overflow-wrap: anywhere; }
+.day-model-row strong { font-size: 13px; color: #202738; font-weight: 550; }
+.day-model-row span { font-size: 11px; margin-top: 5px; line-height: 1.6; }
+.day-model-row small { color: #2456ae; font-size: 10px; margin-top: 4px; }
+.day-model-add { margin: 12px 0; }
+.day-model-form { border-top: 1px solid #e5eaf2; margin-top: 8px; padding-top: 16px; }
+.day-model-form h4 { margin: 0 0 16px; font-weight: 550; font-size: 15px; }
+.day-model-form > label { display: grid; gap: 6px; font-size: 12px; color: #44536c; margin-top: 12px; }
+.day-model-form input:not([type=checkbox]),.day-model-form select { min-width: 0; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #dde3ed; border-radius: 8px; background: #fff; color: #202738; font: inherit; font-size: 14px; }
+.day-model-form > label.day-model-clear { display: flex; align-items: center; gap: 8px; }
+.day-model-recipient { display: grid; gap: 5px; padding: 12px; margin: 18px 0; border-radius: 9px; background: #f1f4fa; overflow-wrap: anywhere; }
+.day-model-recipient span { font-size: 10px; color: #566173; }
+.day-model-recipient strong { font-size: 12px; font-weight: 500; line-height: 1.7; }
+.day-model-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.day-model-actions > button:first-child { background: #2456ae; border-color: #2456ae; color: #fff; }
+.day-model-status { margin-top: 14px !important; font-size: 12px; color: #44536c; line-height: 1.7; }
+.day-model-settings button:disabled,.day-chat-head button:disabled { opacity: .55; cursor: default; }
+@media (max-width:640px) {
+  .day-chat-head { gap: 5px; padding-inline: 14px; }
+  .day-chat-head-actions { gap: 4px; }
+  .day-chat-identity { gap: 7px; }
+  .day-chat-identity img { width: 22px; height: 22px; }
+  .day-chat-head h2 { font-size: 14px; }
+  .day-chat-model-toggle,.day-chat-material-toggle { min-height: 44px; padding-inline: 9px; font-size: 11px; }
+  .day-model-settings button,.day-chat-model-footer button { min-height: 44px; }
+  .day-model-form input:not([type=checkbox]),.day-model-form select { font-size: 16px; }
+  .day-chat-composer-actions { align-items: flex-end; gap: 6px; }
+  .day-chat-composer-actions > span { flex: 1; }
+  .day-chat-composer-actions > button { white-space: normal; max-width: 65%; overflow-wrap: anywhere; }
+}

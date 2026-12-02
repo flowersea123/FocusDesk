@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { DayAnswer, DayChatMessage, DayContext, DayEvidenceKind, DaySource } from '../../contracts/day-assistant';
 import {downloadFile} from './data/download-file';
 import focusdeskMark from './assets/focusdesk-mark.svg';
+import type { DayModelSettings as ModelSettings } from '../../contracts/day-model-provider';
+import DayModelSettings, {modelConversationKey,modelRecipient,validModelSettings} from './DayModelSettings';
 import './day-assistant.css';
 
 type Exchange = {question:string; answer:DayAnswer};
@@ -91,12 +93,44 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
   const input=useRef<HTMLTextAreaElement>(null);
   const latest=useRef<HTMLDivElement>(null);
   const pending=useRef<AbortController|null>(null);
+  const settingsLoad=useRef<AbortController|null>(null);
   const [materials,setMaterials]=useState(false);
-  const [transcript,setTranscript]=useState<Exchange[]>([]);
-  const [draft,setDraft]=useState('');
+  const [modelPanel,setModelPanel]=useState(false);
+  const [models,setModels]=useState<ModelSettings|null>(null);
+  const [modelsLoading,setModelsLoading]=useState(false);
+  const [modelError,setModelError]=useState('');
+  const [conversations,setConversations]=useState<Record<string,Exchange[]>>({});
+  const [drafts,setDrafts]=useState<Record<string,string>>({});
   const [sending,setSending]=useState('');
   const [error,setError]=useState('');
+  const profile=models?.profiles.find(p=>p.id===models.selected);
+  const conversationKey=modelConversationKey(date,profile);
+  const transcript=conversations[conversationKey]??[];
+  const draft=drafts[conversationKey]??'';
+  const recipient=profile?modelRecipient(profile):'GPT';
+  const sendLabel=profile?.provider==='codex'||!profile?'发送给 GPT':`发送给 ${profile.label}`;
+  function setDraft(value:string|((current:string)=>string)) {setDrafts(previous=>({...previous,[conversationKey]:typeof value==='function'?value(previous[conversationKey]??''):value}));}
   function usePrompt(question:string) { setDraft(question); input.current?.focus(); }
+  const reloadModels=useCallback(async()=>{
+    settingsLoad.current?.abort();
+    const controller=new AbortController();settingsLoad.current=controller;
+    setModelsLoading(true);
+    try {
+      const response=await fetch('/api/v1/day-assistant/models',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      const value=await response.json();
+      if (!response.ok||!validModelSettings(value)) throw Error('暂时无法读取模型设置，请重试。');
+      if (!controller.signal.aborted) {
+        setModels(value);setModelError('');setError('');
+        const unassigned=modelConversationKey(date,undefined);
+        const selected=value.profiles.find(p=>p.id===value.selected);
+        const key=modelConversationKey(date,selected);
+        setDrafts(previous=>{if (!previous[unassigned]) return previous;const next={...previous,[key]:previous[key]||previous[unassigned]};delete next[unassigned];return next;});
+        return value;
+      }
+    } catch(err) {
+      if (!controller.signal.aborted) {setModelError(err instanceof Error?err.message:'暂时无法读取模型设置。');throw err;}
+    } finally {if (settingsLoad.current===controller) {settingsLoad.current=null;setModelsLoading(false);}}
+  },[date]);
   useEffect(()=>{
     const panel=dialog.current;
     if (!panel) return;
@@ -106,15 +140,17 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
     } else if (!open && panel.open) {
       if (typeof panel.close==='function') panel.close(); else panel.removeAttribute('open');
     }
-  },[open]);
-  useEffect(()=>()=>pending.current?.abort(),[]);
+    if (open) {setModelPanel(false);void reloadModels().catch(()=>{});}
+    return ()=>settingsLoad.current?.abort();
+  },[open,reloadModels]);
+  useEffect(()=>()=>{pending.current?.abort();settingsLoad.current?.abort();},[]);
   useEffect(()=>{
-    if (open && !materials && (transcript.length || sending)) latest.current?.scrollIntoView?.({block:'end'});
-  },[open,materials,transcript,sending]);
+    if (open && !materials && !modelPanel && (transcript.length || sending)) latest.current?.scrollIntoView?.({block:'end'});
+  },[open,materials,modelPanel,transcript,sending]);
   async function send(event:FormEvent) {
     event.preventDefault();
     const question=draft.trim();
-    if (!question || pending.current) return;
+    if (!question || pending.current || !models || !profile || modelsLoading || modelError || modelPanel) return;
     const controller=new AbortController();
     pending.current=controller;
     setSending(question); setDraft(''); setError(''); setMaterials(false);
@@ -123,28 +159,38 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
     ]);
     try {
       const res=await fetch('/api/v1/day-assistant',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
-        body:JSON.stringify({date,question,history}),signal:controller.signal});
+        body:JSON.stringify({date,question,history,modelRevision:models.revision}),signal:controller.signal});
       const answer=await res.json();
-      if (!res.ok) throw Error(typeof answer?.error==='string' ? answer.error : '暂时无法连接 GPT，请稍后重试。');
+      if (res.status===409) {
+        const updated=await reloadModels();
+        if (updated) {const selected=updated.profiles.find(p=>p.id===updated.selected);const key=modelConversationKey(date,selected);setDrafts(previous=>({...previous,[key]:question}));}
+        throw Error('模型连接已更新，请核对当前接收者后重新发送。');
+      }
+      if (!res.ok) throw Error(typeof answer?.error==='string' ? answer.error : '暂时无法连接模型服务，请稍后重试。');
       if (answer.date!==date || !Array.isArray(answer.paragraphs) || !answer.paragraphs.length || !Array.isArray(answer.sources)) throw Error('收到的回答不完整，请再试一次。');
-      if (!controller.signal.aborted) setTranscript(t=>[...t,{question,answer}]);
+      if (!controller.signal.aborted) setConversations(previous=>({...previous,[conversationKey]:[...(previous[conversationKey]??[]),{question,answer}]}));
     } catch (err) {
-      if (!controller.signal.aborted) { setError(err instanceof Error ? err.message : '发送失败，请重试。'); setDraft(current=>current || question); }
+      if (!controller.signal.aborted) {
+        setError(`${recipient}：${err instanceof Error ? err.message : '发送失败，请重试。'}`);
+        setDraft(current=>current || question);
+      }
     } finally {
-      if (pending.current===controller) { pending.current=null; setSending(''); }
+      if (pending.current===controller) {pending.current=null;setSending('');}
     }
   }
   function stop() {
-    pending.current?.abort(); pending.current=null;
-    setDraft(current=>current || sending); setSending(''); setError('本次回答已停止。'); input.current?.focus();
+    pending.current?.abort();pending.current=null;
+    setDraft(current=>current || sending);setSending('');setError(`${recipient}：本次回答已停止。`);input.current?.focus();
   }
-  return <dialog className="day-chat" aria-labelledby={titleId} ref={dialog} onCancel={event=>{event.preventDefault(); onClose();}}>
+  function close() {if (pending.current) stop();onClose();}
+  return <dialog className="day-chat" aria-labelledby={titleId} ref={dialog} onCancel={event=>{event.preventDefault();close();}}>
     <header className="day-chat-head"><div className="day-chat-identity"><img src={focusdeskMark} alt=""/><div><h2 id={titleId}>AI 助手</h2><time dateTime={date}>{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'))}</time></div></div>
-      <button className="day-chat-material-toggle" type="button" aria-pressed={materials} onClick={()=>setMaterials(v=>!v)}>{materials ? '返回对话' : '查看当天资料'}</button>
-      <button className="day-chat-close" type="button" aria-label="关闭 AI 助手" onClick={onClose}>×</button>
+      <div className="day-chat-head-actions"><button className="day-chat-model-toggle" type="button" aria-pressed={modelPanel} disabled={Boolean(sending)} onClick={()=>{setModelPanel(value=>!value);setMaterials(false);}}>模型</button>
+      <button className="day-chat-material-toggle" type="button" disabled={Boolean(sending)} aria-pressed={materials} onClick={()=>{setMaterials(v=>!v);setModelPanel(false);}}>{materials ? '返回对话' : '查看当天资料'}</button></div>
+      <button className="day-chat-close" type="button" aria-label="关闭 AI 助手" onClick={close}>×</button>
     </header>
-    <div className={'day-chat-body'+(!materials && !transcript.length && !sending ? ' is-welcome' : '')}>
-      {materials ? <DayMaterials date={date}/> : <>
+    <div className={'day-chat-body'+(!modelPanel && !materials && !transcript.length && !sending ? ' is-welcome' : '')}>
+      {modelPanel ? models ? <DayModelSettings settings={models} onRefresh={reloadModels} onFailure={setModelError} onBack={()=>setModelPanel(false)}/> : <p role="status">{modelsLoading?'正在读取模型连接…':'暂时无法读取模型连接。'}</p> : materials ? <DayMaterials date={date}/> : <>
         {!transcript.length && !sending && <div className="day-chat-welcome"><img src={focusdeskMark} alt=""/><h3>这一天，想聊点什么？</h3>
           <div className="day-chat-prompts" aria-label="提问建议">
             {['这一天主要做了什么？','有哪些事情还没有完成？','上午的工作卡在哪里？'].map(question=><button type="button" key={question} onClick={()=>usePrompt(question)}>{question}<span aria-hidden="true">↗</span></button>)}
@@ -152,23 +198,25 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
         {transcript.map((exchange,i)=><div className="day-chat-exchange" key={i}>
           <p className="day-chat-question">{exchange.question}</p><CitationAnswer answer={exchange.answer}/>
         </div>)}
-        {sending && <><p className="day-chat-question">{sending}</p><p role="status" className="day-chat-working">GPT 正在读当天的记录…</p></>}
+        {sending && <><p className="day-chat-question">{sending}</p><p role="status" className="day-chat-working">{recipient} 正在读当天的记录…</p></>}
         <div ref={latest}/>
       </>}
     </div>
-    <form className="day-chat-composer" onSubmit={send}>
+    {modelPanel ? <div className="day-chat-model-footer">{modelError && <p role="alert">{modelError}</p>}<button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>{modelsLoading?'正在读取…':'重新读取连接'}</button></div> : <form className="day-chat-composer" onSubmit={send}>
+      {modelError && <p role="alert">{modelError} <button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>重新读取连接</button></p>}
       {error && <p role="alert">{error}</p>}
+      <div className="day-chat-recipient">{modelsLoading?'正在确认接收者…':profile?`接收者：${recipient}`:'尚未确认接收者'}</div>
       <div className="day-chat-input"><textarea aria-label="问题" aria-describedby={composerNoteId} ref={input} placeholder={transcript.length ? '继续追问…' : '问问这一天…'} value={draft} maxLength={4000}
         onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
           if (e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229) {
-            e.preventDefault(); e.currentTarget.form?.requestSubmit();
+            e.preventDefault();e.currentTarget.form?.requestSubmit();
           }
         }}/>
       <div className="day-chat-composer-actions"><span aria-hidden="true">↵ 发送 · Shift + ↵ 换行</span>
-        {sending ? <button key="stop" type="button" onClick={event=>{event.preventDefault(); stop();}}>停止回答</button> :
-          <button key="send" type="submit" disabled={!draft.trim()}>发送给 GPT</button>}
+        {sending ? <button key="stop" type="button" onClick={event=>{event.preventDefault();stop();}}>停止回答</button> :
+          <button key="send" type="submit" disabled={!draft.trim()||!profile||modelsLoading||Boolean(modelError)}>{sendLabel}</button>}
       </div></div>
-      <small id={composerNoteId}>发送时，会把当天整理的记录、待办和{transcript.length>6 ? '最近六轮对话' : '本次对话'}交给 GPT。</small>
-    </form>
+      <small id={composerNoteId}>只有点击发送，才会把当天整理的记录、待办和{transcript.length>6 ? '最近六轮对话' : '本连接的对话'}交给 {recipient}。切换连接不会交接其他模型的对话。</small>
+    </form>}
   </dialog>;
 }

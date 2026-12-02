@@ -163,7 +163,7 @@ export function createReviewHttp(
     try {
       checkPrivateRequest(request);
       const url = new URL(request.url!, 'http://localhost');
-      if (url.pathname === '/api/v1/day-assistant') return await assistant(request, response);
+      if (url.pathname === '/api/v1/day-assistant' || url.pathname.startsWith('/api/v1/day-assistant/')) return await assistant(request, response);
       const experiment = url.pathname === '/api/v1/focus-review/experiment';
       const synthesis = url.pathname === '/api/v1/focus-review/synthesis';
       const allowed = experiment ? ['PUT', 'DELETE'] : [synthesis ? 'POST' : 'GET'];

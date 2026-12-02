@@ -136,20 +136,47 @@ async function ensureContained(exe: Executable): Promise<void> {
   try { await check; } catch (error) { checked.delete(exe.key); throw error; }
 }
 
-export const askDayModel: DayModel = async ({ context, question, history, signal, phase }) => {
+export function prepareDayModelRequest({ context, question, history, signal, phase }: DayModelInput) {
   if (typeof context !== 'string' || context.length > MAX_CONTEXT) throw new DayModelError(413, '当天资料超过单次模型容量，请分批整理完整资料后重试。');
   if (typeof question !== 'string' || !question.trim() || question.length > 8000 || !Array.isArray(history) || history.length > 40
       || history.some(message => !message || !['user', 'assistant'].includes(message.role) || typeof message.text !== 'string' || message.text.length > 16_000)
       || history.reduce((total, message) => total + message.text.length, 0) > 100_000) throw new DayModelError(400, '提问或聊天记录过长，请缩短后重试。');
   if (signal?.aborted) throw new DayModelError(499, '本次回答已取消。');
   const ids = idsFromContext(context);
+  const answerSchema = schema(ids);
+  const instruction = phase === 'chapter' ? 'You are reading one chronological section. Keep the details and original IDs this section contributes to the question. Other sections are read separately.' :
+    phase === 'combine' ? 'Combine these section notes concisely. Retain the details and original IDs needed to resolve the question.' :
+    phase === 'answer' ? 'Every section was read. Answer the original question using the collected notes and their original evidence.' : '';
+  const instructions = `${INSTRUCTIONS}\n${instruction}\nANSWER_JSON_SCHEMA:\n${JSON.stringify(answerSchema)}`;
+  const prompt = `DAY_DOSSIER_JSON:\n${context}\n\nCONVERSATION_HISTORY_JSON:\n${JSON.stringify(history)}\n\nCURRENT_USER_QUESTION_JSON:\n${JSON.stringify(question.trim())}`;
+  return { ids, answerSchema, instructions, prompt };
+}
+
+/** All transports enforce the same evidence and answer limits after decoding. */
+export function validateDayModelAnswer(raw: string, ids: string[]): DayModelAnswer {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_ANSWER) throw new DayModelError(502, '模型返回的回答过长，请重试。');
+  let answer: DayModelAnswer;
+  try { answer = JSON.parse(raw); } catch { throw new DayModelError(502, '模型回答格式无效，请重试。'); }
+  const validIds = new Set(ids);
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer) || Object.keys(answer).some(key => key !== 'paragraphs')
+    || !Array.isArray(answer.paragraphs) || !answer.paragraphs.length || answer.paragraphs.length > 24
+    || answer.paragraphs.some(paragraph => !paragraph || typeof paragraph !== 'object' || Array.isArray(paragraph)
+      || Object.keys(paragraph).some(key => !['text', 'sourceIds'].includes(key))
+      || typeof paragraph.text !== 'string' || !paragraph.text.trim() || paragraph.text.length > 8000 || !Array.isArray(paragraph.sourceIds)
+      || paragraph.sourceIds.length > 100 || paragraph.sourceIds.some(id => typeof id !== 'string' || !validIds.has(id)))) throw new DayModelError(502, '模型回答的证据引用无效，请重试。');
+  return { paragraphs: answer.paragraphs.map(paragraph => ({ text: paragraph.text.trim(), sourceIds: [...new Set(paragraph.sourceIds)] })) };
+}
+
+export const askDayModel: DayModel = async (input) => {
+  const { signal } = input;
+  const request = prepareDayModelRequest(input);
   const exe = await executable();
   await ensureContained(exe);
   if (signal?.aborted) throw new DayModelError(499, '本次回答已取消。');
   const folder = await mkdtemp(join(tmpdir(), 'focusdesk-day-model-'));
   try {
     const schemaPath = join(folder, 'answer-schema.json'); const outputPath = join(folder, 'answer.json');
-    await writeFile(schemaPath, JSON.stringify(schema(ids)));
+    await writeFile(schemaPath, JSON.stringify(request.answerSchema));
     const features = { respect_system_proxy: true, shell_tool: false, view_image: false, apps: false, connectors: false,
       plugins: false, hooks: false, plugin_hooks: false, memories: false, skill_search: false, skip_host_skill_discovery: true,
       code_mode: false, code_mode_host: false, js_repl: false, computer_use: false, browser_use: false, in_app_browser: false,
@@ -162,20 +189,9 @@ export const askDayModel: DayModel = async ({ context, question, history, signal
       '-c', `features=${featuresToml}`, '-c', 'model_reasoning_effort="high"', '-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', '-c', 'notify=[]',
       '-c', 'tools.update_plan.enabled=false', '-c', 'approval_policy="never"', '-c', `default_permissions="${PROFILE}"`,
       ...profileConfig(), '--output-schema', schemaPath, '--output-last-message', outputPath, '-'];
-    const instruction = phase === 'chapter' ? 'You are reading one chronological section. Keep the details and original IDs this section contributes to the question. Other sections are read separately.' :
-      phase === 'combine' ? 'Combine these section notes concisely. Retain the details and original IDs needed to resolve the question.' :
-      phase === 'answer' ? 'Every section was read. Answer the original question using the collected notes and their original evidence.' : '';
-    const input = `${INSTRUCTIONS}\n${instruction}\n\nDAY_DOSSIER_JSON:\n${context}\n\nCONVERSATION_HISTORY_JSON:\n${JSON.stringify(history)}\n\nCURRENT_USER_QUESTION_JSON:\n${JSON.stringify(question.trim())}`;
-    await run(exe, args, folder, signal, input);
+    await run(exe, args, folder, signal, `${request.instructions}\n\n${request.prompt}`);
     const info = await stat(outputPath).catch(() => { throw new DayModelError(502, 'GPT 未返回完整回答，请重试。'); });
     if (info.size > MAX_ANSWER) throw new DayModelError(502, 'GPT 返回的回答过长，请重试。');
-    let answer: DayModelAnswer;
-    try { answer = JSON.parse(await readFile(outputPath, 'utf8')); } catch { throw new DayModelError(502, 'GPT 回答格式无效，请重试。'); }
-    const validIds = new Set(ids);
-    if (!answer || Object.keys(answer).some(key => key !== 'paragraphs') || !Array.isArray(answer.paragraphs) || !answer.paragraphs.length || answer.paragraphs.length > 24
-      || answer.paragraphs.some(paragraph => !paragraph || Object.keys(paragraph).some(key => !['text', 'sourceIds'].includes(key))
-        || typeof paragraph.text !== 'string' || !paragraph.text.trim() || paragraph.text.length > 8000 || !Array.isArray(paragraph.sourceIds)
-        || paragraph.sourceIds.length > 100 || paragraph.sourceIds.some(id => typeof id !== 'string' || !validIds.has(id)))) throw new DayModelError(502, 'GPT 回答的证据引用无效，请重试。');
-    return { paragraphs: answer.paragraphs.map(paragraph => ({ text: paragraph.text.trim(), sourceIds: [...new Set(paragraph.sourceIds)] })) };
+    return validateDayModelAnswer(await readFile(outputPath, 'utf8'), request.ids);
   } finally { await rm(folder, { recursive: true, force: true }); }
 };

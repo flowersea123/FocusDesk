@@ -78,6 +78,7 @@ test('real development launcher serves both pages, proxies local saves to the re
     assert.equal(response.status, 200); assert.match(await response.text(), /src\/main\.tsx/);
   }
   const initial = await (await fetch(origin + '/api/v1/daily-overview')).json();
+  const priorScreen = await (await fetch(origin + '/api/v1/display-snapshot')).json();
   const tasks = [{ id: 'mac-test', title: 'Saved from Mac development', status: 'todo', due_at: null }];
   const savedResponse = await fetch(origin + '/api/v1/daily-overview/tasks', {
     method: 'PUT', headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -88,7 +89,10 @@ test('real development launcher serves both pages, proxies local saves to the re
   assert.deepEqual((await (await fetch(ready.backendUrl + '/api/v1/daily-overview')).json()).tasks, tasks);
   const snapshot = await (await fetch(origin + '/api/v1/display-snapshot')).json();
   assert.equal(snapshot.width, 400); assert.equal(snapshot.height, 300);
-  assert.ok(snapshot.revision.endsWith(saved.revision));
+  assert.notEqual(saved.revision, initial.revision);
+  assert.notEqual(snapshot.revision, priorScreen.revision);
+  const persistedScreen = await (await fetch(ready.backendUrl + '/api/v1/display-snapshot')).json();
+  assert.equal(persistedScreen.revision, snapshot.revision);
   assert.ok(snapshot.commands.some(command => command[0] === 1 && command[5] === tasks[0].title));
   assert.deepEqual(JSON.parse(await readFile(dataPath, 'utf8')).tasks, tasks);
   const forbidden = await fetch(origin + '/api/v1/daily-overview/tasks', {
@@ -151,8 +155,9 @@ test('editing copied shared layout source restarts the real Hub without changing
   const original = await readFile(dataPath, 'utf8');
   const layoutPath = path.join(checkout, 'contracts/display-snapshot.ts');
   const layout = await readFile(layoutPath, 'utf8');
-  assert.ok(layout.includes('goal-1:nun1:'));
-  await writeFile(layoutPath, layout.replace('goal-1:nun1:', 'goal-1:watch-test:'));
+  const revisionPrefix = 'revision: `goal-1:';
+  assert.ok(layout.includes(revisionPrefix));
+  await writeFile(layoutPath, layout.replace(revisionPrefix, revisionPrefix + 'watch-test:'));
   const deadline = Date.now() + 10_000;
   let revision = '';
   while (Date.now() < deadline) {

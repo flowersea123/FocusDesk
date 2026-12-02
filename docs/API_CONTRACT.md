@@ -4,7 +4,9 @@
 
 本机 `GET /api/v1/day-assistant?date=YYYY-MM-DD` 返回工作台时区下该日的资料。版本号、日期、覆盖范围、任务状态、主题索引和按时间排序的证据页与问题无关。每条依据有稳定编号、来源、内容和可确认的时间精度。应用时段、窗口标题、AI 答复、用户确认和任务状态分别标明。
 
-本机 `POST /api/v1/day-assistant` 接收 `{date,question,history}`。history 是当前日期内的对话，使用 `{role,text}`。回答为 `{date,paragraphs,sources}`；每段包含 `text`、`sourceIds`，sources 提供可核对的本机记录。打开面板和读取资料都在本机完成，用户发送问题时才使用登录的 Codex 服务。旧复盘文件和导出接口仍可使用。
+本机 `POST /api/v1/day-assistant` 接收 `{date,question,history,modelRevision?}`。history 是当前日期、当前模型连接的对话，使用 `{role,text}`。回答为 `{date,paragraphs,sources}`，每段包含 `text`、`sourceIds`，sources 提供可核对的本机记录。发送问题才使用页面上显示的模型。版本过期返回 409，读取新配置后需重新发送。未传版本的旧客户端沿用 Codex 会员。每次回答的所有分批使用同一个连接。
+
+本机 `GET /api/v1/day-assistant/models` 返回 `{revision,selected,profiles}`，公开连接字段为 `id,provider,label,model,baseUrl,hasApiKey`。`PUT` 可以用 `{revision,id}` 切换，或传入 `{revision,id?,provider,label,model,baseUrl,apiKey?,clearKey?}` 保存并选用连接。新建自定义连接省略 id。已有密钥只复用于同一连接地址。`DELETE {revision,id}` 删除自建连接或清除预设配置。`POST /api/v1/day-assistant/models/test` 接受 `{revision,id}`，用固定虚构资料测试当前保存的连接，成功返回 `{ok:true}`。这些入口只允许本机。密钥由本机服务保存，不包含在资料、导出和配置读回中。
 
 ## 屏幕锁定与独立 AI 记录（2026-12-01）
 

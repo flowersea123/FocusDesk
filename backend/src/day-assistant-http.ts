@@ -8,10 +8,12 @@ import { checkPrivateRequest, privateInput, privateJson } from './checkpoint-htt
 import { ReviewInputError } from './focus-review.ts';
 import { CheckpointError } from './checkpoint-store.ts';
 import { askDayModel, DayModelError, type DayModel, type DayModelInput } from './day-assistant-model.ts';
+import type { createDayModelSettings } from './day-model-settings.ts';
 import { WriteRequestError } from './write-policy.ts';
 
 export interface DayAssistantOptions {
   model?: DayModel;
+  models?:ReturnType<typeof createDayModelSettings>;
   signal?: AbortSignal;
   taskContext?: (overview: DailyOverview, records: ScreenCheckpoint[]) => Promise<{projects:ProjectStatus[]; calendar:CalendarEntry[]}>;
 }
@@ -31,7 +33,7 @@ function groupBySize<T>(values: readonly T[], budget: number) {
 
 function checkParagraphs(paragraphs: DayAnswerParagraph[], visible: ReadonlySet<string>) {
   if (!Array.isArray(paragraphs) || !paragraphs.length || paragraphs.some(p => !p?.text?.trim() || !Array.isArray(p.sourceIds) ||
-    p.sourceIds.some(id => !visible.has(id)))) throw new DayModelError(502,'GPT 返回的依据无法在这份资料中核对，请重试。');
+    p.sourceIds.some(id => !visible.has(id)))) throw new DayModelError(502,'模型返回的依据无法在这份资料中核对，请重试。');
   return paragraphs;
 }
 
@@ -79,7 +81,7 @@ export async function answerDay(day: DayContext, question: string, history: DayC
       const shorter: Note[] = [];
       for (const group of groupBySize(notes,budget/3)) shorter.push(...(await merge(group,false)).filter(p=>p.sourceIds.length).map(note));
       if (Buffer.byteLength(JSON.stringify(shorter)) >= Buffer.byteLength(JSON.stringify(notes))) {
-        throw new DayModelError(502,'GPT 未能在一次回答中汇总这一天的记录，请重新提问。');
+        throw new DayModelError(502,'模型未能在一次回答中汇总这一天的记录，请重新提问。');
       }
       notes = shorter;
     }
@@ -94,13 +96,15 @@ export async function answerDay(day: DayContext, question: string, history: DayC
 
 function readQuestion(input: Record<string, unknown>) {
   if (!validCalendarDay(input.date) || typeof input.question !== 'string' || !input.question.trim() || input.question.length > 4000 ||
-    Object.keys(input).some(k=>!['date','question','history'].includes(k))) throw new DayModelError(400,'请选择日期并输入 1 至 4000 字的问题。');
+    Object.keys(input).some(k=>!['date','question','history','modelRevision'].includes(k))) throw new DayModelError(400,'请选择日期并输入 1 至 4000 字的问题。');
+  if (input.modelRevision!==undefined && (typeof input.modelRevision!=='string' || !input.modelRevision || input.modelRevision.length>100))
+    throw new DayModelError(400,'请重新读取模型设置。');
   const history = input.history ?? [];
   if (!Array.isArray(history) || history.length > 12 || history.length % 2 !== 0 ||
     history.some((m,i)=> !m || Object.keys(m).some(k=>k!=='role' && k!=='text') || m.role !== (i%2 ? 'assistant' : 'user') || typeof m.text !== 'string' || !m.text.trim() || m.text.length > 4000)) {
     throw new DayModelError(400,'这段对话过长或不完整，请重新打开对话。');
   }
-  return {date:input.date,question:input.question.trim(),history:history as DayChatMessage[]};
+  return {date:input.date,question:input.question.trim(),history:history as DayChatMessage[],modelRevision:input.modelRevision as string|undefined};
 }
 
 export function createDayAssistantHttp(read: (date?:string)=>Promise<DayContext>, options:DayAssistantOptions) {
@@ -112,23 +116,48 @@ export function createDayAssistantHttp(read: (date?:string)=>Promise<DayContext>
     response.once('close',close);
     try {
       checkPrivateRequest(request);
-      if (request.method === 'GET') {
+      const path=new URL(request.url!,'http://localhost').pathname;
+      if (path==='/api/v1/day-assistant/models') {
+        if (!options.models) throw new DayModelError(503,'本机无法加载模型设置。');
+        if (request.method==='GET') privateJson(response,200,await options.models.read());
+        else if (request.method==='PUT' || request.method==='DELETE') {
+          privateJson(response,200,await options.models.update(await privateInput(request),request.method==='DELETE'));
+        } else {
+          response.setHeader('Allow','GET, PUT, DELETE'); throw new DayModelError(405,'此操作不支持。');
+        }
+        return;
+      }
+      const probing=path==='/api/v1/day-assistant/models/test';
+      if (!probing && request.method === 'GET') {
         const date = new URL(request.url!, 'http://localhost').searchParams.get('date');
         if (date !== null && !validCalendarDay(date)) throw new DayModelError(400,'请选择有效日期。');
         privateJson(response,200,await read(date ?? undefined));
         return;
       }
       if (request.method !== 'POST') {
-        response.setHeader('Allow','GET, POST');
+        response.setHeader('Allow',probing ? 'POST' : 'GET, POST');
         throw new DayModelError(405,'此入口只支持查看资料或发送问题。');
       }
-      const {date,question,history} = readQuestion(await privateInput(request,192 * 1024));
+      const input=await privateInput(request,probing ? 4096 : 192 * 1024);
       if (active >= 2) throw new DayModelError(429,'已有问题正在回答，请稍后再发。');
       counted = true;
       active++;
-      const day = await read(date);
       const signal = options.signal ? AbortSignal.any([options.signal,disconnected.signal]) : disconnected.signal;
-      const answer = await answerDay(day,question,history,options.model ?? askDayModel,signal);
+      if (probing) {
+        if (!options.models || typeof input.revision!=='string' || typeof input.id!=='string' ||
+            Object.keys(input).some(k=>k!=='revision' && k!=='id')) throw new DayModelError(400,'请选择已保存的模型连接。');
+        const model=await options.models.resolve(input.revision,input.id);
+        await model({context:'{"purpose":"connection-test","pages":[]}',question:'这是连接测试。请回答「连接成功」，无需引用。',history:[],signal});
+        if (!response.destroyed) privateJson(response,200,{ok:true});
+        return;
+      }
+      const {date,question,history,modelRevision}=readQuestion(input);
+      if (modelRevision!==undefined && !options.models) throw new DayModelError(503,'本机无法加载模型设置。');
+      // Clients predating model selection promised the user a Codex member request.
+      // Capture the route once, including credentials, before reading any private day data.
+      const model=modelRevision!==undefined ? await options.models!.resolve(modelRevision) : options.model ?? askDayModel;
+      const day = await read(date);
+      const answer = await answerDay(day,question,history,model,signal);
       if (!response.destroyed) privateJson(response,200,answer);
     } catch (error) {
       if (response.destroyed) return;

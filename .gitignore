@@ -39,4 +39,6 @@ __pycache__/
 *.json.calendar.json
 *.json.ai-activity.json
 *.json.progress.json
+*.day-models.json
+*.day-models.json.*.tmp
 outlook-auth.json
