@@ -39,3 +39,15 @@ it('prefers pending tasks and offers unattributed observations when no pending t
   expect(nextAction(noPending, { ...review, appSessions:[{appName:'Preview',from:'2026-11-16T08:01:00Z',to:'2026-11-16T08:03:00Z',seconds:120}] })).toMatchObject({appName:'Preview', action:'回看 Preview 的最近活动'});
   expect(nextAction({...overview, tasks:[tasks[2]]}, review)).toBeNull();
 });
+
+it('resumes yesterday’s task on the shared checkpoint and includes attributed AI-only discussion',()=>{
+  const titleOnly=observation('code','02','');
+  const history=[{taskId:'code',title:'Write tests',percent:null,total:null,completed:[],remaining:[],evidence:null,
+    latestObservation:{summary:'Ran the first example',capturedAt:'2026-11-15T08:00:00Z'},
+    nextStep:{text:'Run the second example',capturedAt:'2026-11-15T08:00:00Z',source:'manual' as const,checkpointId:'old'}}];
+  expect(nextAction(overview,review,history)).toMatchObject({task:{id:'code'},action:'Run the second example',actionKind:'next'});
+  expect(nextAction(overview,{...review,observations:[titleOnly]},history)?.action).toBe('Run the second example');
+  const turn={appName:'Codex',title:'Study',runId:'1',taskId:'read',from:'2026-11-16T08:08:00Z',
+    to:'2026-11-16T08:09:00Z',state:'finished' as const,userExcerpt:'What is a sampling distribution?'};
+  expect(nextAction(overview,{...review,aiSessions:[turn]},history)?.task?.id).toBe('read');
+});

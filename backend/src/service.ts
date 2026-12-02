@@ -1,3 +1,6 @@
+import { createActivityAttribution, rememberCapturedCheckpoint, resolveCheckpointAttributions, resolveAiAttributions } from './activity-attribution.ts';
+import { resolveCodexConversations } from './codex-conversations.ts';
+import { attributeStudyDiscussions } from './study-discussions.ts';
 import { deviceTaskLabel } from '../../contracts/device-task-label.ts';
 import { createHash } from 'node:crypto';
 import { createFocusReview } from './focus-review.ts';
@@ -5,6 +8,12 @@ import { createAiActivitySources } from './ai-activity-sources.ts';
 import { monitorAiActivity } from './ai-activity.ts';
 import type { AiActivitySource } from './ai-activity-types.ts';
 import { createReviewHttp } from './focus-review-http.ts';
+import { projectStatus } from '../../contracts/project-progress.ts';
+import type { DayModel } from './day-assistant-model.ts';
+import { createCodexHandoff, createCodexHandoffHttp } from './codex-handoff.ts';
+import { createToolLookup, createToolLookupHttp } from './tool-lookup.ts';
+import { createStorylineSemantics } from './storyline-semantics.ts';
+import { createConversationSummaries } from './conversation-summary.ts';
 import { createProjectProgress } from './project-progress.ts';
 import { createServer, type ServerResponse } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
@@ -16,17 +25,21 @@ import { parseFocusUpdateText } from '../../contracts/focus-update.ts';
 import { parseWorkStateUpdateText } from '../../contracts/work-state.ts';
 import { parseAISuggestionUpdateText } from '../../contracts/ai-suggestion.ts';
 import { buildDisplaySnapshot, buildProjectDisplay } from '../../contracts/display-snapshot.ts';
-import { checkWritePolicy, isLoopback, readUpdateBody, WriteRequestError } from './write-policy.ts';
+import { checkWritePolicy, isLocalRequest, isLoopback, readUpdateBody, WriteRequestError } from './write-policy.ts';
 import { getServerInfo } from './network-info.ts';
+import { availableMailPage, builtInMailPreview } from './mail-launch.ts';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointStore } from './checkpoint-store.ts';
-import { checkPrivateRequest, createCheckpointHttp, privateInput, privateJson } from './checkpoint-http.ts';
+import { checkPrivateRequest, createAttributionHttp, createCheckpointHttp, privateInput, privateJson } from './checkpoint-http.ts';
 import { CalendarError } from '../../contracts/calendar.ts';
 import { createScreenObservationService } from './screen-observation.ts';
 import { createForegroundRecorder, type RecorderOptions } from './foreground-recorder.ts';
+import { createCapturePreferences } from './recorder-preferences.ts';
+import { createPaperReaderHttp } from './paper-reader-http.ts';
 import { createRecorderHttp } from './recorder-http.ts';
-import { knownPaperTitle } from './arxiv-paper.ts';
-import { paperVisitOwner } from './reading-attribution.ts';
+import { expandsPaperTitle, knownPaperTitle } from './arxiv-paper.ts';
+import { isGenericPaperTask, paperVisitCandidates } from './reading-attribution.ts';
+import { matchDocumentTask } from './study-material.ts';
 
 /** Older firmware reads the task DTO directly and can only draw ASCII. */
 function deviceOverview(overview: DailyOverview) {
@@ -53,6 +66,8 @@ const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm', '.icc': 'application/octet-stream',
   '.zip': 'application/zip', '.woff': 'font/woff', '.woff2': 'font/woff2',
 };
 
@@ -71,18 +86,39 @@ function within(root: string, target: string): boolean {
 }
 
 type RecorderDriver = Pick<RecorderOptions, 'support' | 'open' | 'pollMs' | 'samePageMs'>;
-export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, now, loader: sharedLoader, recorderDriver, aiSourceFactory, aiPollMs }: {
+export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, now, loader: sharedLoader, recorderDriver, aiSourceFactory, aiPollMs, dayAssistantModel }: {
   dataPath: string; distPath: string; writeTimeoutMs?: number; now?: () => number;
   loader?: ReturnType<typeof createOverviewLoader>; recorderDriver?: RecorderDriver;
   aiSourceFactory?: (signal: AbortSignal) => AiActivitySource; aiPollMs?: number;
+  dayAssistantModel?: DayModel;
 }) {
   const loader = sharedLoader ?? createOverviewLoader(dataPath, { now });
   const root = path.resolve(distPath);
   const checkpoints = createCheckpointStore(dataPath);
-  const checkpointHttp = createCheckpointHttp(checkpoints, () => loader.load());
+  const attribution = createActivityAttribution(dataPath);
+  const checkpointHttp = createCheckpointHttp(checkpoints, () => loader.load(), attribution, () => projects.pinnedTaskId());
   const reviews = createFocusReview(dataPath, { now });
   const aiSources = createAiActivitySources({ now });
-  const reviewHttp = createReviewHttp(reviews, checkpoints, () => loader.load());
+  // Closing the Hub also releases in-flight local inference and any queued summary fetch.
+  const lifetime = new AbortController();
+  const mailPreview = builtInMailPreview(lifetime.signal);
+  const codexHandoffHttp = createCodexHandoffHttp(createCodexHandoff({signal:lifetime.signal}));
+  const toolLookupHttp = createToolLookupHttp(createToolLookup({signal:lifetime.signal}));
+  const backgroundFetch:typeof fetch = (url, init) => fetch(url, {...init, signal:init?.signal
+    ? AbortSignal.any([lifetime.signal,init.signal]) : lifetime.signal});
+  const summarizeChats = createConversationSummaries({fetcher:backgroundFetch});
+  const reviewHttp = createReviewHttp(reviews, checkpoints, () => loader.load(), attribution, now, summarizeChats,
+    createStorylineSemantics({fetcher:backgroundFetch}), {
+      model:dayAssistantModel, signal:lifetime.signal,
+      async taskContext(overview, records) {
+        const [config, calendar] = await Promise.all([projects.readConfig(), loader.readCalendar()]);
+        return {projects:overview.tasks.map(task => projectStatus(task,config.plans.find(plan => plan.taskId === task.id),records)), calendar:calendar.entries};
+      },
+    });
+  const attributionHttp = createAttributionHttp(checkpoints,attribution,() => loader.load(),() => {
+    const at = (now ?? Date.now)();
+    return reviews.aiActivity.read(0,at,at);
+  });
   let reviewUnavailable = false;
   async function observe(overview: DailyOverview, cause: 'start' | 'stop' | 'snapshot' = 'snapshot') {
     try {
@@ -94,38 +130,65 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       reviewUnavailable = true;
     }
   }
-  const projects = createProjectProgress(dataPath, checkpoints, () => loader.load(), () => loader.readCalendar(), now);
+  const projects = createProjectProgress(dataPath, checkpoints, () => loader.load(), () => loader.readCalendar(), now, reviews.aiActivity.read, attribution, summarizeChats);
+  async function rememberNewTurns(at:number) {
+    const overview = await loader.load();
+    const recent = await reviews.aiActivity.read(at - 86_400_000,at + 1,at);
+    if (!recent.length) return;
+    const records = await resolveCheckpointAttributions((await checkpoints.read()).records,overview.tasks,attribution);
+    const sessions = attributeStudyDiscussions(await resolveCodexConversations(recent),overview.tasks,records);
+    await resolveAiAttributions(sessions,overview.tasks,attribution);
+  }
+  async function confirmedReadingRecords() {
+    const {records} = await checkpoints.read();
+    const projected = await resolveCheckpointAttributions(records,(await loader.load()).tasks,attribution);
+    return projected.filter(row => row.taskId && row.readingDocument && (row.source !== 'automatic' || row.attribution?.manual));
+  }
   const normalizeTitle = (title: string) => title.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const screenObservation = createScreenObservationService({
     getTasks: async () => (await loader.load()).tasks,
     getFocusTaskId: async () => (await loader.load()).focus?.task_id ?? null,
-    getKnownDocuments: taskId => checkpoints.reviewedDocuments(taskId),
+    getKnownDocuments: async taskId => [...new Set((await confirmedReadingRecords()).flatMap(row => row.taskId === taskId ? [row.readingDocument!] : []))],
     getDocumentOwners: async title => {
       const key = normalizeTitle(title);
-      const { records } = await checkpoints.read();
-      return records.flatMap(r => r.taskId && r.readingDocument && r.source !== 'automatic' &&
-        normalizeTitle(r.readingDocument) === key ? [r.taskId] : []);
+      const records = await confirmedReadingRecords();
+      return records.flatMap(r => normalizeTitle(r.readingDocument!) === key ? [r.taskId!] : []);
     },
   });
   const platform = process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'other';
   const driver = () => platform === 'darwin' ? import('./foreground-mac/adapter.ts') : import('./foreground-platform/index.ts');
   const recorder = createForegroundRecorder({
-    platform,
+    platform, preferences:createCapturePreferences(dataPath),
     support: async () => (await driver()).foregroundSupport(),
     open: async options => (await driver()).openForegroundCapture(options),
     ...recorderDriver,
-    monitorAi: signal => monitorAiActivity(aiSourceFactory ? aiSourceFactory(signal) : aiSources.open(signal), reviews.aiActivity, signal, now, aiPollMs),
-    now, recordAppSpan: reviews.recordAppSpan, flushAppSpans: reviews.flushAppSpans,
+    readVisibleReply: aiSources.readVisibleReply, observeVisibleReply: screenObservation.visibleReply,
+    monitorAi: (signal,mode) => monitorAiActivity(aiSourceFactory ? aiSourceFactory(signal) : aiSources.open(signal,mode), reviews.aiActivity, signal, now, aiPollMs, rememberNewTurns),
+    now, recordAppSpan: reviews.recordAppSpan, recordCaptureGap: reviews.recordCaptureGap, flushAppSpans: reviews.flushAppSpans,
     analyze: screenObservation.foreground,
-    identifyPaper: async (paper, preferredTask) => {
-      const title = paper.title ?? knownPaperTitle((await checkpoints.read()).records, paper.id);
+    readWebDocument: platform === 'darwin' ? async (frame, signal) =>
+      (await import('./foreground-mac/web-document.ts')).readWebDocument(frame, signal) : undefined,
+    identifyDocument: async document => {
       const overview = await loader.load();
-      const owner = paperVisitOwner([title, paper.id].filter(Boolean).join(' '), overview.tasks.filter(task => task.status === 'todo'),
-        preferredTask ?? overview.focus?.task_id ?? undefined);
-      return {title, taskId:owner?.id ?? null};
+      return matchDocumentTask(overview.tasks,document)?.id ?? null;
+    },
+    identifyPaper: async (paper, preferredTask, reference) => {
+      const saved = !paper.title || /…|\.{3}/u.test(paper.title) ? knownPaperTitle((await checkpoints.read()).records,paper.id) : undefined;
+      const title = paper.title && !expandsPaperTitle(paper.title,saved) ? paper.title : saved;
+      const overview = await loader.load();
+      const pending = overview.tasks.filter(task => task.status === 'todo');
+      const candidates = paperVisitCandidates({title,id:paper.id},pending);
+      if (reference && title && candidates.every(isGenericPaperTask)) {
+        const owners = await screenObservation.publicPaperOwners(paper.id,title,reference.abstract,pending,reference.signal);
+        if (owners.length) return {title,taskId:owners.length === 1 ? owners[0] : null,ambiguous:owners.length > 1};
+      }
+      const owner = candidates.length === 1 ? candidates[0] :
+        candidates.find(task => task.id === (preferredTask ?? (reference ? undefined : overview.focus?.task_id)));
+      return {title,taskId:owner?.id ?? null,ambiguous:!owner && candidates.length > 1};
     },
     save: async (record, signal) => {
-      if (record.taskId && !(await loader.load()).tasks.some(task => task.id === record.taskId && task.status === 'todo')) {
+      const tasks = record.taskId ? (await loader.load()).tasks : await loader.load().then(overview=>overview.tasks,()=>[]);
+      if (record.taskId && !tasks.some(task => task.id === record.taskId && task.status === 'todo')) {
         record.taskId = null;
         record.progress = null;
         record.completedParts = [];
@@ -134,9 +197,11 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         delete record.readingPosition;
       }
       await checkpoints.add(record, signal);
+      await rememberCapturedCheckpoint(record,tasks,attribution);
     },
   });
   const recorderHttp = createRecorderHttp(recorder, async id => (await loader.load()).tasks.some(t => t.id === id && t.status === 'todo'));
+  const paperReaderHttp = createPaperReaderHttp(recorder.recordReaderPage);
   const server = createServer(async (request, response) => {
     const head = request.method === 'HEAD';
     try {
@@ -152,6 +217,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         json(response, 403, 'FORBIDDEN_PATH', 'Path is not available.', head);
         return;
       }
+      if (pathname.startsWith('/api/v1/paper-reader/')) { await paperReaderHttp(request,response,pathname.slice('/api/v1/paper-reader/'.length)); return; }
       if (pathname === '/api/v1/ai-browser') { await aiSources.handle(request, response); return; }
       if (pathname === '/api/v1/calendar') {
         try {
@@ -168,13 +234,16 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         }
         return;
       }
-      if (['/api/v1/focus-review', '/api/v1/focus-review/experiment', '/api/v1/focus-review/synthesis'].includes(pathname)) {
+      if (pathname === '/api/v1/focus-review/codex-handoff') { await codexHandoffHttp(request, response); return; }
+      if (pathname === '/api/v1/focus-review/tool-lookup') { await toolLookupHttp(request, response); return; }
+      if (['/api/v1/focus-review', '/api/v1/focus-review/experiment', '/api/v1/focus-review/synthesis', '/api/v1/day-assistant'].includes(pathname)) {
         await reviewHttp(request, response);
         return;
       }
       if (pathname === '/api/v1/project-progress') { await projects.handle(request, response); return; }
       if (pathname === '/api/v1/recorder') { await recorderHttp(request, response); return; }
       if (pathname === '/api/v1/screen-observation') { await screenObservation.handle(request, response); return; }
+      if (pathname === '/api/v1/activity-attribution') { await attributionHttp(request, response); return; }
       if (pathname === '/api/v1/checkpoints') { await checkpointHttp(request, response); return; }
       if (pathname === UPDATE_PATH || pathname === FOCUS_PATH || pathname === WORK_STATE_PATH || pathname === AI_SUGGESTION_PATH) {
         const focus = pathname === FOCUS_PATH;
@@ -227,6 +296,23 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       }
       if (pathname === '/connect') {
         send(response, 200, await readFile(CONNECT_PAGE), 'text/html; charset=utf-8', head);
+        return;
+      }
+      if (pathname === '/mail' || pathname === '/mail/preview' || pathname === '/mail/connect') {
+        if (!isLocalRequest(request.socket.remoteAddress, request.headers.host)) {
+          json(response, 403, 'LOCAL_ONLY', '请在运行 FocusDesk 的电脑上打开邮件组件。', head);
+          return;
+        }
+        let page = pathname === '/mail/preview' ? null : await availableMailPage();
+        if (!page && pathname !== '/mail/connect' && request.socket.localPort !== undefined) {
+          page = await mailPreview(request.socket.localPort, request.socket.localAddress).catch(() => null);
+        }
+        if (page) {
+          response.writeHead(302, { Location: page, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+          response.end();
+        } else {
+          send(response, 503, await readFile(new URL('../public/mail-unavailable.html', import.meta.url)), 'text/html; charset=utf-8', head);
+        }
         return;
       }
       if (pathname === API_PATH || pathname === DISPLAY_PATH) {
@@ -284,6 +370,6 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       else response.destroy();
     }
   });
-  server.once('close', () => void recorder.close());
+  server.once('close', () => { lifetime.abort(); void recorder.close(); });
   return Object.assign(server, { stopRecording: recorder.close });
 }

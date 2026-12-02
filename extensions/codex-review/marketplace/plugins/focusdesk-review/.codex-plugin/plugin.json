@@ -1,0 +1,13 @@
+{
+  "name": "focusdesk-review",
+  "version": "0.3.3",
+  "description": "复盘用户选择的工作记录，给出可检验的改进，也可在独立对话中查证公开的工具问题。",
+  "author": {"name": "FocusDesk"},
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "FocusDesk 每日复盘",
+    "shortDescription": "复盘选定的工作记录，找出值得调整的一步",
+    "category": "Productivity",
+    "defaultPrompt": ["根据我提供的 FocusDesk 单日复盘包，梳理今天的工作及一项值得尝试的改进。"]
+  }
+}

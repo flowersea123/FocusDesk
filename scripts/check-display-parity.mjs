@@ -64,6 +64,12 @@ scenes['project-calendar-reminder'] = buildProjectDisplay({
   calendarReminder:{title:'Read student week brief',count:2},
 }, 'project:calendar-reminder');
 const readingPage = {page:6, total:12, document:'Example Paper', section:'Method'};
+scenes['reading-resume-next-day'] = buildProjectDisplay({
+  ...project, readingPosition:readingPage, completed:['Introduction','Method','Results','Discussion','Appendix'],
+  nextStep:{text:'核对两条路线 | Compare the two routes', capturedAt:'2026-11-16T02:00:00Z',
+    checkpointId:'example', source:'manual'},
+  calendarReminder:{title:'Submit feedback',count:2},
+}, 'project:reading-resume');
 scenes['reading-position'] = buildProjectDisplay({...project, percent:null, total:null, completed:[],
   readingPosition:readingPage},'project:reading-position');
 scenes['reading-and-completion'] = buildProjectDisplay({...project, percent:40, completed:['Introduction','Method'],

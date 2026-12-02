@@ -1,0 +1,101 @@
+{
+  "syntheticOnly": true,
+  "model": "gpt-6-astra",
+  "overview": {
+    "question": "用三句话把这一天串起来。有哪些事情确实交付了，接下来要做什么？",
+    "answer": [
+      {
+        "text": "上午，你核对了四张运输报价，补上漏计的返程车费 380 元，核完场地费并保存了预算 v2，但冷藏箱单价仍空着。",
+        "sourceIds": [
+          "E2fdaf819bb2872e0",
+          "Efc8e2dc6bed77760"
+        ]
+      },
+      {
+        "text": "确实有签收依据的是砾桥印坊收到的《入口路牌 v4》，回执号为 QY-714；预算 v2 发给唐葭则只有助手声称已发送，缺少独立确认。",
+        "sourceIds": [
+          "Ee944eaf2db777474",
+          "E097014916c72d84a"
+        ]
+      },
+      {
+        "text": "到晚上收尾时，预算仍是未锁版的草案，接下来要向砾桥仓追冷藏箱单价、补齐后锁版，并建议核实唐葭是否收到预算。",
+        "sourceIds": [
+          "E1642dc2568d73f70",
+          "E097014916c72d84a"
+        ]
+      }
+    ],
+    "citations": [
+      {
+        "id": "E2fdaf819bb2872e0",
+        "kind": "confirmed-note"
+      },
+      {
+        "id": "Efc8e2dc6bed77760",
+        "kind": "confirmed-note"
+      },
+      {
+        "id": "Ee944eaf2db777474",
+        "kind": "confirmed-note"
+      },
+      {
+        "id": "E097014916c72d84a",
+        "kind": "ai-reply"
+      },
+      {
+        "id": "E1642dc2568d73f70",
+        "kind": "confirmed-note"
+      }
+    ],
+    "elapsedMs": 16318
+  },
+  "paged": {
+    "question": "封套前后有什么变化，能用哪张签收单核对？",
+    "sourceRows": 46,
+    "pages": 2,
+    "bytes": 32269,
+    "testBatchBudget": 29042,
+    "calls": [
+      {
+        "stage": "chapter",
+        "ms": 12229
+      },
+      {
+        "stage": "chapter",
+        "ms": 11970
+      },
+      {
+        "stage": "answer",
+        "ms": 11268
+      }
+    ],
+    "answer": [
+      {
+        "text": "封套从初样的朱红改为最终签收的群青，可用回执号 QH-902 的签收单核对。",
+        "sourceIds": [
+          "E95796c440b2b67ad",
+          "E615ae352426af302"
+        ]
+      }
+    ],
+    "originalCitations": [
+      {
+        "id": "E95796c440b2b67ad",
+        "kind": "confirmed-note",
+        "source": "印务日志",
+        "text": "初样的封套用朱红。",
+        "at": "2026-09-09T00:45:00.000Z",
+        "localTime": "00:45:00"
+      },
+      {
+        "id": "E615ae352426af302",
+        "kind": "confirmed-note",
+        "source": "印务日志",
+        "text": "校订结束，印厂最终签收的封套为群青，回执号 QH-902。",
+        "at": "2026-09-09T10:45:00.000Z",
+        "localTime": "10:45:00"
+      }
+    ]
+  }
+}

@@ -6,6 +6,22 @@ const task={id:'paper',title:'Read the paper',status:'todo',due_at:null};
 const plan={taskId:'paper',sections:['摘要 | Abstract','Introduction','Method','Results','Discussion']};
 const row=(parts,at='2026-11-16T03:00:00.000Z')=>({taskId:'paper',capturedAt:at,summary:'Working on this paper',progress:null,completedParts:parts});
 
+test('a visible topic updates the activity without replacing a document, its bookmark, or a saved action',()=>{
+  const document = {...row([]),id:'book',readingDocument:'Methods.pdf',readingSection:'Results',nextStep:'Compare error estimates'};
+  const topic = {...row([],'2026-11-16T03:10:00Z'),source:'automatic',summary:'查看学习内容：标准误。',
+    activityEvidence:{kind:'reading',title:'标准误',readingSource:'visible-topic'}};
+  const state = projectStatus(task,undefined,[document,topic]);
+  assert.equal(state.latestObservation.summary,topic.summary);
+  assert.equal(state.latestObservation.document,undefined);
+  assert.equal(state.readingBookmark.current.document,'Methods.pdf');
+  assert.equal(state.nextStep.text,document.nextStep);
+  assert.equal(state.percent,null);
+  const generic = {...topic,summary:'查看学习内容 · General:。可见文字：Vietnamese visa is a',
+    activityEvidence:{...topic.activityEvidence,title:'General:'}};
+  assert.equal(projectStatus(task,undefined,[generic]).latestObservation.summary,'画面文字 · Vietnamese visa');
+  assert.equal(projectStatus(task,undefined,[{...generic,source:'manual',summary:'我确认了申请条件'}]).latestObservation.summary,'我确认了申请条件');
+});
+
 test('deduplicates confirmed sections, matches named aliases, computes whole-task progress and lists the completed steps in order',()=>{
   const rows=[row(['Introduction','2. Methods']),row(['摘要', 'Method']),{...row(['Discussion']),taskId:'another'}];
   const project=projectStatus(task,plan,rows);
@@ -144,4 +160,19 @@ test('a scheduled mail stays visible alongside a pinned project with completed s
   assert.ok(!text.includes('Part E'));
   assert.ok(snapshot.commands.length <= 64);
   assert.ok(Buffer.byteLength(JSON.stringify(snapshot)) <= 4096);
+});
+
+test('keeps an explicit next step across days and window titles, retires it when the document changes',()=>{
+  const first={...pageRow('00','Method',{page:4,total:12}),id:'original',nextStep:'Check equation 1'};
+  const generic={...row([],'2026-11-18T03:00:00.000Z'),id:'later',detailSource:'window-title',summary:'Opened a window'};
+  const state=projectStatus(task,undefined,[generic,first]);
+  assert.equal(state.nextStep.text,'Check equation 1');
+  assert.equal(state.nextStep.checkpointId,'original');
+  const labels=buildProjectDisplay(state,'resume').commands.filter(c=>c[0]===1).map(c=>c[5]);
+  assert.ok(labels.includes('NEXT STEP') && labels.includes('Check equation 1'));
+  const alias=projectStatus(task,undefined,[{...first,nextStep:'核对公式 | Check equation 1'}]);
+  assert.ok(buildProjectDisplay(alias,'alias').commands.some(c=>c[0]===1 && c[5]==='Check equation 1'));
+  assert.equal(projectStatus(task,undefined,[first,{...first,id:'other',capturedAt:generic.capturedAt,
+    readingDocument:'Another paper',nextStep:''}]).nextStep,undefined);
+  assert.equal(projectStatus({...task,status:'done'},undefined,[first]).nextStep,undefined);
 });

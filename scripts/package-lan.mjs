@@ -6,7 +6,7 @@ import { parseDailyOverview } from '../contracts/daily-overview.ts';
 const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REQUIRED_FILES = [
   'backend/server.ts', 'package.json', 'focusdesk.config.json',
-  'Start FocusDesk.cmd', 'scripts/start-focusdesk.mjs', 'docs/WINDOWS_LAN.md',
+  'Start FocusDesk.cmd', 'scripts/start-focusdesk.mjs', 'scripts/start-local-model.mjs', 'docs/WINDOWS_LAN.md',
   'contracts/DISPLAY_FONT_LICENSE.txt',
 ];
 const RUNTIME_TREES = ['backend/src', 'backend/public', 'frontend/dist'];

@@ -1,4 +1,6 @@
 import { useMemo, useState, type CSSProperties, type RefObject } from 'react';
+import { intervalPixels, minimumBarWidth } from './timeline-scale';
+import { activityContents, latestTopics, matchActivityText, sourceOf, usefulPageTitle, type ActivityContent } from './activity-content';
 import type { TimelineEntry as Entry, TimelineTrack as Track } from './ActivityTimeline';
 
 type Block = {
@@ -10,24 +12,8 @@ type Block = {
   kind: 'app' | 'site' | 'ai' | 'focus' | 'sample';
 };
 interface Lane { key:string; title:string; blocks:Block[]; color:string }
-const palette = ['#307b62','#b57645','#627ca3','#967393','#627f52','#9b725e','#6b6a95'];
+const palette = ['#4b78c4','#8572bc','#627ca3','#9278ba','#7189c9','#8c7ba7','#6b6a95'];
 const browserName = /^(?:(?:Google )?Chrome(?: Canary)?|Chromium|(?:Microsoft )?Edge|Firefox|Safari(?: Technology Preview)?|Arc|Brave(?: Browser)?|Vivaldi|夸克|浏览器)$/i;
-
-function pageIdentity(title:string) {
-  const clean = title.replace(/\s+(?:[-–—|])\s+(Google Chrome|Microsoft Edge|Mozilla Firefox|Brave|Chromium|Safari)(?:\s.*)?$/i,'').trim();
-  const parts = clean.split(/\s+[|｜–—-]\s+|\s*[|｜]\s*/u);
-  const suffix = parts.at(-1)?.trim() ?? '';
-  const domain = /^(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?::\d+)?(?:[/?#][^\s]*)?$/i;
-  const site = /^alphaxiv$/i.test(suffix) ? 'alphaxiv.org' : domain.exec(suffix)?.[1]?.toLowerCase().replace(/^www\./,'');
-  return { site, title: (site && parts.length > 1 ? parts.slice(0,-1).join(' · ') : clean) };
-}
-
-function sourceOf(point:Entry, app:string) {
-  const prefix = app + ' 的前台页面标题为「';
-  const archivedTitle = point.detail.startsWith(prefix) && point.detail.endsWith('」。') ? point.detail.slice(prefix.length,-2) : '';
-  const title = point.pageTitle || archivedTitle || /^(?:窗口标题|页面标题|Window title)\s*[：:]\s*(.+)$/i.exec(point.detail)?.[1] || '';
-  return pageIdentity(title);
-}
 
 function elapsed(blocks:Block[]) {
   let seconds = 0, end = -Infinity;
@@ -38,13 +24,13 @@ function elapsed(blocks:Block[]) {
   return seconds;
 }
 
-function buildLanes(rows:Track[], taskNames: Map<string,string>) {
+function buildLanes(rows:Track[], captions:Map<string,string>) {
   const lanes = new Map<string,Lane>();
   function add(key:string, title:string, block:Block) {
     let lane = lanes.get(key);
     if (!lane) {
       const slot = Array.from(key).reduce((sum,c) => sum + c.codePointAt(0)!,0) % palette.length;
-      const color = block.kind === 'focus' ? '#7962a7' : block.kind === 'site' ? '#ad6a3a' : block.kind === 'ai' ? '#357b66' : palette[slot];
+      const color = block.kind === 'focus' ? '#6a68bd' : block.kind === 'site' ? '#9679ba' : block.kind === 'ai' ? '#526ec6' : palette[slot];
       lane = {key,title,color,blocks:[]};
       lanes.set(key,lane);
     }
@@ -54,11 +40,18 @@ function buildLanes(rows:Track[], taskNames: Map<string,string>) {
     const chat = row.conversation;
     if (chat) {
       const entries = row.entries;
+      let turnIndex = 0;
       for (const window of chat.windows) {
         const matching = entries.filter(e => e.start <= window.to && e.end >= window.from);
         if (!matching.length) continue;
         const start = Math.max(window.from,matching[0].start), end = Math.min(window.to,matching.at(-1)!.end);
-        add('app:'+chat.appName, chat.appName, {row,entries:matching,start,end,kind:'ai',label:chat.title});
+        while (turnIndex < chat.turns.length && chat.turns[turnIndex].to < start) turnIndex++;
+        const turn = chat.turns[turnIndex];
+        const next = chat.turns[turnIndex+1];
+        const multipleTurns = next && next.from <= end;
+        const label = (!multipleTurns && turn?.turnSummary?.title) || chat.sourceTitle ||
+          (multipleTurns ? '多轮 AI 对话' : turn?.userExcerpt || turn?.assistantExcerpt ? 'AI 对话待总结' : '仅记录到 AI 运行');
+        add('app:'+chat.appName, chat.appName, {row,entries:matching,start,end,kind:'ai',label});
       }
       continue;
     }
@@ -72,8 +65,8 @@ function buildLanes(rows:Track[], taskNames: Map<string,string>) {
       }
     }
     function caption(point:Entry | undefined) {
-      if (!point) return row.name;
-      return sourceOf(point,row.name).title || (point.taskId && taskNames.get(point.taskId)) || point.detail;
+      if (!point) return '';
+      return captions.get(point.id) || usefulPageTitle(sourceOf(point,row.name).title,row.name) || '';
     }
     const handled = new Set<string>();
     let pointIndex = 0;
@@ -100,11 +93,11 @@ function buildLanes(rows:Track[], taskNames: Map<string,string>) {
       function appBlock(end:number) {
         if (end<=cursor) return;
         const observed=samples.filter(p => !siteById.has(p.id) && p.start>=cursor && p.start<=end);
-        add(row.id,row.name,{row,kind:'app',start:cursor,end,entries:[e,...observed],label:caption(observed[0])});
+        add(row.id,row.name,{row,kind:'app',start:cursor,end,entries:[e,...observed],label:caption(observed.find(p=>captions.has(p.id)) ?? observed[0]) || row.name});
       }
       for (const v of visits) {
         const first=v.points[0], last=v.points.at(-1)!;
-        add('site:'+v.site,v.site,{row,kind:'site',start:first.start,end:last.start,entries:v.points,label:caption(first)});
+        add('site:'+v.site,v.site,{row,kind:'site',start:first.start,end:last.start,entries:v.points,label:caption(first) || v.site});
         if (last.start>first.start) { appBlock(first.start); cursor=last.start; }
       }
       appBlock(e.end);
@@ -113,23 +106,24 @@ function buildLanes(rows:Track[], taskNames: Map<string,string>) {
     for (const p of points) {
       if (handled.has(p.id)) continue;
       const site=siteById.get(p.id);
-      add(site?'site:'+site:row.id,site || row.name,{row,kind:'sample',start:p.start,end:p.end,entries:[p],label:caption(p)});
+      add(site?'site:'+site:row.id,site || row.name,{row,kind:'sample',start:p.start,end:p.end,entries:[p],label:caption(p) || site || row.name});
     }
   }
   for (const lane of lanes.values()) lane.blocks.sort((a,b)=>a.start-b.start || a.end-b.end);
-  const total=(l:Lane)=>elapsed(l.blocks);
-  return [...lanes.values()].sort((a,b)=>Number(b.key.startsWith('task:'))-Number(a.key.startsWith('task:')) || total(b)-total(a) || b.blocks.at(-1)!.end-a.blocks.at(-1)!.end);
+  const rank=(lane:Lane)=>lane.key.startsWith('task:') ? 0 : lane.blocks.every(b=>b.kind==='ai') ? 2 : 1;
+  return [...lanes.values()].sort((a,b)=>rank(a)-rank(b) || elapsed(b.blocks)-elapsed(a.blocks) || b.blocks.at(-1)!.end-a.blocks.at(-1)!.end);
 }
 
-const kindName = {app:'前台',site:'站点观察',ai:'AI 活动',focus:'任务计时',sample:'观察'};
+const kindName = {app:'前台',site:'站点观察',ai:'AI 运行',focus:'任务计时',sample:'观察'};
 const keyOf = (b:Block) => [b.row.id,b.entries[0].id,b.start,b.end].join(':');
 function groupsFor(blocks:Block[], start:number, end:number, width:number) {
   type Mark = { b:Block; left:number; right:number };
   const groups:{left:number;right:number;marks:Mark[]}[]=[];
   for (const b of blocks) {
-    if (b.end<start || b.start>end) continue;
-    const left=Math.max(0,Math.min(width-3,width*(b.start-start)/(end-start)));
-    const right=Math.min(width,Math.max(left+3,width*(b.end-start)/(end-start)));
+    const pixels = intervalPixels(b.start,b.end,start,end,width);
+    if (pixels < minimumBarWidth) continue;
+    const left = Math.max(0,width*(b.start-start)/(end-start));
+    const right = left + pixels;
     const g=groups.at(-1), mark={b,left,right};
     if (g && left<g.right) { g.right=Math.max(right,g.right); g.marks.push(mark); }
     else groups.push({left,right,marks:[mark]});
@@ -140,18 +134,32 @@ function groupsFor(blocks:Block[], start:number, end:number, width:number) {
 interface Props {
   rows:Track[]; tasks?:readonly {id:string;title:string}[]; start:number; end:number; latest:number; plotWidth:number;
   time:(at:number,seconds?:boolean)=>string; ruler:RefObject<HTMLDivElement | null>; duration:(seconds:number)=>string;
-  select:(button:HTMLButtonElement,id:string,entries?:Entry[],excerpts?:boolean,range?:{start:number;end:number},heading?:string)=>void;
-  detailsId:string;
+  select:(button:HTMLButtonElement,id:string,entries?:Entry[],excerpts?:boolean,range?:{start:number;end:number},heading?:string,turnId?:string)=>void;
+  detailsId:string; showRecent:boolean;
 }
 
-export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,time,ruler,duration,select,detailsId}:Props) {
-  const lanes=useMemo(()=>buildLanes(rows,new Map(tasks?.map(t=>[t.id,t.title]))),[rows,tasks]);
+export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,time,ruler,duration,select,detailsId,showRecent}:Props) {
+  const contents = useMemo(() => activityContents(rows,new Map(tasks?.map(t=>[t.id,t.title]))),[rows,tasks]);
+  const lanes = useMemo(() => {
+    const captions = new Map<string,string>();
+    for (const item of contents) if (item.entry?.observation) {
+      const page = sourceOf(item.entry,item.row.name);
+      const source = item.entry.observation;
+      const namedPage = usefulPageTitle(page.title,item.row.name);
+      captions.set(item.entry.id, page.site && namedPage && !source?.activityEvidence && !source?.readingDocument && !source?.paper ?
+        namedPage : item.title);
+    }
+    return buildLanes(rows,captions);
+  },[rows,contents]);
+  const [contentLimit,setContentLimit] = useState(3);
   const [expanded,setExpanded]=useState(false);
   const [choices,setChoices]=useState<Block[]>([]);
   const [cursor,setCursor]=useState<number | null>(null);
   const events=useMemo(()=>lanes.flatMap(l=>l.blocks.map(b=>({b,name:l.title})))
     .sort((a,b)=>a.b.start-b.b.start || a.b.end-b.b.end),[lanes]);
   const position=Math.min(end,Math.max(start,cursor ?? latest));
+  const hiddenShortSpans = events.some(({b}) => b.end > start && b.start < end && b.end > b.start &&
+    intervalPixels(b.start,b.end,start,end,plotWidth) < minimumBarWidth);
   const priority={site:0,sample:1,app:2,focus:3,ai:4};
   const active=events.filter(({b})=>b.start<=position && b.end>=position)
     .sort((a,b)=>priority[a.b.kind]-priority[b.b.kind] || b.b.start-a.b.start);
@@ -164,6 +172,15 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
   const [searching,setSearching]=useState(false);
   const terms=query.trim().toLocaleLowerCase();
   const results=useMemo(()=>terms ? lanes.flatMap(l=>l.blocks.filter(b=>[l.title,b.label,...b.entries.flatMap(e=>[e.detail,e.pageTitle ?? ''])].some(v=>v.toLocaleLowerCase().includes(terms)))).sort((a,b)=>b.end-a.end) : [],[lanes,terms]);
+  const matchingContent = useMemo(() => {
+    if (!terms) return latestTopics(contents.filter(c => c.at <= end && c.until >= start));
+    return contents.filter(c => matchActivityText(c.keywords,terms) !== undefined);
+  },[contents,terms,start,end]);
+  // Keep one foreground observation and one attributed activity in the compact view.
+  // Several long-running AI conversations can otherwise push both out of sight.
+  const pinned = !terms && contentLimit === 3
+    ? [matchingContent.find(c=>c.entry?.observation) ?? matchingContent.find(c=>c.entry), matchingContent.find(c=>c.task)].filter((c): c is ActivityContent => !!c) : [];
+  const preview = [...new Set([...pinned, ...matchingContent])].slice(0,contentLimit).sort((a,b)=>b.at-a.at || b.until-a.until);
   const visible=expanded ? lanes : lanes.slice(0,5);
   // Keep a confirmed website visible even when several applications accumulated more time.
   const site=lanes.find(l=>l.key.startsWith('site:'));
@@ -180,13 +197,47 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
     const heading=b.kind==='site' ? sourceOf(b.entries[0],b.row.name).site : undefined;
     select(button,b.row.id,b.entries,Boolean(b.row.conversation?.linked),range,heading);
   }
+  function openLane(button:HTMLButtonElement,lane:Lane) {
+    const first = lane.blocks[0];
+    setQuery('');
+    setChoices([]);
+    if (lane.blocks.length === 1) { open(button,first); return; }
+    // A site may own only part of a browser span. Keep its exact intervals selectable.
+    if (lane.key === first.row.id && lane.blocks.every(b=>b.row === first.row) &&
+        !lanes.some(l=>l.key.startsWith('site:') && l.blocks.some(b=>b.row === first.row))) {
+      select(button,first.row.id);
+    } else setChoices([...lane.blocks].reverse());
+  }
+  function openContent(button:HTMLButtonElement,item:ActivityContent) {
+    setCursor(item.at);
+    const chat = item.row.conversation;
+    const turn = chat?.turns.find(t => t.id === item.turnId);
+    const heading = chat ? chat.appName + ' · ' + (turn?.turnSummary?.title || chat.sourceTitle || 'AI 对话') : item.title;
+    select(button,item.row.id,item.entry ? [item.entry] : undefined,true,undefined,heading,item.turnId);
+  }
   const all=terms?results:choices;
   return <>
     <div className="overview-tools">
       <span>最近记录 <time>{time(latest,false)}</time></span>
-      <button type="button" className="overview-search-button" aria-expanded={searching} onClick={()=>{setSearching(!searching);setQuery('');setChoices([]);}}>查找活动</button>
+      <button type="button" className="overview-search-button" aria-expanded={searching} onClick={()=>{setSearching(!searching);setQuery('');setChoices([]);setContentLimit(3);}}>查找活动</button>
     </div>
-    {searching && <input autoFocus className="overview-search" type="search" placeholder="搜索应用、网页标题或活动" aria-label="搜索活动" value={query} onChange={e=>setQuery(e.target.value)}/>}
+    {searching && <input autoFocus className="overview-search" type="search" placeholder="搜索任务、文档、问题或回复" aria-label="搜索活动" value={query} onChange={e=>setQuery(e.target.value)}/>}
+    {(terms || showRecent) && (matchingContent.length > 0 ? <section className="overview-content" aria-label={terms ? '匹配的活动内容' : '最近活动内容'}>
+      <h3>{terms ? '匹配的活动内容' : '最近活动内容'}</h3>
+      {preview.map(item => {
+        const translation = terms && matchActivityText(item.keywords,terms);
+        return <button type="button" className="overview-content-item" key={item.row.id + ':' + (item.entry?.id || item.turnId)}
+          aria-controls={detailsId} onClick={e=>openContent(e.currentTarget,item)}>
+          <time dateTime={new Date(item.at).toISOString()}>{time(item.at,false)}</time>
+          <span><strong>{item.title}</strong>
+            {item.detail && <span className="overview-content-excerpt">{item.detail}</span>}
+            {translation && <span className="overview-content-excerpt">命中术语 · {translation}</span>}
+            <small>{[item.task && '任务 · ' + item.task, item.source, item.row.kind === 'ai' && 'AI 对话记录'].filter(Boolean).join('　·　')}</small>
+          </span>
+        </button>;
+      })}
+      {matchingContent.length > contentLimit && <button className="activity-more" onClick={()=>setContentLimit(n=>n+10)}>更多活动内容</button>}
+    </section> : !terms && <p className="activity-range-note overview-content-empty">这段时间仅记录了活动时段，暂无页面或对话内容可回看。</p>)}
     <div className="activity-grid overview-grid">
       <span className="activity-axis-heading">活动</span>
       <div className="activity-axis overview-axis" ref={ruler} aria-label="时间刻度">{ticks.map(t=><span key={t} style={{left:100*(t-start)/span+'%'}}>{time(t)}</span>)}
@@ -197,25 +248,27 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
         const foreground=lane.blocks.filter(b=>b.kind==='app'), ai=lane.blocks.filter(b=>b.kind==='ai');
         const mixed=foreground.length>0 && ai.length>0;
         const total=elapsed(lane.blocks);
-        const metric=mixed ? '前台 '+duration(elapsed(foreground))+' · AI '+duration(elapsed(ai)) : total ? (lane.key.startsWith('site:') ? '观察跨度 ' : ai.length ? 'AI ' : '')+duration(total) : '仅有采样时刻';
+        const metric=mixed ? '前台 '+duration(elapsed(foreground))+' · AI 运行 '+duration(elapsed(ai)) : total ? (lane.key.startsWith('site:') ? '观察跨度 ' : ai.length ? 'AI 运行 ' : foreground.length ? '前台 ' : '')+duration(total) : '仅有采样时刻';
         const sourceMetric=lane.key==='site:alphaxiv.org' ? '论文站 · '+metric : metric;
         const bands=mixed ? [lane.blocks.filter(b=>b.kind!=='ai'),ai] : [lane.blocks];
         const visibleBlocks=lane.blocks.filter(b=>b.end>=start && b.start<=end);
-        const shortOnly=visibleBlocks.every(b=>(Math.min(end,b.end)-Math.max(start,b.start))*plotWidth/span < 62);
-        const example=shortOnly ? [...visibleBlocks].reverse().find(b=>b.label!==lane.title) : undefined;
+        const longestWidth=visibleBlocks.reduce((n,b)=>Math.max(n,intervalPixels(b.start,b.end,start,end,plotWidth)),0);
+        const drawBars=longestWidth>=minimumBarWidth;
+        const example=longestWidth<62 ? [...visibleBlocks].reverse().find(b=>b.label!==lane.title && !b.label.startsWith('仅记录到')) : undefined;
+        const last=visibleBlocks.at(-1);
         return <div className="activity-row overview-row" key={lane.key} style={{'--activity-color':lane.color} as CSSProperties}>
-          <button type="button" className="activity-name" title={lane.title+' · '+sourceMetric} aria-label={'浏览 '+lane.title+' 活动'} onClick={()=>{setQuery('');setChoices([...lane.blocks].reverse());}}>
+          <button type="button" className="activity-name" title={lane.title+' · '+sourceMetric} aria-label={'浏览 '+lane.title+' 活动'} onClick={e=>openLane(e.currentTarget,lane)}>
             <strong>{lane.title}</strong><small>{sourceMetric}</small>
           </button>
           <div className={'overview-track'+(mixed?' overview-mixed':'')} role="group" aria-label={lane.title+' 活动'}>
-            <i aria-hidden="true" className="activity-latest-line" style={{left:100*(position-start)/span+'%'}}/>
-            {bands.map((band,i)=><div className="overview-band" key={i}>{groupsFor(band,start,end,plotWidth).map(g=>{
+            {drawBars && <i aria-hidden="true" className="activity-latest-line" style={{left:100*(position-start)/span+'%'}}/>}
+            {drawBars && bands.map((band,i)=><div className="overview-band" key={i}>{groupsFor(band,start,end,plotWidth).map(g=>{
               const items=g.marks.map(m=>m.b), first=items[0], longest=g.marks.reduce((a,b)=>b.right-b.left>a.right-a.left?b:a);
               const title=longest.b.label;
               const last=Math.max(...items.map(b=>b.end));
               const range=time(first.start,true)+(first.start===last?'':'–'+time(last,true));
               const label=range+' · '+lane.title+' · '+title+(items.length>1?' · '+items.length+' 段':'');
-              return <button type="button" key={keyOf(first)} className={'overview-block'+(first.start===first.end && items.length===1?' overview-point':'')} title={label} aria-label={label} aria-controls={detailsId}
+              return <button type="button" key={keyOf(first)} className="overview-block" title={label} aria-label={label} aria-controls={detailsId}
                 style={{left:100*g.left/plotWidth+'%',width:100*(g.right-g.left)/plotWidth+'%'}}
                 onClick={e=>{if(items.length===1) open(e.currentTarget,first); else {setChoices(items);setQuery('');}}}>
                 {g.marks.map(m=><i aria-hidden="true" key={keyOf(m.b)} style={{left:100*(m.left-g.left)/(g.right-g.left)+'%',width:100*(m.right-m.left)/(g.right-g.left)+'%'}}/>)}
@@ -225,15 +278,17 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
             {example && <button type="button" className="overview-caption" onClick={e=>open(e.currentTarget,example)} title={example.label}>
               <time>{time(example.start,false)}</time> {example.label}
             </button>}
+            {!drawBars && !example && last && <small className="activity-short-label">{last.start===last.end ? '采样' : '最近时段'} <time>{time(last.start,true)}{last.start!==last.end && '–'+time(last.end,true)}</time></small>}
           </div>
         </div>;
       })}
     </div>
+    {hiddenShortSpans && <p className="activity-scale-note">短时段收在各行名称的明细中，放大后可在图上查看。</p>}
     <div className="overview-moment">
       <time>{time(position,true)}</time>
       {current ? <button type="button" className="overview-moment-title" title={current.b.label}
         onClick={e=>{if(active.length>1){setChoices(active.map(x=>x.b));setQuery('');}else open(e.currentTarget,current.b);}}>
-        {current.name}{current.b.label!==current.name && ' · '+current.b.label}{active.length>1 && <small> +{active.length-1}</small>}
+        {current.b.kind==='ai' ? '仅记录到 AI 运行 · ' : current.b.kind==='app' ? '前台 · ' : ''}{current.name}{current.b.label!==current.name && ' · '+current.b.label}{active.length>1 && <small> +{active.length-1}</small>}
       </button> : <span>这段时间没有记录</span>}
       <nav aria-label="按时间浏览活动">
         <button type="button" aria-label="上一时段" disabled={previous===undefined} onClick={()=>setCursor(previous!)}>‹</button>
@@ -241,7 +296,7 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
       </nav>
     </div>
     {lanes.length>5 && <button type="button" className="activity-more" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'收起活动':'显示另外 '+(lanes.length-5)+' 项活动'}</button>}
-    {(terms || choices.length>0) && <BlockResults key={terms || choices.map(keyOf).join(',')} items={all} time={time} open={open} close={()=>{setChoices([]);setQuery('');}} search={!!terms}/>}
+    {((terms && !matchingContent.length) || (!terms && choices.length>0)) && <BlockResults key={terms || choices.map(keyOf).join(',')} items={all} time={time} open={open} close={()=>{setChoices([]);setQuery('');}} search={!!terms}/>}
   </>;
 }
 

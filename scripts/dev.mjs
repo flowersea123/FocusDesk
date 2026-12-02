@@ -145,7 +145,8 @@ export async function startDevelopment(options = {}) {
       optimizeDeps: { holdUntilCrawlEnd: false },
       define: { 'import.meta.env.VITE_DATA_SOURCE': JSON.stringify('http'), 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('') },
       server: { host: '127.0.0.1', port: uiPort, strictPort: true, preTransformRequests: false,
-        proxy: { '/api': { target: backendUrl, changeOrigin: false }, '/connect': { target: backendUrl, changeOrigin: false } } },
+        proxy: { '/api': { target: backendUrl, changeOrigin: false }, '/connect': { target: backendUrl, changeOrigin: false },
+          '/mail': { target: backendUrl, changeOrigin: false } } },
     });
     await ui.listen();
     if (options.watch !== false) {

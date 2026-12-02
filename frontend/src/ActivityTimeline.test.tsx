@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FocusReview } from '../../contracts/focus-review';
+import { PAPER_READER } from '../../contracts/screen-checkpoint';
+import { conversationTurnHeading } from '../../contracts/ai-conversations';
 import ActivityTimeline, { formatActivityDuration } from './ActivityTimeline';
 
 const empty: FocusReview = {
@@ -20,6 +22,12 @@ function renderDetailed(element: React.ReactElement) {
   };
   switchView();
   return {...view, rerender(next:React.ReactElement) { view.rerender(next); switchView(); }};
+}
+
+function renderByApp(element:React.ReactElement) {
+  const view = render(element);
+  fireEvent.click(screen.getByRole('button',{name:'按应用查看'}));
+  return view;
 }
 
 describe('ActivityTimeline', () => {
@@ -62,8 +70,9 @@ describe('ActivityTimeline', () => {
     expect(screen.queryByRole('group',{name:'Invisible 时间轨道'})).not.toBeInTheDocument();
     expect(screen.getByRole('button',{name:'查看 Read paper 的全部记录'})).toHaveTextContent('计时 10 分');
     expect(screen.getByRole('button',{name:'查看 Editor 的全部记录'})).toHaveTextContent('前台 2 分');
-    await user.click(screen.getByRole('button',{name:/Editor · 前台 23:58–24:00/}));
-    expect(screen.getByText('23:58:00–24:00:00')).toBeVisible();
+    expect(screen.getByRole('group',{name:'Editor 时间轨道'})).toHaveTextContent('最近时段 23:58:00–24:00:00');
+    await user.click(screen.getByRole('button',{name:'查看 Editor 的全部记录'}));
+    expect(screen.getByText('23:58:00–24:00:00',{selector:'.activity-details time'})).toBeVisible();
     expect(screen.getByRole('button',{name:'屏幕观察 · 00:00 · 1 条截图观察'})).toBeVisible();
   });
 
@@ -162,10 +171,11 @@ it('groups consecutive automatic screenshots into evidence windows without filli
     at:new Date(Date.parse(at('00')) + sec * 1000).toISOString(), summary:'Screenshot ' + id});
   renderDetailed(<ActivityTimeline review={{...empty, observations:[
     shot('a',0), shot('b',45), shot('c',90), shot('other',92,'Editor'), shot('d',95), shot('e',100),
-    shot('manual',102,'Reader','manual'), shot('f',110), shot('g',115), shot('h',180), shot('i',183),
-  ], appSessions:[{appName:'Editor',from:'2026-11-16T01:01:36Z',to:'2026-11-16T01:01:37Z',seconds:1}]}}/>);
+    shot('manual',102,'Reader','manual'), shot('f',110), shot('g',115), shot('h',180), shot('i',183), shot('j',198), shot('k',200),
+  ], appSessions:[{appName:'Editor',from:'2026-11-16T01:01:36Z',to:'2026-11-16T01:01:37Z',seconds:1}],
+  captureGaps:[{reason:'secure-input',from:'2026-11-16T01:03:05Z',to:'2026-11-16T01:03:15Z',seconds:10}]}}/>);
   const track = screen.getByRole('group',{name:'Reader 时间轨道'});
-  expect(track.querySelectorAll('.activity-observed')).toHaveLength(3);
+  expect(track.querySelectorAll('.activity-observed')).toHaveLength(1);
   const first = within(track).getByRole('button',{name:/09:00:00–09:01:30 · 3 条截图观察/});
   await user.click(first);
   expect(screen.getByText(/仅表示首次至末次观察/)).toHaveTextContent('3 张截图');
@@ -179,9 +189,8 @@ it('magnifies a short measured interval on a long day with parallel rows on the 
   renderDetailed(<ActivityTimeline review={{...empty, sessions:[paper],appSessions:[{appName:'Editor',from,to,seconds:8}],
     aiSessions:[{appName:'Codex',title:'A',runId:'x',from,to,state:'finished'}]}}/>);
   const track = screen.getByRole('group',{name:'Editor 时间轨道'});
-  const bar = within(track).getByRole('button');
-  expect(parseFloat(bar.style.width)).toBeCloseTo(5);
-  await user.click(bar);
+  expect(within(track).queryByRole('button')).toBeNull();
+  await user.click(screen.getByRole('button',{name:'查看 Editor 的全部记录'}));
   await user.click(screen.getByRole('button',{name:'放大这个时段'}));
   expect(parseFloat(within(track).getByRole('button').style.width)).toBeCloseTo(40);
   const ai = within(screen.getByRole('group',{name:'Codex · A 时间轨道'})).getByRole('button');
@@ -190,7 +199,7 @@ it('magnifies a short measured interval on a long day with parallel rows on the 
   const reset = screen.getByRole('button',{name:'返回全天'});
   expect(reset).toHaveFocus();
   await user.click(reset);
-  expect(parseFloat(within(track).getByRole('button').style.width)).toBeCloseTo(5);
+  expect(within(track).queryByRole('button')).toBeNull();
 });
 
 it('shows one named conversation and one summary for overlapping worker activity and two user turns', async () => {
@@ -217,18 +226,18 @@ it('shows one named conversation and one summary for overlapping worker activity
   expect(screen.queryByText('接着看方法章节。')).toBeNull();
 });
 
-it('opens with a compact activity overview, splits verified site visits from the browser, and keeps search and source details available', async () => {
+it('opens the application overview on demand, splits verified site visits from the browser, and keeps search and source details available', async () => {
   const user = userEvent.setup();
   const appName='Google Chrome';
   const minute=(sec:number)=>new Date(Date.parse(at('00'))+sec*1000).toISOString();
   const observation=(id:string,sec:number,pageTitle:string)=>({id,at:minute(sec),appName,pageTitle,source:'automatic' as const,summary:'屏幕观察 '+id});
-  render(<ActivityTimeline review={{...empty,appSessions:[{from:minute(0),to:minute(120),appName,seconds:120}],
+  renderByApp(<ActivityTimeline review={{...empty,appSessions:[{from:minute(0),to:minute(120),appName,seconds:120}],
     observations:[observation('one',15,'Section One | alphaXiv'),observation('two',55,'Section Two | alphaXiv'),
       observation('editor',70,'Notebook'),observation('solo',90,'Section Three | alphaXiv')],
     aiSessions:[{appName:'Codex',runId:'c1',conversationId:'one',conversationTitle:'核对方法',title:'方法',from:minute(0),to:minute(80),state:'finished'},
       {appName:'Codex',runId:'c2',conversationId:'two',conversationTitle:'整理文献',title:'文献',from:minute(80),to:minute(120),state:'finished'}]
   }}/>);
-  expect(screen.getByRole('button',{name:'活动总览'})).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByRole('button',{name:'按应用查看'})).toHaveAttribute('aria-pressed','true');
   expect(screen.queryByRole('button',{name:'查看对话摘录'})).toBeNull();
   expect(screen.getAllByRole('group',{name:/^Codex 活动$/})).toHaveLength(1);
   expect(screen.getByRole('button',{name:'浏览 Google Chrome 活动'})).toHaveTextContent('1 分 20 秒');
@@ -239,19 +248,19 @@ it('opens with a compact activity overview, splits verified site visits from the
   const site=within(screen.getByRole('group',{name:'alphaxiv.org 活动'}));
   const block=site.getByRole('button',{name:/09:00:15–09:00:55.*Section One/});
   expect(block).toHaveTextContent('Section One');
-  expect(site.getAllByRole('button')).toHaveLength(2);
+  expect(site.getAllByRole('button')).toHaveLength(1);
   await user.click(block);
   expect(screen.getByText('屏幕观察 two')).toBeVisible();
   expect(screen.getByRole('heading',{name:'alphaxiv.org · 2 条记录'})).toBeVisible();
   await user.click(screen.getByRole('button',{name:'查找活动'}));
   await user.type(screen.getByRole('searchbox',{name:'搜索活动'}),'整理文献');
-  const hit=screen.getByRole('button',{name:/09:01:20–09:02:00 整理文献/});
+  const hit=within(screen.getByRole('region',{name:'匹配的活动内容'})).getByRole('button',{name:/09:01 对话「整理文献」/});
   await user.click(hit);
-  expect(screen.getByRole('heading',{name:'Codex · 整理文献 · 1 轮对话'})).toHaveFocus();
+  expect(screen.getByRole('heading',{name:'Codex · 整理文献 · 查看第 1 轮'})).toHaveFocus();
 });
 
 it('shows a standalone browser-title observation as an instant and avoids deriving sites from arbitrary summaries', () => {
-  render(<ActivityTimeline review={{...empty, observations:[
+  renderByApp(<ActivityTimeline review={{...empty, observations:[
     {id:'a',appName:'Safari',at:at('10'),summary:'Safari 的前台页面标题为「Paper | alphaXiv」。'},
     {id:'b',appName:'Safari',at:at('11'),summary:'正在讨论 example.com 和 alphaXiv'}]}}/>);
   expect(screen.getByRole('button',{name:'浏览 alphaxiv.org 活动'})).toHaveTextContent('仅有采样时刻');
@@ -264,7 +273,7 @@ it('keeps a short website reading visible on a busy day and lets the time cursor
   const apps=['Editor','Notes','Terminal','Mail','Preview','Google Chrome'];
   const appSessions=apps.map((appName,index)=>({appName,from:at(String(index*5).padStart(2,'0')),to:at(String(index*5+4).padStart(2,'0')),seconds:240}));
   const observation=(id:string,at:string)=>({id,appName:'Google Chrome',at,summary:'查看论文',pageTitle:'Reading methods | alphaXiv',source:'manual' as const});
-  render(<ActivityTimeline review={{...empty,appSessions,observations:[
+  renderByApp(<ActivityTimeline review={{...empty,appSessions,observations:[
     observation('first',at('26')),observation('second',at('27'))]}}/>);
   const site=screen.getByRole('group',{name:'alphaxiv.org 活动'});
   expect(screen.getByRole('button',{name:'浏览 alphaxiv.org 活动'})).toHaveTextContent('仅有采样时刻');
@@ -274,4 +283,229 @@ it('keeps a short website reading visible on a busy day and lets the time cursor
   expect(screen.getByText('这段时间没有记录')).toBeVisible();
   await user.click(screen.getByRole('button',{name:'下一时段'}));
   expect(cursor).toHaveAttribute('aria-valuetext','09:05:00');
+});
+
+it('shows slide content and attributed turns in the source view and retrieves a specific answer across app and topic', async () => {
+  const user=userEvent.setup();
+  const chat={conversationId:'stats',appName:'Codex',title:'轮次 abcdef',conversationTitle:'未命名对话',state:'finished' as const};
+  const tasks=[{id:'stats-task',title:'学习应用统计'}];
+  renderByApp(<ActivityTimeline tasks={tasks} review={{...empty, observations:[{
+    id:'slide',appName:'Google Chrome',source:'automatic',at:at('00'),pageTitle:'Google Chrome',taskId:'stats-task',
+    summary:'屏幕上展示第七页的抽样分布图。',activityEvidence:{kind:'reading',title:'应用统计.pptx',section:'抽样分布'},
+    readingPosition:{page:7,total:30},
+  },{id:'time-only',appName:'Google Chrome',at:at('03'),summary:'Google Chrome 位于前台。',source:'automatic'}],
+  aiSessions:[{...chat,runId:'r1',from:at('00'),to:at('01'),taskId:'stats-task',taskTitle:'学习应用统计',
+    userExcerpt:'怎样求正态总体的均值区间？',assistantExcerpt:'可以使用 t 分布构造置信区间。',
+    turnSummary:{title:'正态总体均值估计',summary:'讨论了 t 分布在区间估计中的用法。'}},
+    {...chat,runId:'r2',from:at('02'),to:at('03'),userExcerpt:'这一周如何安排健身？',turnSummary:{title:'每周健身安排',summary:''}},
+    {...chat,conversationId:'no-source',runId:'r3',from:at('05'),to:at('06')}]}}/>);
+  const feed=within(screen.getByRole('region',{name:'最近活动内容'}));
+  expect(feed.getByRole('button',{name:/应用统计.pptx.*抽样分布.*第 7 \/ 30 页.*学习应用统计/})).toBeVisible();
+  expect(feed.getByRole('button',{name:/正态总体.*t 分布.*学习应用统计/})).toBeVisible();
+  expect(feed.getByRole('button',{name:/每周健身安排.*暂无答复小结/})).not.toHaveTextContent('学习应用统计');
+  expect(feed.queryByText(/未命名对话|仅记录到对话时间|怎样求正态总体的均值区间|可以使用 t 分布构造置信区间|这一周如何安排健身/)).toBeNull();
+  await user.click(screen.getByRole('button',{name:'查找活动'}));
+  await user.type(screen.getByRole('searchbox',{name:'搜索活动'}),'应用统计 置信区间');
+  const matches=within(screen.getByRole('region',{name:'匹配的活动内容'})).getAllByRole('button');
+  expect(matches).toHaveLength(1);
+  await user.click(matches[0]);
+  expect(screen.getByText('可以使用 t 分布构造置信区间。')).toBeVisible();
+  const opened = screen.getByRole('heading',{name:/查看第 1 轮/});
+  expect(opened).toHaveFocus();
+  expect(within(opened.closest('.activity-details') as HTMLElement).queryByText('这一周如何安排健身？')).toBeNull();
+});
+
+it('labels a browser-only interval honestly without borrowing a parallel AI topic', () => {
+  renderByApp(<ActivityTimeline review={{...empty,
+    appSessions:[{appName:'Google Chrome',from:at('01'),to:at('05'),seconds:240}],
+    aiSessions:[{conversationId:'empty',appName:'Codex',title:'轮次 abcdef',from:at('01'),to:at('05'),runId:'x',state:'finished'}]}}/>);
+  const feed=within(screen.getByRole('region',{name:'最近活动内容'}));
+  expect(feed.getByRole('button',{name:/Google Chrome 位于前台.*仅记录到前台时长/})).toBeVisible();
+  expect(feed.queryByText(/Codex/)).toBeNull();
+});
+
+it('keeps a visible lesson topic distinct from a document with the same title', () => {
+  const topic='自由度、样本方差、样本均值、标准误';
+  const entry={appName:'ChatGPT',summary:'查看学习内容：'+topic+'。',activityEvidence:{kind:'reading' as const,title:topic}};
+  renderByApp(<ActivityTimeline review={{...empty,observations:[
+    {...entry,id:'lesson',at:at('02'),activityEvidence:{...entry.activityEvidence,readingSource:'visible-topic'}},
+    {...entry,id:'document',at:at('03')},
+  ]}}/>);
+  const feed=within(screen.getByRole('region',{name:'最近活动内容'}));
+  expect(feed.getByText('画面文字 · '+topic)).toBeVisible();
+  expect(feed.getByText('查看《'+topic+'》')).toBeVisible();
+});
+
+it('puts visible work ahead of background AI duration and labels AI-only moments', () => {
+  const review={...empty,appSessions:[{appName:'ChatGPT',from:at('01'),to:at('05'),seconds:240}],
+    observations:[{id:'lesson',appName:'ChatGPT',at:at('03'),summary:'查看样本均值和自由度的讲解。'}],
+    aiSessions:['06','08','10'].map((minute,i)=>({appName:'Codex',runId:'turn'+i,conversationId:'chat'+i,
+      title:'分析'+i,userExcerpt:'整理测试 '+i,from:at(minute),to:at('20'),state:'finished' as const}))};
+  renderByApp(<ActivityTimeline review={review}/>);
+  const lanes=screen.getAllByRole('button',{name:/^浏览 .+ 活动$/});
+  expect(lanes[0]).toHaveAccessibleName('浏览 ChatGPT 活动');
+  expect(lanes[0]).toHaveTextContent('前台 4 分');
+  expect(screen.getByRole('button',{name:'浏览 Codex 活动'})).toHaveTextContent('AI 运行 14 分');
+  expect(screen.getByRole('region',{name:'最近活动内容'})).toHaveTextContent('样本均值和自由度');
+  expect(screen.getByRole('button',{name:/仅记录到 AI 运行 · Codex/})).toBeVisible();
+});
+
+it('names a short follow-up from the actual lesson heading, table columns, or cited document', () => {
+  expect(conversationTurnHeading('继续讲','## 知识点二：样本均值与方差，换一批数据会怎样？ 上一节我们介绍了…')).toBe('知识点二：样本均值与方差，换一批数据会怎样');
+  expect(conversationTurnHeading('解答一下这个问题','| 样本量 | 样本均值的期望 | 样本均值的标准误 | |---|---|---| |9|50|4|')).toBe('样本量、样本均值的期望、样本均值的标准误');
+  expect(conversationTurnHeading('继续讲','核心问题是 **如何估计总体均值**。 《Parameter Estimation.pdf》')).toBe('Parameter Estimation.pdf · 如何估计总体均值');
+});
+
+it('finds a bilingual document title across the full day after zooming into a later application', async () => {
+  const user = userEvent.setup();
+  renderByApp(<ActivityTimeline review={{...empty,
+    observations:[{id:'doc',appName:'Preview',at:at('01'),pageTitle:'Parameter Estimation.pdf',summary:'Preview 的前台页面标题为「Parameter Estimation.pdf」。'}],
+    appSessions:[{appName:'Editor',from:at('57'),to:at('58'),seconds:60}]}}/>);
+  await user.click(screen.getByRole('button',{name:'浏览 Editor 活动'}));
+  await user.click(screen.getByRole('button',{name:'放大这个时段'}));
+  expect(screen.getByRole('button',{name:'返回全天'})).toBeVisible();
+  await user.click(screen.getByRole('button',{name:'查找活动'}));
+  await user.type(screen.getByRole('searchbox',{name:'搜索活动'}),'参数估计');
+  const result=within(screen.getByRole('region',{name:'匹配的活动内容'})).getByRole('button',{name:/Parameter Estimation.pdf.*命中术语.*参数估计/});
+  await user.click(result);
+  expect(screen.getByRole('heading',{name:/Parameter Estimation.pdf.*1 条记录/})).toHaveFocus();
+  expect(screen.queryByRole('button',{name:'返回全天'})).toBeNull();
+});
+
+it('shows a recent foreground capture gap even when only Codex ran and keeps unrelated prompts in details', async () => {
+  const user=userEvent.setup();
+  const question='请你对照这两份实验表格，列出具体差异和需要重新测量的数值。';
+  renderByApp(<ActivityTimeline review={{...empty,
+    captureGaps:[{from:at('01'),to:at('05'),seconds:240,reason:'secure-input'}],
+    aiSessions:[{appName:'Codex',conversationId:'named-from-first-prompt',conversationTitle:question,title:'Codex',
+      runId:'turn',userExcerpt:question,assistantExcerpt:'先复查缺失的测量值。',from:at('02'),to:at('04'),state:'finished'}]
+  }}/>);
+  const gap=screen.getByRole('complementary',{name:'前台采集缺口'});
+  expect(gap).toHaveTextContent('09:01:00–09:05:00');
+  expect(gap).toHaveTextContent('macOS 安全输入期间暂停读取屏幕内容');
+  expect(screen.queryByText(question)).toBeNull();
+  const card=screen.getByRole('button',{name:/AI 对话 本轮待总结/});
+  await user.click(card);
+  expect(screen.getByText(question)).toBeVisible();
+});
+
+it('explains the gap even on a day with zero recorded app or AI events', () => {
+  render(<ActivityTimeline historical review={{...empty,captureGaps:[
+    {from:at('01'),to:at('02'),seconds:60,reason:'secure-input'},
+    {from:at('04'),to:at('05'),seconds:60,reason:'secure-input'}]}}/>);
+  expect(screen.queryByText('这一天没有活动记录。')).toBeNull();
+  expect(screen.getByRole('complementary',{name:'前台采集缺口'})).toHaveTextContent('09:04:00–09:05:00');
+  fireEvent.click(screen.getByText('查看已记录的暂停时段（2）'));
+  expect(screen.getByText(/09:01:00–09:02:00/)).toBeVisible();
+});
+
+it('keeps a PDF title and page visible when native capture is paused, even without a matched task', () => {
+  const title = 'Attention Is All You Need';
+  const observation = {id:'paper-page',source:'automatic' as const,appName:PAPER_READER,taskId:null,
+    at:at('03'),summary:'正在查看《Attention Is All You Need》（第 2 页，共 15 页）。',paper:{id:'1706.03762',title,view:'pdf' as const,position:{page:2,total:15}}};
+  renderByApp(<ActivityTimeline review={{...empty,observations:[observation],
+    captureGaps:[{from:at('01'),to:at('05'),seconds:240,reason:'secure-input'}],aiSessions:[
+      {appName:'Codex',runId:'parallel',title:'Codex',from:at('01'),to:at('04'),state:'finished'}]}}/>);
+  expect(screen.getByRole('complementary',{name:'前台采集缺口'})).toHaveTextContent('论文阅读器已单独记录题名和页码');
+  expect(screen.getByRole('region',{name:'最近活动内容'})).toHaveTextContent('查看《Attention Is All You Need》 · 第 2 / 15 页');
+  expect(screen.getByRole('region',{name:'最近活动内容'})).not.toHaveTextContent(observation.summary);
+  expect(screen.queryByText(/这一天尚无自动记录的前台活动|这一天尚无可回看的活动内容/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'详细轨道'}));
+  const point = screen.getByRole('button',{name:/FocusDesk 论文阅读器 · .*条阅读页码记录/});
+  fireEvent.click(point);
+  expect(screen.getByText('页码记录显示页面停留的时刻，阅读时长未知。')).toBeVisible();
+  expect(screen.queryByText(/截图观察范围|单次截图/)).toBeNull();
+});
+
+it('labels a continuous AI bar spanning two summarized turns without attributing the entire time to one topic', () => {
+  const chat={appName:'Codex',conversationId:'two-topics',title:'Codex',state:'finished' as const};
+  renderByApp(<ActivityTimeline review={{...empty,aiSessions:[
+    {...chat,runId:'a',from:at('01'),to:at('03'),userExcerpt:'讲解误差',turnSummary:{title:'测量误差',summary:'讨论温度校准。'}},
+    {...chat,runId:'b',from:at('03'),to:at('05'),userExcerpt:'归纳分类',turnSummary:{title:'分类评估',summary:'比较分类结果。'}},
+  ]}}/>);
+  expect(within(screen.getByRole('group',{name:'Codex 活动'})).getByRole('button',{name:/多轮 AI 对话/})).toBeVisible();
+  expect(screen.getByRole('region',{name:'最近活动内容'})).toHaveTextContent('测量误差');
+  expect(screen.getByRole('region',{name:'最近活动内容'})).toHaveTextContent('分类评估');
+});
+
+it('folds partial-window placeholders across the activity preview, marks and individual editable samples', async () => {
+  const user=userEvent.setup();
+  const appName='Google Chrome', summary='前台窗口部分可见，尚未核实具体活动。';
+  const observations=['01','01','02','03'].map((minute,index)=>({
+    appName,id:'partial'+index,source:'automatic' as const,at:at(minute),summary,
+  }));
+  renderByApp(<ActivityTimeline tasks={[]} onAttributionChange={()=>{}} review={{...empty, observations,
+    appSessions:[{appName,from:at('00'),to:at('04'),seconds:240},{appName,from:at('08'),to:at('09'),seconds:60}],
+  }}/>);
+  expect(screen.queryByText(summary)).toBeNull();
+  await user.click(screen.getByRole('button',{name:'浏览 Google Chrome 活动'}));
+  const disclosure=screen.getByText('4 次采样未识别出具体内容');
+  expect(disclosure.closest('details')).not.toHaveAttribute('open');
+  await user.click(disclosure);
+  const weak=within(disclosure.closest('details')!);
+  expect(weak.getByText(/只读取了窗口露出的区域/)).toBeVisible();
+  expect(weak.getAllByRole('button',{name:'更正归属'})).toHaveLength(4);
+  await user.click(weak.getAllByRole('button',{name:'更正归属'})[2]);
+  expect(weak.getByRole('combobox')).toBeVisible();
+  expect(screen.queryByText(summary)).toBeNull();
+  await user.click(screen.getByRole('button',{name:'详细轨道'}));
+  expect(screen.getByRole('group',{name:'Google Chrome 时间轨道'}).querySelector('.activity-evidence,.activity-badges')).toBeNull();
+});
+
+it('shows specific visible text from a legacy generic heading in previews, captions and details', async () => {
+  const user=userEvent.setup();
+  renderByApp(<ActivityTimeline review={{...empty, observations:[{id:'generic',appName:'Google Chrome',source:'automatic',
+    at:at('02'),summary:'查看学习内容 · General:。可见文字：Vietnamese visa is a',
+    activityEvidence:{kind:'reading',readingSource:'visible-topic',title:'General:'}}]}}/>);
+  const preview=screen.getByRole('region',{name:'最近活动内容'});
+  const topic=within(preview).getByRole('button',{name:/Vietnamese visa/i});
+  expect(topic).not.toHaveTextContent(/General|学习/);
+  await user.click(topic);
+  expect(screen.getByRole('heading',{name:/Vietnamese visa/i})).toBeVisible();
+});
+
+it('keeps an opened run segment separate from a parallel run and a same-run segment with a different start, then handles deletion',()=>{
+  const target={appName:'Codex',runId:'target',title:'合成运行',from:at('10'),to:at('11'),state:'running' as const};
+  const other={...target,runId:'parallel',from:at('10'),to:at('25'),state:'finished' as const};
+  const otherSegment={...target,from:at('20'),to:at('28'),state:'finished' as const};
+  const revealAi={appName:target.appName,runId:target.runId,from:target.from,request:1};
+  const view=render(<ActivityTimeline review={{...empty,aiSessions:[target,other,otherSegment]}} revealAi={revealAi}/>);
+  let detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
+  expect(within(detail).getByText('09:10:00–09:11:00')).toBeVisible();expect(within(detail).getByText(/AI 运行 1 分 · 进行中/)).toBeVisible();
+  view.rerender(<ActivityTimeline review={{...empty,aiSessions:[{...target,to:at('12'),state:'finished'},other,otherSegment]}} revealAi={revealAi}/>);
+  detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
+  expect(within(detail).getByText('09:10:00–09:12:00')).toBeVisible();expect(within(detail).getByText(/AI 运行 2 分 · 已结束/)).toBeVisible();
+  expect(within(detail).queryByText(/09:28|09:25|18 分|15 分/)).toBeNull();
+  const identity={conversationId:'shared-chat',conversationTurnId:'shared-turn'};
+  view.rerender(<ActivityTimeline review={{...empty,aiSessions:[
+    {...target,...identity,to:at('12'),state:'finished',userExcerpt:'核对所选运行的合成卷号。',assistantExcerpt:'所选运行答复。'},
+    {...other,...identity,state:'running',userExcerpt:'另一并行运行的提问。',assistantExcerpt:'另一运行的答复。'},
+  ]}} revealAi={revealAi}/>);
+  detail=screen.getByRole('heading',{name:'Codex · 对话摘录 · 查看第 1 轮'}).closest('.activity-details') as HTMLElement;
+  expect(within(detail).getByText('本轮记录时间 09:10:00–09:12:00。以下是这轮已记录的内容。')).toBeVisible();
+  expect(within(detail).getByText('第 1 轮 · 已结束')).toBeVisible();expect(within(detail).getByText('所选运行答复。')).toBeVisible();
+  expect(within(detail).queryByText(/另一运行的答复|09:25|进行中/)).toBeNull();
+  view.rerender(<ActivityTimeline review={{...empty,aiSessions:[other,otherSegment]}} revealAi={revealAi}/>);
+  expect(screen.getByText('这条 AI 记录已不在当前数据中，请重新选择。')).toBeVisible();
+  expect(screen.queryByRole('heading',{name:'Codex · AI 运行记录'})).toBeNull();
+  view.rerender(<ActivityTimeline review={empty} revealAi={revealAi}/>);
+  expect(screen.getByText('这条 AI 记录已不在当前数据中，请重新选择。')).toBeVisible();
+});
+
+it('keeps original private excerpts intact while a dated direct detail omits next-day replies and borrowed parent text',()=>{
+  const source={appName:'Codex',runId:'overnight',conversationId:'night',conversationTurnId:'one',title:'合成夜间核对',
+    from:'2026-11-16T15:58:00Z',to:'2026-11-16T16:00:00Z',sourceFrom:'2026-11-16T15:58:00Z',sourceTo:'2026-11-16T16:02:00Z',
+    state:'finished' as const,userExcerpt:'当晚已记录的合成提问。',assistantExcerpt:'NEXT_DAY_PRIVATE_REPLY',
+    turnSummary:{title:'次日才有的结论',summary:'NEXT_DAY_PRIVATE_REPLY'}};
+  const view=render(<ActivityTimeline review={{...empty,aiSessions:[source]}} revealAi={{...source,request:1}}/>);
+  expect(screen.getByText('当晚已记录的合成提问。')).toBeVisible();
+  expect(screen.queryByText(/NEXT_DAY_PRIVATE_REPLY|次日才有的结论/)).toBeNull();
+  expect(screen.queryByText(/第 1 轮 · 已结束/)).toBeNull();
+  expect(source.assistantExcerpt).toBe('NEXT_DAY_PRIVATE_REPLY');
+  const child={...source,runId:'codex-'+'b'.repeat(24),conversationTurnId:'codex-'+'a'.repeat(24),
+    from:at('01'),to:at('02'),sourceFrom:at('01'),sourceTo:at('02'),userExcerpt:'PARENT_QUESTION_CONTEXT',assistantExcerpt:'PARENT_REPLY_CONTEXT'};
+  view.rerender(<ActivityTimeline review={{...empty,aiSessions:[child]}} revealAi={{...child,request:2}}/>);
+  expect(screen.queryByText(/PARENT_QUESTION_CONTEXT|PARENT_REPLY_CONTEXT/)).toBeNull();
+  expect(screen.getByRole('heading',{name:'Codex · AI 运行记录'})).toBeVisible();
+  expect(child.assistantExcerpt).toBe('PARENT_REPLY_CONTEXT');
 });

@@ -55,6 +55,26 @@ const click = async (name: string) => act(async () => { fireEvent.click(screen.g
 const mount = () => render(<App source={{ kind: 'http', localWorkspace: true, read: async () => data }} />);
 const select = (name: string) => fireEvent.click(screen.getByRole('button', { name: name ? '查看 ' + name + ' 详情' : '跟随识别结果' }));
 
+test('shows a confirmed reader source while screen capture is paused and drops the badge when a newer state supersedes it', async () => {
+  const model = fixture();
+  model.statuses[1] = {...paper, latestPaper:{id:'1706.03762',title:'Attention Is All You Need',position:{page:3,total:15},at},
+    latestObservation:{summary:'正在查看《Attention Is All You Need》（第 3 页，共 15 页）。',capturedAt:at,source:'automatic',via:'paper-reader'}};
+  model.recorder = {...idle,state:'recording',mode:'screen',observedAt:at,observedTaskId:'read',observedVia:'paper-reader',
+    captureHealth:{kind:'unavailable',reason:'secure-input',since:at,lastContentAt:null}};
+  mount(); await act(async () => {});
+  const row = screen.getByRole('button',{name:'查看 Read paper 详情'}).closest('li')!;
+  expect(row).toHaveTextContent('阅读器匹配');
+  expect(row).toHaveTextContent('第 3 / 15 页');
+  expect(row).not.toHaveTextContent('截图识别');
+  const detail = screen.getByRole('region',{name:/^任务详情/});
+  expect(detail).toHaveTextContent('最近阅读器记录');
+  expect(detail).not.toHaveTextContent('最近截图依据');
+  model.recorder.captureHealth!.since = '2026-11-16T08:12:00Z';
+  await refresh();
+  expect(row).not.toHaveTextContent('阅读器匹配');
+  expect(row).toHaveTextContent('第 3 / 15 页');
+});
+
 test('default start has no task hint, auto-follows the observed task, and distinguishes reading position from completed steps', async () => {
   const model = fixture(); mount(); await act(async () => {});
   expect(screen.getAllByRole('button', { name: '开始记录' })).toHaveLength(1);
@@ -78,7 +98,7 @@ test('default start has no task hint, auto-follows the observed task, and distin
   expect(within(card).queryByRole('progressbar')).not.toBeInTheDocument();
   await click('用当前录制核对这项任务');
   expect(model.actions.at(-1)).toEqual({ action: 'target', taskId: 'slides' });
-  expect(card).toHaveTextContent('正用「Prepare slides」核对截图');
+  expect(card).toHaveTextContent('关注待办 · Prepare slides');
   await click('恢复自动识别');
   expect(model.actions.at(-1)).toEqual({ action: 'target', taskId: null });
   select(''); expect(within(card).getByText('第 6 / 12 页')).toBeVisible();
@@ -88,6 +108,31 @@ test('default start has no task hint, auto-follows the observed task, and distin
   expect(within(card).queryByRole('progressbar')).not.toBeInTheDocument();
   expect(document.querySelector('#record > summary')).toBeVisible();
   await click('停止记录'); expect(model.actions.at(-1)).toEqual({ action: 'stop' });
+});
+
+test('a watched task stays selected when content is obscured and old evidence cannot claim a current match', async () => {
+  const model = fixture();
+  const since = '2026-11-16T08:15:00Z';
+  model.recorder = {...idle, state:'recording', mode:'screen', targetTaskId:'slides', observedTaskId:'read', observedAt:at,
+    captureHealth:{kind:'app-only', app:'ChatGPT', reason:'obscured', since, lastContentAt:at}};
+  mount(); await act(async () => {});
+  const tasks = screen.getByRole('region',{name:'今日任务'});
+  const slides = screen.getByRole('button',{name:'查看 Prepare slides 详情'}).closest('li')!;
+  expect(tasks).toHaveTextContent('前台可见，正文暂不可读');
+  expect(slides).toHaveTextContent('关注待办');
+  expect(screen.getByRole('region',{name:/^任务详情/})).toHaveTextContent('Prepare slides');
+  expect(within(tasks).queryByText('截图识别')).toBeNull();
+  expect(tasks).not.toHaveTextContent('最近画面未匹配任务');
+  model.recorder = {...model.recorder, captureHealth:{kind:'content', app:'ChatGPT', since, lastContentAt:since}};
+  await refresh();
+  expect(tasks).toHaveTextContent('已取得画面，等待识别任务');
+  model.recorder = {...model.recorder, observedAt:since, observedTaskId:null};
+  await refresh();
+  expect(tasks).toHaveTextContent('最近画面未匹配任务');
+  model.recorder = {...model.recorder, observedTaskId:'slides'};
+  await refresh();
+  expect(slides).toHaveTextContent('截图识别');
+  expect(slides).not.toHaveTextContent('关注待办');
 });
 
 test('a section alone has no numerical completion and unquantified work shows the latest screenshot evidence', async () => {
@@ -132,6 +177,18 @@ test('paper window sightings remain in the task details and do not create accomp
   expect(within(card).getByText('Methods for Visual Search')).toBeVisible();
   expect(card).not.toHaveTextContent('暂无进度记录');
   expect(within(screen.getByRole('button', {name:'查看 Prepare slides 详情'}).closest('li')!).queryByRole('img')).not.toBeInTheDocument();
+});
+
+test('shows the verified web document in the task row without a page counter or completion', async () => {
+  const model = fixture();
+  model.statuses[1] = {...base,taskId:'read',title:'Read paper',latestObservation:{
+    summary:'正在查看《State as a Snapshot》。',capturedAt:at,document:'State as a Snapshot',
+  }};
+  mount(); await act(async () => {});
+  const row = screen.getByRole('button',{name:'查看 Read paper 详情'}).closest('li')!;
+  expect(row).toHaveTextContent('《State as a Snapshot》');
+  expect(row).not.toHaveTextContent(/第 \d/);
+  expect(within(row).queryByRole('progressbar')).not.toBeInTheDocument();
 });
 
 test('shows the latest paper and its observed page inside its own task row, including backward navigation and title-only visits', async () => {
@@ -194,4 +251,21 @@ test('adds concrete accomplishments in order, preserves a conflict draft, and re
   expect(inside.getAllByRole('listitem')).toHaveLength(1);
   expect(inside.getByRole('listitem')).toHaveTextContent(second);
   expect(inside.queryByRole('progressbar')).not.toBeInTheDocument();
+});
+
+
+test('renders automatically attributed study discussions under their own task and preserves completion semantics', async () => {
+  const model = fixture();
+  const event = {at,source:'Codex',text:'讨论如何用 t 分布计算均值的置信区间'};
+  model.statuses[1] = {...base, taskId:'read',title:'Read paper',studyActivities:[event]};
+  mount(); await act(async () => {});
+  const row = screen.getByRole('button',{name:'查看 Read paper 详情'}).closest('li')!;
+  expect(row).toHaveTextContent(event.text);
+  expect(within(row).queryByRole('list',{name:'Read paper 已完成事项'})).toBeNull();
+  select('Read paper');
+  const details = within(screen.getByRole('region',{name:/^任务详情/}));
+  expect(details.getByText(event.text)).toBeVisible();
+  expect(details.getByText('Codex',{exact:false})).toBeVisible();
+  expect(details.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByRole('button',{name:'查看 Prepare slides 详情'}).closest('li')).not.toHaveTextContent(event.text);
 });

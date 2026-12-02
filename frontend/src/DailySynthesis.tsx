@@ -36,7 +36,7 @@ const lastStarted = new Map<string, number>();
 
 function useSynthesisInput(review: FocusReview | null) {
   const observations = useMemo(() => review ? synthesisEvidence(review) : [],
-    [review?.observations, review?.workActivities]);
+    [review?.observations, review?.workActivities, review?.storylines, review?.sessions, review?.captureGaps]);
   const date = review?.date;
   const key = useMemo(() => observations.length ? JSON.stringify([date, observations]) : '', [date, observations]);
   return { observations, key };
@@ -185,15 +185,18 @@ export default function DailySynthesis({ active = true, review, onSuggestion }: 
   if (!review) return null;
   const cited = digest?.evidence ?? observations.slice(-3);
   const unavailable = failedKey === key;
+  const work = review.workActivities?.length ? <WorkActivities key={review.date} groups={review.workActivities} clock={clock}/> : null;
+  const mainSummary = review.storylines ? review.summary : digest?.summary ?? (!work ? review.summary : undefined);
   return <section className="daily-synthesis" aria-labelledby={heading}>
     <header>
       <h2 id={heading}>{review.date === review.today ? '今日工作小结' : '当日工作小结'}</h2>
-      {digest && <small>{digest.method === 'recorded' ? '按记录汇总' : '本机 AI 总结'}</small>}
+      {digest && !review.storylines && <small>{digest.method === 'recorded' ? '按记录汇总' : '本机 AI 总结'}</small>}
     </header>
-    {(digest || !review.workActivities?.length) && <p>{digest?.summary ?? review.summary}</p>}
-    {!!review.workActivities?.length && <WorkActivities key={review.date} groups={review.workActivities} clock={clock}/>}
+    {mainSummary && <p>{mainSummary}</p>}
+    {work && (review.storylines ? <details key={review.date}><summary>查看工作明细</summary>{work}</details> : work)}
     {cited.length > 0 && <details>
       <summary>{digest ? '查看依据 · ' + digest.used + ' / ' + digest.total + ' 条记录参与生成' : '查看当日记录摘录'}</summary>
+      {review.storylines && digest && <p>{digest.summary}</p>}
       <ul>{cited.map((item, index) => <li key={index}>
         <small><time dateTime={item.at}>{clock.format(new Date(item.at))}</time> · {originLabel(item)}</small>
         <span>“{item.summary}”</span>
@@ -205,7 +208,7 @@ export default function DailySynthesis({ active = true, review, onSuggestion }: 
     {!digest && key && <small className="synthesis-state" role="status">
       {unavailable ? '暂用当日记录小结，稍后自动重试。' : '小结会根据当日活动记录自动更新。'}
     </small>}
-    {!key && !review.workActivities?.length && <small className="synthesis-state">有活动记录后会自动生成小结。</small>}
+    {!key && !review.storylines && !review.workActivities?.length && <small className="synthesis-state">有活动记录后会自动生成小结。</small>}
   </section>;
 }
 

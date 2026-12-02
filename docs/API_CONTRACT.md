@@ -1,5 +1,53 @@
 # 统一 API 与数据模型草案
 
+## 每日资料与 AI 助手
+
+本机 `GET /api/v1/day-assistant?date=YYYY-MM-DD` 返回工作台时区下该日的资料。版本号、日期、覆盖范围、任务状态、主题索引和按时间排序的证据页与问题无关。每条依据有稳定编号、来源、内容和可确认的时间精度。应用时段、窗口标题、AI 答复、用户确认和任务状态分别标明。
+
+本机 `POST /api/v1/day-assistant` 接收 `{date,question,history}`。history 是当前日期内的对话，使用 `{role,text}`。回答为 `{date,paragraphs,sources}`；每段包含 `text`、`sourceIds`，sources 提供可核对的本机记录。打开面板和读取资料都在本机完成，用户发送问题时才使用登录的 Codex 服务。旧复盘文件和导出接口仍可使用。
+
+## 屏幕锁定与独立 AI 记录（2026-12-01）
+
+当本机能核实当前用户的前台会话已经锁定，`captureHealth` 可返回 `kind:"unavailable", reason:"screen-locked"`。原因不明时继续省略 reason。屏幕和 AI 独立采样，正在运行的 AI 只以来源最近一次运行信号及其时刻为依据。
+
+日回顾的 `captureGaps[].reason` 支持 secure-input 和 screen-locked。只有相邻两次观测都确认同一原因，且间隔不超过 12 秒时才累计这段暂停；没有采样的休眠时间留白。可选的本机 `screenLocks` 日志字段让旧版仍能打开已有回顾。分享复盘材料时只会交接用户选择的记录。
+
+## 单日复盘的对话材料（2026-12-01）
+
+活动主线依据的可选字段 `basis` 支持 `observed`、`observed-material`、`ai-question`、`ai-reply`。`observed-material` 表示屏幕或阅读器留下了材料身份，但没有页码、章节或操作结果。默认页以离散时间点列出这些观察；多个相同观察只为日小结提供一份材料依据。普通窗口标题单列为线索。连续时段仍要求至少两分钟及不同的实质依据。最近一小时按每条依据自己的采样时刻过滤。
+
+复盘选择保留每条来源的原编号与采集时刻。工作台可在发往本机的已选 AI 行附带 `aiLayout`，其中 `turn` 是本快照的匿名轮次，`lines` 依次表示标题、运行状态、用户摘录、答复摘录和已有摘要各占几行。只有应用、来源会话、来源轮次和任务归属均一致的记录共用轮次。旧日包可以省略此字段。
+
+工作台下载的所选日包和 Codex 专用目录中的 `packet.json` 沿用 version 1 和原记录编号。只在勾选范围内，以同一轮、同一角色、逐字相同的摘录合并正文，重复处指向含正文的原记录。每条已选运行的起止时刻和状态仍可核对。单行选择始终自足。报告在工作台展示其引用行的原始已选文字，私人整日备份保留接口原字节。
+
+向本机交接时，重复摘录过多的大包可使用当日选材自己的 `aiText` 字符串表。选中行的 `aiParts:{turn,indexes}` 指向表中五个原始字段，取代该行的 text 和 aiLayout。表项必须全部来自本次选择、全部被引用。工作台与服务分别核对请求和最终 GPT 证据文件的 512 KiB 上限，仍按最多 1,000 条获选原行计算。下载日包使用可直接阅读的文本。
+
+## 本机公开论文阅读（2026-11-26）
+
+已核实的阅读器页码可在录制状态标记 `observedVia:"paper-reader"`，任务的最近观察可含 `latestObservation.via:"paper-reader"`。前者随最近采样被替换或清空，后者由已存来源读出。屏幕证据仍按原字段显示。
+
+用户从工作台打开公开 arXiv PDF，或在浏览器扩展中明确启用 arXiv PDF 阅读。阅读器由本机 Hub 提供。打开文档、预取文件、加载后台标签均不代表已经读到某页；只有文档页渲染且窗口在前台停留才报告位置。屏幕采集暂停时，阅读器可以独立报告它自身的页码。
+
+同源本机 `POST /api/v1/paper-reader/open` 接受 `{id}`。Hub 核对 arXiv 标识并返回 `{visitId,title,pdfUrl}`。阅读器使用此 URL 下载 PDF；`POST /api/v1/paper-reader/page` 接受 `{visitId,page,total,sequence}`。只有正在录制屏幕模式并允许此阅读器详细记录时，才可新增检查点，保留论文题名和实际 PDF 页码。阅读一页不会勾选待办或计算任务完成度。浏览器扩展复用已授权的本机 `view-status` 检查录制模式，外部页面无法提交这些阅读事件。
+
+有明确题名或论文编号的待办优先匹配。主题型待办可用本机模型核对官方摘要，无法区分时保留未归属记录。摘要只作归属依据；检查点里呈现用户实际打开的题名、页码以及可核实的任务。扩展 1.3.0 在用户授予 arxiv.org 可选访问权限后才接管普通 PDF 链接，保留请求的论文版本和初始页码。退出录制、隐身浏览或主动返回官方 PDF 时沿用浏览器原来的打开方式。
+
+录制状态的 `observedVia:"paper-reader"` 与项目最近观察的 `latestObservation.via:"paper-reader"` 分别标识当前匹配和已保存记录的阅读器来源。旧的截图保留其来源。上述字段仅在有对应证据时返回。
+
+## 前台缺采与 AI 活动小结（2026-11-26）
+
+屏幕会话的 `captureHealth.kind="unavailable"` 可附带 `reason:"secure-input"`，表示 macOS 已明确报告安全输入生效。此时不采集应用名、页面或正文。每日回顾可返回 `captureGaps:[{from,to,seconds,reason:"secure-input"}]`，只累计相邻且确实受阻的采样，按所选日期裁剪。这类时段独立于 AI 活动和前台使用时间。更早版本留下的空白不追记原因。
+
+每日回顾的 `aiSessions[].turnSummary?:{title,summary}` 对应实际对话轮次。本机模型提炼主题和已公开回答中的进展，只有提问时 `summary` 为空字符串。结果通过校验后才返回该字段。相同轮次在时间轴、任务活动和日结使用同一份小结。`aiConversationSummaries` 保留原有分组键和值类型，值来自最近最多三轮已有小结。仅在内存中缓存有限数量的结果，重启后随页面读取重新生成。
+
+## 前台采集状态与应用偏好（2026-11-25）
+
+屏幕证据中的 `activityEvidence.readingSource` 可为 `visible-topic`，表示从露出的正文识别了学习主题。`title` 在此处是主题词，不代表文档名。此类证据不携带书签、页码、下一步或完成情况。
+
+`GET /api/v1/recorder` 和同路径的操作响应可附带 `captureRules` 与 `captureHealth`。规则是 `{app,mode}` 数组，包含默认设置。微信（WeChat、Weixin）默认仅记时长，其余应用默认详细记录。系统保护优先。对同一路径 POST `{"action":"set-capture-mode","app":"微信","mode":"time-only"}` 更新这一应用的本机偏好。支持 `detail`、`time-only`、`skip`。最多 64 个不同应用，名称上限 60 字。并发更新不同应用须保留各自的变更。
+
+屏幕会话可报告 `captureHealth:{kind,app?,reason?,since,lastContentAt}`。`kind` 为 `content`、`app-only` 或 `unavailable`。`app-only` 只表示前台身份已核实，原因为 `obscured`（正文不可可靠读取）或 `policy`（用户选择仅记时长）。`since` 是该状态开始的时间，`lastContentAt` 是本次会话最近一次取得可供分析的画面的时间，尚未取得时为 null。两者都独立于最近保存的检查点。仅时长不创建内容检查点，跳过的应用不计时，不提供应用名或标题。屏幕时长要求相邻有效采样归属于同一应用，受保护桌面或身份不确定会中断计时。
+
 ## 前台页面记录（2026-11-16）
 
 今日任务页一键开始会自动识别当前任务。手动核对某项任务时，`POST /api/v1/recorder` 可以携带 `{"action":"start","taskId":"…"}`。已在录制时用 `{"action":"target","taskId":"…"}` 指定后续采样要核对的任务，传 null 恢复自动匹配。`targetTaskId` 为用户在本次会话指定的核对对象。自动识别结果放在 `observedTaskId` 和 `observedAt`，未匹配时前者为 null，尚未分析画面时两者均为 null。采集时保存任务上下文，切换目标后拍到的画面才采用新目标。
@@ -14,7 +62,11 @@
 
 ## 本机屏幕检查点（2026-11-16）
 
-`POST /api/v1/screen-observation` 接收用户选择的截图与可选任务 ID，返回 AI 摘要、下一步、明确进度的原句和完成项候选。推理在本机运行。图片按请求处理，保存操作仅提交文本。`GET /api/v1/checkpoints` 按采集时间倒序返回最近 12 条已保存的文字记录，可通过 `?limit=N` 请求 1 至 1000 条。有更早记录时响应携带 `hasMore:true`。每条含手动或自动来源，旧记录默认为手动。`POST` 以客户端 UUID 幂等保存，`DELETE` 以 ID 删除。记录与任务数据文件配套存储，容量为 1000 条。接口限定本机，写入要求同源 JSON。
+`POST /api/v1/screen-observation` 接收用户选择的截图与可选任务 ID，返回摘要、下一步、明确进度的原句和完成项候选。推理在本机运行，保存操作只提交文本。`GET /api/v1/checkpoints` 默认按采集时间倒序返回 12 条，可用正整数 `limit` 查看更多历史。仍有更早记录时响应携带 `hasMore:true`。每条含手动或自动来源，旧记录默认为手动。`POST` 以客户端 UUID 幂等保存，`DELETE` 以 ID 删除。接口限定本机，写入要求同源 JSON。
+
+未归档容量为 1,000 条。响应的 `capacity` 含 `used`、`limit`、`archived`。访问 `GET /api/v1/checkpoints?archive=preview` 获取本批的 `key`、数量、日期范围及示例。向检查点接口 POST `{"action":"archive","key":"…"}` 确认，预览已过期返回 409。归档仍可从原历史接口读取。
+
+`PATCH /api/v1/activity-attribution` 接收 `target`、`revision` 与 `action`。检查点使用 `{kind:"checkpoint",id}`，AI 活动使用 `{kind:"ai",appName,runId}`。`assign` 带目标 `taskId`，传 null 表示明确清除；`undo` 恢复上次选择。初次修改使用 null revision，后续从记录的 `attribution.revision` 获取当前版本。冲突返回 409。已采集的原文仍留在原记录中。
 
 ## 网页 AI 建议编辑（2026-11-12）
 
@@ -241,6 +293,18 @@ Display schema display-1, layout goal-1, 4096-byte transport, 64 commands and dr
 
 ### 每日回顾与专注时段
 
+会员日总结的 `report.json` 保留 `facts`、`advice`、`limits`。可选 `toolNeed` 记录一个发生过、值得找工具改善的步骤，字段为 `category`、本地解释 `text` 和已选行的 `ids`。类别为批量命名 `batch-file-names`、比较可编辑文稿 `compare-document-versions`、录入书目 `collect-citations` 或 `other`。本地核对项 `check` 可保留哪个字段需要复核。批量命名可附 `operation` 指明统一前缀 `add-prefix` 或保留原序号并补零 `pad-existing-number`，缺失时留给用户选。缺失、为空或不能核实的工具项会被省略，报告其余有效内容照常显示。交接的 `cited` 也包含仅由有效工具项引用的行。公开检索只使用用户看到并选择提交的搜索词。官方资料链接由工作台提供。
+
+直接交接最多 1,000 行，含授权和材料的整个请求正文最多 524,288 个 UTF-8 字节。工作台在本机按相同上限预检；完整所选 JSON 仍可下载。离线日总结由浏览器从已核对的报告和实际引用的行生成，重复引用共用同一段原文，无需额外的 Hub 接口。
+
+每日回顾在本机 GET 请求显式带上 `include=pending-experiments` 时附带 `pendingExperiments` 和可新建计划的最早日期 `earliestNewExperimentDate`。数组按日期从近到远列出所选日期之前仍待复查的 `{date, plan}`，可以为空。普通读取、当日私人备份和模型选材沿用单日范围。`previousExperimentDate` 继续提供最近一项的日期。
+
+用户显式保存的计划在未填复查结果时可跨日保留。首次填写或修改结果时，Hub 按当前工作台时区生成 `reviewedOn`，从复查之日起保留约 90 天；旧版已有结果且无这个字段的记录沿用原日期。仅调整计划文字保留原复查日期。没有已存计划的日期仍限于最近 90 天新建，当天及历史实验均使用同一套 `revision` 并发检查。
+
+本机工作台打开 GPT 选材时请求 `GET /api/v1/focus-review?date=YYYY-MM-DD&include=experiment-feedback`。新增 `experimentFeedbacks` 仅列本人在所选日期填写、当前仍保留的结果，每项包含 `planDate`、`reviewedOn`、`plan`、`outcome`。普通读取、未复查清单和自动小结都沿用原有数据范围。旧反馈缺少填写日期时保留未知。打开选材后可保存本次响应的逐字节本机备份。未勾选的反馈不进入会员材料，选择单条反馈只附上该行可预览的现存计划与本人原话。计划和反馈仅有日历日期，日包、插件和报告中的日期均保留日精度。
+
+用户可以用本机同源 `DELETE /api/v1/focus-review/experiment` 传入所选计划的 `date` 和保存时的 `revision`，一并删除该日计划和结果。计划已移除时重复请求成功，仍存在但版本改变时返回 409。个人活动证据与 GPT 报告独立保留。
+
 本机 GET /api/v1/focus-review?date=YYYY-MM-DD 提供对应日的计时时段、总秒数、观察文字及改进实验。PUT /api/v1/focus-review/experiment 以日期和 revision 保存计划、复查结果。POST /api/v1/focus-review/synthesis 接收日期，返回当日小结、参与汇总的记录数及引用依据。有具体作答或完成项时，返回 `method: "recorded"`，根据全天记录分别列出每份材料的题号和状态，并从同一活动中选取按时间排列的阅读和对话摘录。其他日期由本机模型总结屏幕观察、具名活动和实际对话摘录，超过 12 条时沿时间轴取样。原始图像不写入日记，计时仅依据 Hub 记录的专注会话。
 
 每日回顾可返回 `appSessions: [{ appName, from, to, seconds }]`。录制期间，对相邻两次有效采样中同一前台应用累计间隔，以 ISO 时间返回指定日期内的起止时间，秒数保留毫秒精度。切换应用、空帧、停止或重启录制，以及超过 12 秒的采样间隔打断连续性。该数组与 `sessions` 的专注计时独立。旧数据仍可读取，旧截图显示为时间点。返回的观察可包含 `appName` 和 `taskId`，沿用当时的任务关联。私有回顾端点沿用本机访问限制。
@@ -248,6 +312,12 @@ Display schema display-1, layout goal-1, 4096-byte transport, 64 commands and dr
 自动检查点可带可选的 `activityEvidence`，其中 `kind` 为 `work` 或 `reading`，`title` 为材料名，`subject`、`section` 为画面可辨的学科或章节。工作材料可保留带完成标记的 `completedItems` 或可见本人作答的 `answeredItems`。这些字段独立于待办绑定，未预设任务时允许 `taskId: null`。
 
 每日回顾的 `workActivities` 依材料或可核对的学科汇总。每组返回标题、按材料和题号去重的完成项、可选的已作答项，以及带时间、来源和原文依据的事件。已出现完成标记的同一题归入完成项。观察时间表示看到该状态的时刻。对话仅在材料名、学科或章节能对应时与材料合并，否则单列。旧记录沿用已有阅读位置或手动观察。用户创建的待办、完成勾选和电子纸进度仍通过原有接口维护。
+
+每日回顾可按公开对话内容为 AI 轮次附上匹配的任务。项目进度可返回对应任务的学习活动，包括打开的课件、可见的具体位置和有实际回复的讨论。只有窗口标题时，记录只表示曾打开该材料。浏览位置与问答可作为续读依据。题目完成状态仍需已保存的完成标记或用户确认。macOS 在常见演示或 PDF 阅读窗口使用系统文字识别读取明确标出的页码和标题。只保留必要的标题与位置。
+
+带章节的学习任务需要课程和章节两方面的依据。带章号的课件或明确的章节名称可建立归属。后续同一会话内有依据的复习、讲解和追问可以沿用该章，切换章节或话题时重新核对。任务进度与当天活动读取同一份 AI 活动记录。
+
+命名阅读任务可用前台网页的正文题名匹配。在 macOS，网页正文中的标题与窗口标题相符时可使用系统 OCR 回退。直达小节可用可见地址锚点、主栏标题及页面目录交叉核对。Chrome 的 arXiv PDF 首屏需要真实页码和已加载的文档后才补录题名，网页地址与标题所写的论文身份冲突时保留访问记录。通用读图模型可以提取可见标题、段落和小节，并用共同主题和原文引句辅助任务匹配。阅读记录可提供 `latestObservation.document` 供任务行显示，阅读本身不修改完成状态。
 
 工作台与每日回顾在有当日屏幕或对话依据时自动请求小结。成功响应中的 `observationRevision` 标识生成时的屏幕与对话依据集合，以 SHA-256 校验，避免把旧小结显示为新证据的结论。
 
@@ -278,3 +348,6 @@ Display schema display-1, layout goal-1, 4096-byte transport, 64 commands and dr
 本机每日回顾的 observation 可含前台窗口原文 pageTitle。任务进度返回的每个 status 可含 paperVisits，按工作台时区的当天提供日期 date、采样次数 count、不同论文标题数 documents、有采样的分钟索引 minutes（0–1439）和最近五个不同标题及最后观察时间 recent。阅读观察和记录的完成度分别计算。
 
 本机任务状态的 accomplishments 按序返回 text、source、removable。手工登记使用 add-accomplishment 或 remove-accomplishment，附当前 revision、taskId 和 text。每条上限 160 个字符，每项任务最多 64 条自由登记。旧配置无需迁移。读取时合并可核对的完成步骤、已确认读完的章节和手工登记；标题访问只用于活动详情。
+### 本机单封邮件
+
+`GET /mail` 在已安装的 Outlook 连接组件可用时跳转到它，否则打开内置试读。`GET /mail/preview` 直接打开由当前 Hub 管理的免账号试读服务，`GET /mail/connect` 查看 Outlook 连接，组件未运行时返回安装说明与试读入口。内置服务仅监听回环地址，随 Hub 退出。试读期间不会启动 Outlook 收件，邮件内容按既有试读接口在本机处理；用户确认后才按已有日历接口保存。

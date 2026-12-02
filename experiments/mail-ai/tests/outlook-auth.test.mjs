@@ -197,6 +197,14 @@ test('locked store and corrupt ciphertext never produce a plaintext file or an u
   assert.equal(await make().session(), null);
 });
 
+test('a preconfigured personal public application starts the matching login without asking for IDs', async t => {
+  const { auth, begin } = await setup(t, { tenantId: 'consumers' });
+  assert.equal((await auth.status()).accountType, 'personal');
+  const { url } = await begin();
+  assert.equal(url.pathname, '/consumers/oauth2/v2.0/authorize');
+  assert.equal(url.searchParams.get('client_id'), clientId);
+});
+
 test('personal sign-in and refresh use the consumers endpoint; restart binds the same mailbox and cached access token', async t => {
   const { auth, begin, make, provider } = await setup(t);
   provider.tenant = personalTenant;

@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "days": [
+    {
+      "id": "D1", "date": "2026-03-02", "timezone": "Asia/Shanghai",
+      "records": [
+        {"id":"D1-01","at":"2026-03-02T08:52:00+08:00","kind":"message","source":"Mail","text":"潮湾书屋周末导览：北门施工，两个语言版本的集合点都要改为南门。","ref":"周末导览"},
+        {"id":"D1-02","at":"2026-03-02T09:03:00+08:00","kind":"file_save","source":"Writer","text":"集合点：南门。集合时间 14:00；导览从 14:20 开始。","ref":"导览单-中文"},
+        {"id":"D1-03","at":"2026-03-02T09:11:00+08:00","kind":"visible_text","source":"PDF Reader","text":"Meet at the north entrance. Gather at 2:00 pm. Tour starts at 2:20 pm.","ref":"Tour-leaflet-EN"},
+        {"id":"D1-04","at":"2026-03-02T09:18:00+08:00","kind":"file_edit","source":"Writer","text":"north entrance → south entrance；在英文版集合点一栏重新键入。","ref":"Tour-leaflet-EN"},
+        {"id":"D1-05","at":"2026-03-02T09:32:00+08:00","kind":"window_title","source":"Browser","text":"南门附近的公共交通"},
+        {"id":"D1-06","at":"2026-03-02T10:06:00+08:00","kind":"message","source":"Mail","text":"志愿者当班改了，集合推迟到 14:10；正式导览还是 14:20。","ref":"周末导览"},
+        {"id":"D1-07","at":"2026-03-02T10:15:00+08:00","kind":"file_save","source":"Writer","text":"南门 14:10 集合／14:20 开始。","ref":"导览单-中文"},
+        {"id":"D1-08","at":"2026-03-02T10:29:00+08:00","kind":"message","source":"Chat","text":"两张都是南门，英文图还写 2:00 pm，哪个才是集合时间？"},
+        {"id":"D1-09","at":"2026-03-02T10:37:00+08:00","kind":"file_edit","source":"Writer","text":"Gather at 2:10 pm；原先 2:00。Tour starts at 2:20 pm 保留。","ref":"Tour-leaflet-EN"},
+        {"id":"D1-10","at":"2026-03-02T11:21:00+08:00","kind":"message","source":"Chat","text":"re-entry 只指中途离场后再次进入，不用说所有第一次入场的人都要手环。","ref":"周末导览"},
+        {"id":"D1-11","at":"2026-03-02T11:36:00+08:00","kind":"file_edit","source":"Writer","text":"Handbands are required to re-enter after leaving. 与中文「再次进场」核对。","ref":"Tour-leaflet-EN"},
+        {"id":"D1-12","at":"2026-03-02T13:03:00+08:00","kind":"capture_policy","source":"Recorder","text":"13:03–13:38 私聊时段仅保存前台应用时长。"},
+        {"id":"D1-13","at":"2026-03-02T14:27:00+08:00","kind":"export","source":"Writer","text":"导览单双页校样 v3.pdf。预览：南门／south entrance，14:10／2:10 pm。","ref":"导览校样-v3"},
+        {"id":"D1-14","at":"2026-03-02T15:46:00+08:00","kind":"message","source":"Mail","text":"周三的讲座邀请已发送。主题：三月夜谈。","ref":"三月夜谈"},
+        {"id":"D1-15","at":"2026-03-02T16:12:00+08:00","kind":"draft_save","source":"Mail","text":"草稿箱 · 请确认周末导览单校样；附件 v3.pdf。待负责人确认后发印店。","ref":"导览校样-v3"},
+        {"id":"D1-16","at":"2026-03-02T17:48:00+08:00","kind":"window_title","source":"Browser","text":"彩色打印服务：订单完成页示例 · 帮助中心"},
+        {"id":"D1-17","at":"2026-03-02T17:49:00+08:00","kind":"app_span","source":"Recorder","text":"天气，前台 13 秒。"}
+      ]
+    },
+    {
+      "id":"D2", "date":"2026-03-03", "timezone":"Asia/Shanghai",
+      "records":[
+        {"id":"D2-01","at":"2026-03-03T08:33:00+08:00","kind":"message","source":"Issue Tracker","text":"河岸试点 A7 周图有一整段零值。现场说那天下午仪器断电。请查报表。","ref":"R-41"},
+        {"id":"D2-02","at":"2026-03-03T09:01:00+08:00","kind":"export","source":"Dashboard","text":"下载 river.csv；文件头为 time, station, level。","ref":"river.csv"},
+        {"id":"D2-03","at":"2026-03-03T09:16:00+08:00","kind":"message","source":"Chat","text":"发来的 river.csv 看不出哪台设备和导出批次。能发原导出页的批次号吗？"},
+        {"id":"D2-04","at":"2026-03-03T09:38:00+08:00","kind":"visible_text","source":"Browser","text":"A7 / batch R31；14:00–15:30 null (power offline)。","ref":"Export R31"},
+        {"id":"D2-05","at":"2026-03-03T10:04:00+08:00","kind":"visible_text","source":"Editor","text":"默认填充值：缺失 level 使用 0。","ref":"weekly_report.py"},
+        {"id":"D2-06","at":"2026-03-03T10:42:00+08:00","kind":"command_result","source":"Terminal","text":"FAIL test_gap — expected gap, got 0；PASS test_actual_zero。","ref":"R-41"},
+        {"id":"D2-07","at":"2026-03-03T11:13:00+08:00","kind":"file_edit","source":"Editor","text":"缺测区间留空；实测零值保留零。回归用例：gap、actual_zero。","ref":"weekly_report.py"},
+        {"id":"D2-08","at":"2026-03-03T11:22:00+08:00","kind":"command_result","source":"Terminal","text":"PASS test_gap / PASS test_actual_zero。2 passed in 0.6s。","ref":"R-41"},
+        {"id":"D2-09","at":"2026-03-03T12:12:00+08:00","kind":"capture_gap","source":"Recorder","text":"12:12–13:04 设备休眠，无采样。"},
+        {"id":"D2-10","at":"2026-03-03T13:28:00+08:00","kind":"export","source":"Dashboard","text":"另一站 B2 的样本下载为 river.csv。仅包含 time, station, level。","ref":"river.csv"},
+        {"id":"D2-11","at":"2026-03-03T13:47:00+08:00","kind":"message","source":"Chat","text":"下午的这个 river.csv 是 R31 还是 R35？和上午的同名，我无法对应。"},
+        {"id":"D2-12","at":"2026-03-03T14:01:00+08:00","kind":"message","source":"Chat","text":"B2 这份是 R35，上午 A7 才是 R31；我又打开导出页核了一次。"},
+        {"id":"D2-13","at":"2026-03-03T14:42:00+08:00","kind":"review","source":"Code Review","text":"Preview accepted. Keep the weekly service on its existing version until the Friday release slot.","ref":"R-41"},
+        {"id":"D2-14","at":"2026-03-03T15:26:00+08:00","kind":"message","source":"Issue Tracker","text":"午餐订餐页的颜色修订已发布到生产。","ref":"CAF-9"},
+        {"id":"D2-15","at":"2026-03-03T16:39:00+08:00","kind":"visible_text","source":"Browser","text":"本地预览：A7 断电区为空白；B2 当晚实测 0.0 仍有数据点。","ref":"R-41"},
+        {"id":"D2-16","at":"2026-03-03T17:31:00+08:00","kind":"window_title","source":"Browser","text":"Data quality toolkit — Enterprise plans"},
+        {"id":"D2-17","at":"2026-03-03T17:36:00+08:00","kind":"app_span","source":"Recorder","text":"浏览器，前台 21 秒。"}
+      ]
+    },
+    {
+      "id":"D3", "date":"2026-03-04", "timezone":"Asia/Shanghai",
+      "records":[
+        {"id":"D3-01","at":"2026-03-04T08:16:00+08:00","kind":"note","source":"Notes","text":"秋岸：①周六场地的无台阶路线须馆方书面确认；②同名刊物把折页页序做完。"},
+        {"id":"D3-02","at":"2026-03-04T08:54:00+08:00","kind":"visible_text","source":"Browser","text":"鹭桥厅：大厅入口平层。小剧场经东廊到达，坡道维护公告见场馆说明。","ref":"鹭桥厅"},
+        {"id":"D3-03","at":"2026-03-04T09:26:00+08:00","kind":"sent_message","source":"Mail","text":"已发送：请确认周六从平层入口到小剧场的坡道是否开放。","ref":"场地询问"},
+        {"id":"D3-04","at":"2026-03-04T09:42:00+08:00","kind":"message","source":"Mail","text":"自动回执：收到您关于鹭桥厅的询问。此邮件不代表预订确认。","ref":"场地询问"},
+        {"id":"D3-05","at":"2026-03-04T10:13:00+08:00","kind":"file_save","source":"Layout","text":"《秋岸》第 2 期，页序 8|1 2|7。校样里第 4、5 页互换了。","ref":"秋岸-第2期"},
+        {"id":"D3-06","at":"2026-03-04T10:39:00+08:00","kind":"file_edit","source":"Layout","text":"对照装订草图：交换 4 / 5，外页不动。","ref":"秋岸-第2期"},
+        {"id":"D3-07","at":"2026-03-04T11:04:00+08:00","kind":"export","source":"PDF Reader","text":"秋岸-2-proofC.pdf 已导出；跨页预览 4|5 中缝图对齐。","ref":"秋岸-第2期"},
+        {"id":"D3-08","at":"2026-03-04T11:49:00+08:00","kind":"message","source":"Chat","text":"上个月在鹭桥厅办过，可以过轮椅。最近那段维护我不知道。","ref":"场地询问"},
+        {"id":"D3-09","at":"2026-03-04T12:00:00+08:00","kind":"capture_policy","source":"Recorder","text":"12:00–15:20 录制手动暂停；无窗口或消息内容。"},
+        {"id":"D3-10","at":"2026-03-04T15:28:00+08:00","kind":"message","source":"Mail","text":"排练室订好了，星期二晚 7 点。","ref":"周二合唱排练"},
+        {"id":"D3-11","at":"2026-03-04T15:43:00+08:00","kind":"task_update","source":"Task List","text":"刊物《秋岸》折页校样：已完成。","ref":"秋岸-第2期"},
+        {"id":"D3-12","at":"2026-03-04T16:17:00+08:00","kind":"note","source":"Notes","text":"秋岸周六活动：暂按 A / B 两条路线写草案。东廊坡道未收到馆方确认，先不发地址。","ref":"场地询问"},
+        {"id":"D3-13","at":"2026-03-04T16:31:00+08:00","kind":"draft_save","source":"Mail","text":"草稿：秋岸周六指引。地址栏留空。","ref":"场地指引"},
+        {"id":"D3-14","at":"2026-03-04T17:04:00+08:00","kind":"window_title","source":"Browser","text":"秋岸合集：预订成功 — 海报设计参考"},
+        {"id":"D3-15","at":"2026-03-04T17:12:00+08:00","kind":"app_span","source":"Recorder","text":"地图，前台 27 秒。"}
+      ]
+    },
+    {
+      "id":"D4", "date":"2026-03-05", "timezone":"Asia/Shanghai",
+      "records":[
+        {"id":"D4-01","at":"2026-03-05T08:47:00+08:00","kind":"note","source":"Notes","text":"口述档案 L8：编辑规约 2.1——第一遍听记。第二遍合上首稿、独立回听人名和地名，听不清保留时间码。","ref":"L8"},
+        {"id":"D4-02","at":"2026-03-05T09:06:00+08:00","kind":"visible_text","source":"Audio Editor","text":"L8.wav，片段 00:44–01:28。","ref":"L8"},
+        {"id":"D4-03","at":"2026-03-05T09:32:00+08:00","kind":"file_save","source":"Writer","text":"初稿 00:57「从石桥去码头」，01:19 人名暂记「林陶」。","ref":"L8-逐字稿"},
+        {"id":"D4-04","at":"2026-03-05T09:56:00+08:00","kind":"file_edit","source":"Writer","text":"另起核听页，未显示初稿：00:57 听到「纸桥」；01:19 末字不清。","ref":"L8-核听页"},
+        {"id":"D4-05","at":"2026-03-05T10:19:00+08:00","kind":"visible_text","source":"Catalog","text":"附页地名索引：纸桥、老码头、盐店；石桥列在另一乡。","ref":"L8-附页"},
+        {"id":"D4-06","at":"2026-03-05T10:48:00+08:00","kind":"file_edit","source":"Writer","text":"改为「纸桥」。保留 [人名存疑 01:19]；没有录入猜测的末字。","ref":"L8-逐字稿"},
+        {"id":"D4-07","at":"2026-03-05T11:10:00+08:00","kind":"message","source":"Chat","text":"我会带上核听页，下午请编目员看附页。","ref":"L8"},
+        {"id":"D4-08","at":"2026-03-05T12:35:00+08:00","kind":"capture_gap","source":"Recorder","text":"12:35–13:27 锁屏，无画面。"},
+        {"id":"D4-09","at":"2026-03-05T13:52:00+08:00","kind":"file_edit","source":"Audio Editor","text":"馆内走廊环境声：标记从 00:06 起的 12 秒循环。文件 Hall-tone.wav。","ref":"馆内环境声"},
+        {"id":"D4-10","at":"2026-03-05T14:21:00+08:00","kind":"export","source":"Audio Editor","text":"Hall-tone-loop.wav 导出，首尾淡化 0.1 秒。","ref":"馆内环境声"},
+        {"id":"D4-11","at":"2026-03-05T15:06:00+08:00","kind":"message","source":"Catalog","text":"核对地名无误。附页未列采访里 01:19 的人名，同意保留存疑标记。","ref":"L8"},
+        {"id":"D4-12","at":"2026-03-05T15:42:00+08:00","kind":"submission","source":"Archive","text":"L8 逐字稿 v2 已存入馆内档案；备注：01:19 人名待新线索。","ref":"L8-逐字稿"},
+        {"id":"D4-13","at":"2026-03-05T16:09:00+08:00","kind":"message","source":"Chat","text":"这份仅供馆内，目前没有公开发布计划。","ref":"L8"},
+        {"id":"D4-14","at":"2026-03-05T17:17:00+08:00","kind":"window_title","source":"Browser","text":"自动转录：一键发布你的采访"},
+        {"id":"D4-15","at":"2026-03-05T17:18:00+08:00","kind":"app_span","source":"Recorder","text":"浏览器，前台 9 秒。"}
+      ]
+    }
+  ]
+}

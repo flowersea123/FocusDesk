@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DailyOverview, Task } from '../../contracts/daily-overview';
 import { validSections, type ProgressConfig, type ProjectStatus, type ReadingLocation } from '../../contracts/project-progress';
 import { checkpointSourceLabel } from '../../contracts/screen-checkpoint';
-import { checkpointRequest, confirmReadingBookmark } from './CheckpointWorkspace';
-import type { RecorderControls } from './ForegroundRecord';
+import { checkpointRequest, confirmReadingBookmark } from './data/checkpoints';
+import { hasCurrentObservation, type RecorderControls } from './ForegroundRecord';
 import { workspaceClock } from './data/workspace-clock';
 import { readingLocation } from './data/reading-location';
 import './project-progress.css';
@@ -15,7 +15,7 @@ type Props = {
   selected?: Task;
   manual: boolean;
   onFollow: () => void;
-  refreshKey: number;
+  refreshKey: string;
   recorder: RecorderControls;
   data: ProgressResponse | null;
   onData: (value: ProgressResponse) => void;
@@ -38,7 +38,7 @@ export default function ProjectProgress({ overview, selected, manual, onFollow, 
   const active = recorder.status?.state === 'recording' && recorder.status.mode !== 'ai' && !recorder.readError;
   const current = selected?.id ?? '';
   const canTarget = active && selected?.status === 'todo' && target?.id !== current &&
-    (manual || !recorder.status?.observedAt || recorder.status.observedTaskId !== current);
+    (manual || !hasCurrentObservation(recorder.status) || recorder.status?.observedTaskId !== current);
   const timezone = overview?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const status=data?.statuses.find(p=>p.taskId===current);
   const currentPlan = data?.config.plans.find(p => p.taskId === current);
@@ -82,6 +82,10 @@ export default function ProjectProgress({ overview, selected, manual, onFollow, 
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: timezone,
   });
 
+  function renderActivity(event:NonNullable<ProjectStatus['studyActivities']>[number]) {
+    return <li key={JSON.stringify([event.at,event.source,event.text])}><span>{event.text}</span>
+      <small><time dateTime={event.at}>{time(event.at)}</time> · {event.source}</small></li>;
+  }
   if (!tasks.length && !error) return null;
 
   return <section className="project-progress" id="project-progress" tabIndex={-1} aria-labelledby="project-progress-title">
@@ -91,7 +95,7 @@ export default function ProjectProgress({ overview, selected, manual, onFollow, 
     {(canTarget || (active && target)) && <div className="project-selection">
       {canTarget && <button type="button" disabled={!!recorder.pending}
         onClick={() => void recorder.change('target', current)}>用当前录制核对这项任务</button>}
-      {active && target && <div className="project-target"><small>正用「{target.title}」核对截图</small>
+      {active && target && <div className="project-target"><small>关注待办 · {target.title}</small>
         <button type="button" disabled={!!recorder.pending} onClick={() => void recorder.change('target', null)}>恢复自动识别</button></div>}
     </div>}
     {!current && tasks.length > 0 && <p>点击上方任务名称可查看任务详情。</p>}
@@ -114,7 +118,17 @@ export default function ProjectProgress({ overview, selected, manual, onFollow, 
           <span>{visit.title}</span>
         </li>)}</ul>
       </details>}
-      {latest && <div className="project-observation"><small>最近截图依据 · <time dateTime={latest.capturedAt}>{time(latest.capturedAt)}</time> · {checkpointSourceLabel(latest.source)}</small>
+      {status.nextStep && <div className="project-observation">
+        <strong>下一步</strong><p>{status.nextStep.text}</p>
+        <small>{time(status.nextStep.capturedAt)} · {checkpointSourceLabel(status.nextStep.source)}</small>
+      </div>}
+      {!!status.studyActivities?.length && <div className="project-observation">
+        <strong>任务活动记录</strong>
+        <ul className="project-study-events">{status.studyActivities.slice(0,3).map(renderActivity)}</ul>
+        {status.studyActivities.length > 3 && <details><summary>查看其余 {status.studyActivities.length - 3} 条</summary>
+          <ul className="project-study-events">{status.studyActivities.slice(3).map(renderActivity)}</ul></details>}
+      </div>}
+      {latest && <div className="project-observation"><small>{latest.via === 'paper-reader' ? '最近阅读器记录' : '最近截图依据'} · <time dateTime={latest.capturedAt}>{time(latest.capturedAt)}</time> · {checkpointSourceLabel(latest.source)}</small>
         <p>{latest.summary}</p></div>}
       {plan.length > 0 && <ol className="project-steps" aria-label="完成步骤">{plan.map(part => {
         const done = status.completed.includes(part);

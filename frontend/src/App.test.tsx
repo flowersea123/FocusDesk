@@ -15,7 +15,7 @@ describe('Dashboard', () => {
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)), updateTasks: vi.fn() }} />);
     await screen.findAllByText(today.tasks[0].title);
     const mail = within(screen.getByRole('navigation')).getByRole('link', { name: '邮件与待办' });
-    expect(mail).toHaveAttribute('href', `http://127.0.0.1:${Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184)}/`);
+    expect(mail).toHaveAttribute('href', '/mail');
     expect(mail).toHaveAttribute('target', '_blank');
   });
 
@@ -45,6 +45,7 @@ describe('Dashboard', () => {
     await within(taskRegion).findByText(today.tasks[0].title);
     expect(screen.getByText('本地演示')).toBeVisible();
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
+    expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime',today.date);
     expect(screen.getByText(/浏览器内随编辑更新/)).toBeVisible();
     const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
     const pageTitles = within(taskRegion).getAllByRole('listitem').map(item => item.querySelector('.task-title')?.textContent);
@@ -118,6 +119,7 @@ describe('Dashboard', () => {
     await waitFor(() => expect(screen.queryByText(today.revision)).not.toBeInTheDocument());
     expect(screen.getByText('2026年11月3日星期二')).toBeVisible();
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
+    expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime','2026-11-03');
   });
 
   it('shows initial loading, then an explicit failure without inventing empty data, and supports retry', async () => {
@@ -141,7 +143,7 @@ describe('Dashboard', () => {
     render(<App source={source} />);
     await screen.findAllByText(today.tasks[0].title);
     expect(screen.getByText('只读 Hub')).toBeVisible();
-    expect(screen.getByText(/工作台日期取自任务文件/)).toBeInTheDocument();
+    expect(screen.getByText(/任务清单日期：/)).toBeInTheDocument();
     expect(screen.getByText(/请在本机打开 FocusDesk 编辑任务/)).toBeVisible();
     expect(screen.queryByRole('link', { name: '邮件与待办' })).not.toBeInTheDocument();
     expect(screen.queryByText(/尚待成员 B/)).not.toBeInTheDocument();

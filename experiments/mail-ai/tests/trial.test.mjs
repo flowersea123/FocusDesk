@@ -68,7 +68,7 @@ test('trial rejects other hosts, origins and oversized uploads before inference'
 
 test('an EML with a reading notice or failed model can be planned or rescheduled without inventing a deadline', async t => {
   const { post, writes } = await setup(t, { analyze: async () => { throw Error('model offline'); } });
-  const data = await (await post('/api/eml', eml, 'message/rfc822')).json();
+  const data = await (await post('/api/eml', eml.replace(quote, 'Please read the course notice.'), 'message/rfc822')).json();
   assert.ok(data.analysisError);
   assert.equal(data.mailPlan.dueDate, null);
   assert.equal(data.mailPlan.dueAt, null);
@@ -80,6 +80,25 @@ test('an EML with a reading notice or failed model can be planned or rescheduled
   assert.deepEqual(writes.map(s => s.plannedDate), ['2027-02-17', '2027-02-18']);
   assert.equal(writes[0].sourceKey, writes[1].sourceKey);
   assert.equal(writes[0].dueAt, null); assert.equal(writes[0].dueDate, null);
+});
+
+test('the model-free preview preserves a single explicit deadline and its exact source without writing a task', async t => {
+  const { post, writes } = await setup(t, { analyze: async () => { throw Error('model offline'); } });
+  const data = await (await post('/api/eml', eml, 'message/rfc822')).json();
+  assert.ok(data.analysisError);
+  assert.equal(data.candidates.length, 1);
+  assert.equal(data.candidates[0].quote, quote);
+  assert.equal(data.candidates[0].dueAt, '2027-02-03T09:00:00.000Z');
+  assert.deepEqual(writes, []);
+  const signed = eml.replace(quote, 'Hello,\r\n\r\n' + quote + '\r\nUse the envelope marked Birch.\r\nThank you,\r\nRiley');
+  const withSignature = await (await post('/api/eml', signed, 'message/rfc822')).json();
+  assert.equal(withSignature.candidates[0].quote, quote);
+  assert.equal(withSignature.candidates[0].dueAt, data.candidates[0].dueAt);
+  const competing = await (await post('/api/eml', signed + '\r\nDelivery window: 2027-02-04.', 'message/rfc822')).json();
+  assert.deepEqual(competing.candidates, []);
+  const changed = await (await post('/api/eml', eml.replace(quote, quote + '\r\nThis deadline was cancelled.'), 'message/rfc822')).json();
+  assert.deepEqual(changed.candidates, []);
+  assert.equal(changed.mailPlan.dueAt, null);
 });
 
 test('same-sentence action choices stay independently addressable in the EML planner', async t => {

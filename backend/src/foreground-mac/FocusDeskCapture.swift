@@ -13,8 +13,11 @@ struct FrontWindow: Equatable {
     let pid: pid_t
     let window: CGWindowID
     let app: String
+    let appKey: String
     let title: String
     let rect: CGRect
+    let occluders: [CGRect]
+    let dockSurfaces: [CGRect]
 }
 
 func cleanTitle(_ text: String) -> String {
@@ -39,26 +42,160 @@ func protectedTitle(_ title: String) -> Bool {
     return ["1password", "bitwarden", "keepass", "password manager", "钥匙串访问", "密码管理", "proton pass", "lastpass", "dashlane", "enpass"].contains(where: lower.contains)
 }
 
-/// CGWindowListCopyWindowInfo returns front-to-back order. Never substitute a window behind a disallowed front window.
-func selectWindow(pid: pid_t, name: String, bundle: String, windows: [[String: Any]]) -> FrontWindow? {
-    guard !protectedApp(bundle, name) else { return nil }
+/// WindowServer lists front to back. Never substitute a normal window behind another app.
+func selectWindow(pid: pid_t, name: String, bundle: String, windows: [[String: Any]],
+                  isSystemDock: (pid_t) -> Bool = { _ in false }) -> FrontWindow? {
+    guard let key = captureAppKey(name), !protectedApp(bundle, key) else { return nil }
+    var occluders: [CGRect] = [], dockSurfaces: [CGRect] = []
     for row in windows {
-        guard let owner = row[kCGWindowOwnerPID as String] as? NSNumber, let level = row[kCGWindowLayer as String] as? NSNumber,
-              (row[kCGWindowIsOnscreen as String] as? Bool) != false, (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
-              let bounds = row[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds),
-              frame.width >= 64, frame.height >= 40 else { continue }
-        if level.intValue != 0 {
-            // A sheet or panel of this app is covering its content. Leave this sample empty.
-            if owner.int32Value == pid && level.intValue > 0 { return nil }
+        if (row[kCGWindowIsOnscreen as String] as? Bool) == false ||
+            (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue == 0 { continue }
+        guard let owner = row[kCGWindowOwnerPID as String] as? NSNumber,
+              let level = row[kCGWindowLayer as String] as? NSNumber,
+              let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: bounds), !rect.isInfinite else { return nil }
+        if rect.isEmpty { continue }
+        let title = cleanTitle(row[kCGWindowName as String] as? String ?? "")
+        if level.intValue > 0 {
+            if owner.int32Value == pid && protectedTitle(title) { return nil }
+            // The Dock can publish a display-sized, mostly transparent event surface.
+            // Keep ordinary Dock windows and every other overlay in the hard exclusion set.
+            if level.intValue == CGWindowLevelForKey(.dockWindow), title == "Dock",
+               rect.width >= 500, rect.height >= 500, isSystemDock(owner.int32Value) {
+                dockSurfaces.append(rect)
+            } else { occluders.append(rect) }
             continue
         }
-        guard owner.int32Value == pid, let number = row[kCGWindowNumber as String] as? NSNumber,
-              (row[kCGWindowSharingState as String] as? NSNumber)?.intValue != 0 else { return nil }
-        let title = cleanTitle(row[kCGWindowName as String] as? String ?? "")
-        guard !protectedTitle(title) else { return nil }
-        return FrontWindow(pid: pid, window: number.uint32Value, app: name, title: title, rect: frame)
+        guard level.intValue == 0, owner.int32Value == pid,
+              let number = row[kCGWindowNumber as String] as? NSNumber,
+              let sharing = row[kCGWindowSharingState as String] as? NSNumber, sharing.intValue != 0,
+              !protectedTitle(title) else { return nil }
+        // Chrome can layer a small auxiliary window ahead of its document at the same level.
+        if rect.width < 64 || rect.height < 40 {
+            occluders.append(rect)
+            continue
+        }
+        return FrontWindow(pid: pid, window: number.uint32Value, app: name, appKey: key, title: title, rect: rect,
+                           occluders: occluders.filter { $0.intersects(rect) },
+                           dockSurfaces: dockSurfaces.filter { $0.intersects(rect) })
     }
     return nil
+}
+
+struct VisibleRegion: Equatable {
+    let displayIndex: Int
+    let rect: CGRect  // global WindowServer points, with a top-left origin
+}
+
+/// Find a single clear rectangle. A floating toolbar must not split the clear body below it into columns.
+func visibleRegion(of window: FrontWindow, on displays: [CGRect], includeDock: Bool = true) -> VisibleRegion? {
+    let covers = includeDock ? window.occluders + window.dockSurfaces : window.occluders
+    var best: VisibleRegion?
+    func consider(_ piece: CGRect, display: Int) {
+        let partial = piece != window.rect
+        guard piece.width >= (partial ? 132 : 64), piece.height >= (partial ? 84 : 40) else { return }
+        // Round inwards so logical-to-pixel scaling cannot include a neighbouring window.
+        let rect = partial ? piece.insetBy(dx:2,dy:2).inwardIntegral : piece
+        guard !partial || (rect.width >= 128 && rect.height >= 80) else { return }
+        if let best, best.rect.width * best.rect.height >= rect.width * rect.height { return }
+        best = VisibleRegion(displayIndex:display, rect:rect)
+    }
+    for (index, display) in displays.enumerated() {
+        let bounds = display.intersection(window.rect)
+        guard !bounds.isEmpty else { continue }
+        let cuts = covers.map { bounds.intersection($0) }.filter { !$0.isEmpty }.sorted { $0.minY < $1.minY }
+        if cuts.isEmpty { consider(bounds, display:index); continue }
+
+        // A maximal clear rectangle starts at the screen/window boundary or just below a cover.
+        // Sweep down from each such edge. The surviving horizontal spans are clear for its entire height.
+        let tops = Set([bounds.minY] + cuts.map { $0.maxY }).sorted()
+        for top in tops where bounds.maxY - top >= 84 {
+            var spans = [bounds.minX...bounds.maxX]
+            func considerSpans(until bottom: CGFloat) {
+                guard bottom - top >= 84 else { return }
+                for span in spans {
+                    consider(CGRect(x:span.lowerBound,y:top,width:span.upperBound-span.lowerBound,height:bottom-top),display:index)
+                }
+            }
+            for cut in cuts where cut.maxY > top {
+                considerSpans(until:cut.minY)
+                spans = spans.flatMap { span -> [ClosedRange<CGFloat>] in
+                    if cut.maxX <= span.lowerBound || cut.minX >= span.upperBound { return [span] }
+                    var remaining: [ClosedRange<CGFloat>] = []
+                    if cut.minX - span.lowerBound >= 132 { remaining.append(span.lowerBound...cut.minX) }
+                    if span.upperBound - cut.maxX >= 132 { remaining.append(cut.maxX...span.upperBound) }
+                    return remaining
+                }
+                if spans.isEmpty { break }
+            }
+            considerSpans(until:bounds.maxY)
+        }
+    }
+    return best
+}
+
+/// WindowServer hit testing checks ownership without requesting Accessibility permission or generating input.
+func ownsRegion(_ rect: CGRect, hit: (CGPoint) -> Bool) -> Bool {
+    for x in [0.02, 0.5, 0.98] {
+        for y in [0.02, 0.5, 0.98] {
+            if !hit(CGPoint(x:rect.minX + rect.width * x, y:rect.minY + rect.height * y)) { return false }
+        }
+    }
+    return true
+}
+
+@MainActor private func windowOwnsRegion(_ window: CGWindowID, _ rect: CGRect) -> Bool {
+    let mainHeight = CGDisplayBounds(CGMainDisplayID()).height
+    return ownsRegion(rect) { point in
+        let cocoaPoint = CGPoint(x:point.x,y:mainHeight-point.y)
+        return NSWindow.windowNumber(at:cocoaPoint,belowWindowWithWindowNumber:0) == Int(window)
+    }
+}
+
+@MainActor private func usableFrame(_ display: SCDisplay) -> CGRect {
+    guard let screen = NSScreen.screens.first(where: {
+        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
+    }) else { return .null }
+    let rect = screen.visibleFrame
+    let global = CGRect(x:rect.minX,y:CGDisplayBounds(CGMainDisplayID()).height-rect.maxY,width:rect.width,height:rect.height)
+    return display.frame.intersection(global)
+}
+
+private extension CGRect {
+    var inwardIntegral: CGRect {
+        CGRect(x:ceil(minX),y:ceil(minY),width:max(0,floor(maxX)-ceil(minX)),height:max(0,floor(maxY)-ceil(minY)))
+    }
+}
+
+private enum CaptureMode: String { case detail, timeOnly = "time-only", skip }
+
+// Match the shared contract's code-point limit and forbidden Unicode categories *before*
+// taking any pixels. A truncated name could otherwise inherit a different app's policy.
+func captureAppKey(_ name: String) -> String? {
+    func validName(_ value: String) -> Bool {
+        let scalars = value.unicodeScalars
+        return !scalars.isEmpty && scalars.count <= 60 && scalars.allSatisfy { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .surrogate, .privateUse, .unassigned, .lineSeparator, .paragraphSeparator: return false
+            default: return true
+            }
+        }
+    }
+    guard validName(name) else { return nil }
+    let key = name.precomposedStringWithCompatibilityMapping.trimmingCharacters(in:.whitespacesAndNewlines).lowercased(with:Locale(identifier:"und"))
+    guard validName(key) else { return nil }
+    return key == "wechat" || key == "weixin" ? "微信" : key
+}
+
+private func captureRules(_ raw: Any?) -> [String:CaptureMode]? {
+    guard let rows = raw as? [[String:String]], rows.count <= 67 else { return nil }
+    var rules: [String:CaptureMode] = [:]
+    for row in rows {
+        guard let app = row["app"], let key = captureAppKey(app),
+              let mode = CaptureMode(rawValue:row["mode"] ?? "") else { return nil }
+        rules[key] = mode
+    }
+    return rules
 }
 
 func opaquePageKey(salt: String, window: FrontWindow, title: String) -> String {
@@ -79,16 +216,26 @@ func jpeg(_ image: CGImage) -> String? {
     return nil
 }
 
-/// Always filters a single SCWindow. The fixture exercises this same production filter and encoder.
-func captureContentWindow(_ window: SCWindow) async throws -> CGImage? {
-    let filter = SCContentFilter(desktopIndependentWindow: window)
+/// Even a display-relative crop is filtered to a single window. The crop never asks for a full desktop image.
+func captureContentWindow(_ window: SCWindow, display: SCDisplay? = nil, visible: CGRect? = nil) async throws -> CGImage? {
+    let filter: SCContentFilter, frame: CGRect
     let config = SCStreamConfiguration()
-    let pixels = CGFloat(max(1,filter.pointPixelScale)), frame = filter.contentRect
+    if let display, let visible {
+        // Older macOS releases cannot exclude child windows from display-bound capture.
+        guard #available(macOS 14.2, *), display.frame.contains(visible), window.frame.contains(visible) else { return nil }
+        filter = SCContentFilter(display: display, including: [window])
+        config.includeChildWindows = false
+        config.sourceRect = visible.offsetBy(dx:-display.frame.minX,dy:-display.frame.minY)
+        frame = visible
+    } else {
+        filter = SCContentFilter(desktopIndependentWindow: window)
+        frame = filter.contentRect
+        if #available(macOS 14.2, *) { config.includeChildWindows = false }
+    }
     guard frame.width >= 64, frame.height >= 40 else { return nil }
-    let scale = min(pixels, 1440 / max(frame.width,frame.height))
+    let scale = min(CGFloat(max(1,filter.pointPixelScale)), 1440 / max(frame.width,frame.height))
     config.width = max(1,Int(frame.width * scale)); config.height = max(1,Int(frame.height * scale))
     config.showsCursor = false; config.capturesAudio = false; config.ignoreShadowsSingleWindow = true
-    if #available(macOS 14.2, *) { config.includeChildWindows = false }
     return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
 }
 
@@ -141,7 +288,7 @@ final class SessionWire {
                     pending.removeSubrange(...i)
                     DispatchQueue.main.async { receive(command) }
                 }
-                if pending.count > 4096 { break }
+                if pending.count > 32_768 { break }
             }
             DispatchQueue.main.async { receive(nil) }
         }
@@ -230,12 +377,14 @@ final class CaptureApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
             active = true; status?.button?.title = "◉ FocusDesk · 记录中"; wire.send(["event":"ready"])
         case "capture":
             guard let id = command["id"] as? Int, active else { return }
-            if captureID != nil { wire.send(["event":"frame","id":id,"frame":NSNull()]); return }
+            guard captureID == nil, let rules = captureRules(command["rules"]) else {
+                wire.send(["event":"frame","id":id,"frame":NSNull()]); return
+            }
             captureID = id
             captureTask = Task { [weak self] in
                 guard let self else { return }
                 do {
-                    let frame = try await self.capture()
+                    let frame = try await self.capture(rules:rules)
                     if !Task.isCancelled, self.captureID == id, !self.closing {
                         self.wire.send(["event":"frame", "id":id, "frame":(frame as Any?) ?? NSNull()])
                     }
@@ -263,29 +412,52 @@ final class CaptureApplication: NSObject, NSApplicationDelegate, NSMenuDelegate 
               let running = NSWorkspace.shared.frontmostApplication, running.isActive, !running.isHidden,
               let bundle = running.bundleIdentifier, let name = running.localizedName, !protectedApp(bundle,name),
               let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] else { return nil }
-        return selectWindow(pid: running.processIdentifier, name: name, bundle: bundle, windows: rows)
+        return selectWindow(pid: running.processIdentifier, name: name, bundle: bundle, windows: rows) {
+            NSRunningApplication(processIdentifier:$0)?.bundleURL?.path == "/System/Library/CoreServices/Dock.app"
+        }
     }
-    func capture() async throws -> [String:Any]? {
+    private func capture(rules: [String:CaptureMode]) async throws -> [String:Any]? {
         guard CGPreflightScreenCaptureAccess() else { finish("error","PERMISSION",permissionMessage); return nil }
         let generation = epoch
         guard let first = foreground() else { return nil }
+        let app = first.app
+        let mode = rules[first.appKey] ?? .detail
+        guard mode != .skip else { return nil }
+        func stillCurrent() -> Bool { !Task.isCancelled && generation == epoch && foreground() == first }
+        func appOnly(_ reason: String) -> [String:Any]? {
+            stillCurrent() ? ["kind":"app-only", "app":app, "reason":reason] : nil
+        }
+        if mode == .timeOnly { return appOnly("policy") }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        guard !Task.isCancelled, epoch == generation, foreground() == first,
-              let window = content.windows.first(where: { $0.windowID == first.window && $0.isOnScreen && $0.windowLayer == 0 && $0.owningApplication?.processID == first.pid }) else { return nil }
+        guard stillCurrent(), let window = content.windows.first(where: { $0.windowID == first.window &&
+            $0.isOnScreen && $0.windowLayer == 0 && $0.owningApplication?.processID == first.pid }),
+            first.rect == window.frame else { return nil }
         let scTitle = cleanTitle(window.title ?? "")
         guard !protectedTitle(scTitle), scTitle.isEmpty || first.title.isEmpty || scTitle == first.title else { return nil }
         let title = first.title.isEmpty ? scTitle : first.title
-        guard let image = try await captureContentWindow(window) else { return nil }
+        var selected = visibleRegion(of:first, on:content.displays.map(\.frame))
+        let checkDock = selected == nil && !first.dockSurfaces.isEmpty
+        if checkDock {
+            // Only reconsider the real Dock inside its display's usable work area. Verify
+            // the actual hit window before and after sampling; any other owner vetoes the crop.
+            selected = visibleRegion(of:first, on:content.displays.map(usableFrame), includeDock:false)
+        }
+        guard let region = selected else { return appOnly("obscured") }
+        func ownsCrop() -> Bool { !checkDock || windowOwnsRegion(first.window,region.rect) }
+        guard ownsCrop() else { return appOnly("obscured") }
+        let partial = region.rect != first.rect
+        let display = partial ? content.displays[region.displayIndex] : nil
+        guard let image = try await captureContentWindow(window, display:display, visible:partial ? region.rect : nil) else { return appOnly("obscured") }
         if first.title.isEmpty && !scTitle.isEmpty {
-            // Compare fresh ScreenCaptureKit metadata when Core Graphics omitted the browser tab title.
+            // Compare fresh metadata when Core Graphics omitted the browser tab title.
             let changed = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             guard let after = changed.windows.first(where: { $0.windowID == first.window && $0.isOnScreen && $0.owningApplication?.processID == first.pid }),
                   cleanTitle(after.title ?? "") == scTitle else { return nil }
         }
-        guard !Task.isCancelled, epoch == generation, foreground() == first, let encoded = jpeg(image) else { return nil }
-        guard !Task.isCancelled, epoch == generation, foreground() == first else { return nil }
-        var result = ["image":encoded,"app":String(first.app.unicodeScalars.prefix(60)),"pageKey":opaquePageKey(salt:salt,window:first,title:title)]
-        if !title.isEmpty { result["pageTitle"] = String(title.unicodeScalars.prefix(160)) }
+        guard stillCurrent(), ownsCrop(), let encoded = jpeg(image), stillCurrent() else { return nil }
+        var result: [String:Any] = ["image":encoded,"app":app,"pageKey":opaquePageKey(salt:salt,window:first,title:title)]
+        if partial { result["partial"] = true }
+        else if !title.isEmpty { result["pageTitle"] = String(title.unicodeScalars.prefix(160)) }
         return result
     }
 }

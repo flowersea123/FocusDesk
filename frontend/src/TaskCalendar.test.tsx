@@ -94,3 +94,30 @@ it('creates and renames a manual Chinese entry using the same ID and selected da
   expect(writes[0]).toMatchObject({source:'manual',title:'看论文',deviceTitle:'Kan lun wen',plannedDate:'2026-11-18'});
   expect(writes[1]).toMatchObject({id:writes[0].id,title:'Read methods',deviceTitle:'Read methods',plannedDate:'2026-11-18'});
 });
+
+it('keeps the draft on a linked date change and saves to the date shown in the agenda', async () => {
+  let writtenDay = '';
+  vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+    if (options.method === 'PUT') writtenDay = JSON.parse(String(options.body)).entry.plannedDate;
+    return Response.json(fixture);
+  });
+  const props = { active: true, onDate: vi.fn(), onChange: vi.fn() };
+  const calendar = render(<TaskCalendar {...props} date="2026-11-17"/>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: '添加待办' }));
+  await user.type(screen.getByRole('textbox', { name: '新待办名称' }), '校对讲稿');
+  calendar.rerender(<TaskCalendar {...props} date="2026-12-03"/>);
+  expect(screen.getByRole('heading', { name: '2026年12月3日' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: '新待办名称' })).toHaveValue('校对讲稿');
+  await user.click(screen.getByRole('button', { name: '保存待办' }));
+  await waitFor(() => expect(writtenDay).toBe('2026-12-03'));
+});
+
+it('returns keyboard focus to the matching action when an entry edit is canceled', async () => {
+  vi.stubGlobal('fetch', async () => Response.json(fixture));
+  const user = userEvent.setup(); mount('2026-11-17');
+  await user.click(await screen.findByRole('button', { name: '移除' }));
+  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.getByRole('button', { name: '移除' })).toHaveFocus());
+});

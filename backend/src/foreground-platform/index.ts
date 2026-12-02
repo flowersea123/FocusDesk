@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { rulesForNativeCapture, validCaptureApp, type AppCaptureRule } from '../../../contracts/foreground-recorder.ts';
+import type { AppOnlySample } from '../foreground-recorder.ts';
 
 const run = promisify(execFile);
 const directory = fileURLToPath(new URL('./', import.meta.url));
@@ -14,7 +16,8 @@ const failed = (message: string) => ({ supported: false, message });
 type Support = { supported: boolean; message: string };
 type Frame = { image: string; app: string; pageKey: string; pageTitle?: string };
 type Options = { signal: AbortSignal; onStop: (reason?:string) => void };
-type PlatformSession = { capture(signal: AbortSignal): Promise<Frame | null>; close(): Promise<void> };
+type PlatformResult = Frame | AppOnlySample | null;
+type PlatformSession = { capture(signal: AbortSignal, rules?:readonly AppCaptureRule[]): Promise<PlatformResult>; close(): Promise<void> };
 
 async function windowsCompiler() {
   for (const architecture of ['Framework64', 'Framework']) {
@@ -48,12 +51,20 @@ export function foregroundSupport(): Promise<Support> {
   return probeCache.value;
 }
 
-function parseFrame(raw: unknown): Frame | null {
+function parseFrame(raw: unknown): PlatformResult {
   if (raw === null) return null;
-  const row = raw as {image:string; app:string; windowId:string; pageTitle:string} | null;
-  if (!row || typeof row.image !== 'string' || row.image.length > 1_398_140 || !row.image.startsWith('data:image/jpeg;base64,/9j/') ||
+  // Never decode or forward pixels under an identity the settings UI cannot represent.
+  if (!raw || typeof raw !== 'object' || !('app' in raw)) throw new Error('前台窗口返回的帧格式无效。');
+  if (!validCaptureApp(raw.app)) return null;
+  if ('kind' in raw) {
+    const item = raw as AppOnlySample;
+    if (item.kind !== 'app-only' || !['policy','obscured'].includes(item.reason) ||
+        Object.keys(item).some(key => !['kind','app','reason'].includes(key))) throw new Error('前台应用信息格式无效。');
+    return item;
+  }
+  const row = raw as {image:string; app:string; windowId:string; pageTitle:string};
+  if (typeof row.image !== 'string' || row.image.length > 1_398_140 || !row.image.startsWith('data:image/jpeg;base64,/9j/') ||
       typeof row.windowId !== 'string' || !row.windowId || row.windowId.length > 100 ||
-      typeof row.app !== 'string' || !row.app.trim() || row.app.length > 128 ||
       typeof row.pageTitle !== 'string' || row.pageTitle.length > 4096 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(row.app + row.pageTitle)) {
     throw new Error('前台窗口返回的帧格式无效。');
   }
@@ -74,7 +85,7 @@ export function connectForegroundHelper(child: ChildProcessWithoutNullStreams, {
   return new Promise((resolve, reject) => {
     let ready = false, closing = false, stopped = false;
     let buffer = '';
-    let pending: {resolve:(frame:Frame|null)=>void; reject:(reason:Error)=>void; detach:()=>void} | undefined;
+    let pending: {resolve:(frame:PlatformResult)=>void; reject:(reason:Error)=>void; detach:()=>void} | undefined;
     let exited!: () => void;
     const closed = new Promise<void>(done => { exited = done; });
     const startTimeout = setTimeout(() => finish(new Error('启动录制状态窗口超时。'), false), 8000);
@@ -93,14 +104,16 @@ export function connectForegroundHelper(child: ChildProcessWithoutNullStreams, {
     signal.addEventListener('abort', aborted, {once:true});
     const session: PlatformSession = {
       async close() { finish(new Error('前台采集已停止。'), false); await closed; },
-      capture(captureSignal) {
+      capture(captureSignal, rules) {
         if (closing || captureSignal.aborted || pending) return Promise.resolve(null);
-        return new Promise<Frame|null>((ok, bad) => {
+        return new Promise<PlatformResult>((ok, bad) => {
           const cancel = () => finish(new Error('本次窗口采集已取消。'), !signal.aborted);
           const timeout = setTimeout(() => finish(new Error('前台应用未及时响应，录制已停止。'), true), 7000);
           pending = {resolve:ok, reject:bad, detach:() => {clearTimeout(timeout); captureSignal.removeEventListener('abort', cancel);}};
           captureSignal.addEventListener('abort', cancel, {once:true});
-          child.stdin.write('capture\n');
+          // Supply pre-folded keys so older native runtimes never reinterpret a user's rule.
+          const capture = rulesForNativeCapture(rules).map(({app,mode})=>({app:app.normalize('NFKC').trim().toLowerCase(),mode}));
+          child.stdin.write(JSON.stringify({capture}) + '\n');
         });
       },
     };

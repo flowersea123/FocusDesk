@@ -5,7 +5,10 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { createDemoServer } from '../src/service.ts';
+import { createProjectProgress } from '../src/project-progress.ts';
+import { createCheckpointStore } from '../src/checkpoint-store.ts';
 
 test('checkpoint evidence drives a pinned device view and unpin restores the daily overview', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'focusdesk-project-'));
@@ -129,15 +132,33 @@ test('replays paper-window visits for a matching reading task without inventing 
   assert.equal(status.percent,null);
   assert.equal(status.readingPosition,undefined);
   assert.deepEqual(status.completed,[]);
-  // Ambiguous generic matches have no owner. A named match takes priority.
+  // Once attributed, a previous visit belongs to its original task even if the available tasks change.
   const other = {...reading,id:'other',title:'Read academic papers'};
   await saveTasks([reading,other]);
-  assert.ok((await statuses()).every(item=>!item.paperVisits));
-  await saveTasks([reading,{...other,title:'Read Interrupted Tasks'}]);
-  const [generic,named] = await statuses();
-  assert.equal(generic.paperVisits,undefined);
-  assert.deepEqual(named.paperVisits,status.paperVisits);
+  const [original,unmatched] = await statuses();
+  assert.deepEqual(original.paperVisits,status.paperVisits);
+  assert.equal(unmatched.paperVisits,undefined);
   assert.equal(await readFile(history,'utf8'),evidence);
+  const checkpointUrl = endpoint.replace('project-progress','checkpoints');
+  const fresh = capture('2026-11-17T03:30:00.000Z',paper);
+  const post = await fetch(checkpointUrl,{method:'POST',headers:{Origin:new URL(checkpointUrl).origin,'Content-Type':'application/json'},body:JSON.stringify(fresh)});
+  assert.equal(post.status,200);
+  const updatedJournal = await readFile(history,'utf8');
+  const observations = async () => (await (await fetch(checkpointUrl)).json()).records;
+  assert.equal((await observations()).find(row=>row.id===fresh.id).taskId,null,'a new visit with two possible owners stays unassigned');
+  await saveTasks([{...reading,title:'Finished course',status:'done'},{...other,title:'Read Interrupted Tasks'}]);
+  const [generic,named] = await statuses();
+  assert.deepEqual(generic.paperVisits,status.paperVisits);
+  assert.equal(named.paperVisits.count,1);
+  assert.equal(named.paperVisits.recent[0].at,fresh.capturedAt);
+  const day = await (await fetch(endpoint.replace('project-progress','focus-review?date=2026-11-17'))).json();
+  const record = day.observations.find(r=>r.at==='2026-11-17T02:43:55.000Z');
+  assert.equal(record.taskId,reading.id);
+  assert.equal(record.detailSource,'window-title');
+  const work = day.workActivities.find(row=>row.title==='Finished course');
+  assert.ok(work.events.some(event=>event.text==='打开《'+paper+'》'));
+  assert.deepEqual(work.completedItems,[]);
+  assert.equal(await readFile(history,'utf8'),updatedJournal);
 });
 
 test('task accomplishments survive retries, plan changes and restarts, and only explicit completions join the list', async t => {
@@ -255,4 +276,85 @@ test('carries a verified PDF position across days and keeps paper identities sep
   rows.push(row(next,{taskId:'reading',paper:{id:second,view:'pdf',position:{page:2,total:24}}}));
   await save();
   assert.deepEqual((await read()).latestPaper,{id:second,title:'A new paper',at:next,position:{page:2,total:24}});
+});
+
+test('course progress and daily review recover recorded turns and materials, without crediting merely opening a file or asking the tutor', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(),'focusdesk-study-turns-'));
+  const dataPath = path.join(dir,'tasks.json');
+  const now = Date.parse('2026-11-21T09:00:00Z'), at = now - 150_000;
+  await writeFile(dataPath,JSON.stringify({date:'2026-11-21',timezone:'Asia/Shanghai',
+    tasks:[{id:'statistics',title:'用 GPT 学习应用统计',status:'todo',due_at:null}]}));
+  const when = new Date(at-15_000).toISOString();
+  const screen = {id:randomUUID(),taskId:null,source:'automatic',appName:'Preview',pageTitle:'Parameter Estimation.pdf',
+    capturedAt:when,detailSource:'window-title',summary:'窗口标题',nextStep:'',progress:null};
+  const source = JSON.stringify({version:1,records:[screen]});
+  await writeFile(dataPath+'.checkpoints.json',source);
+  const turns = [
+    ['用例子讲解 Parameter Estimation.pdf','可以，课件讲的是参数估计。'],
+    ['样本均值等于 25 分钟，我理解得对吗？','完全正确。该样本的估计值为 25 分钟。'],
+    ['继续讲样本方差','本节课讨论样本方差。'],
+    ['为什么应用统计的课程记录匹配不到？请修复任务匹配','已经修复。'],
+    ['请帮我解答样本均值的例题。','正确。下面是我的解法。'],
+    ['我们继续复习应用统计，准备下一题','完全正确。'],
+  ];
+  const spans = turns.map(([userExcerpt,assistantExcerpt],i)=>({runId:'demo-'+i,conversationTurnId:'turn-'+i,
+    conversationId:'study',conversationTitle:'课程复习',appName:'Codex',title:'课程',state:'finished',
+    from:at+i*10000,to:at+i*10000+5000,userExcerpt,assistantExcerpt}));
+  await writeFile(dataPath+'.ai-activity.json',JSON.stringify({version:1,spans}));
+  const server = createDemoServer({dataPath,distPath:dir,now:()=>now});
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(async()=>{ server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); await rm(dir,{recursive:true,force:true}); });
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  const get = async route => {
+    const response = await fetch(origin+'/api/v1/'+route);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const status = (await get('project-progress')).statuses[0];
+  assert.equal(status.studyActivities.length,6);
+  assert.match(status.studyActivities.at(-1).text,/打开《Parameter Estimation.pdf》/);
+  assert.equal(status.accomplishments.length,1);
+  assert.match(status.accomplishments[0].text,/已作答.*25 分钟/u);
+  assert.equal(status.percent,null);
+  assert.deepEqual((await get('project-progress')).statuses[0],status);
+  const review = await get('focus-review?date=2026-11-21');
+  assert.deepEqual(review.aiSessions.map(s=>s.taskId),['statistics','statistics','statistics',undefined,'statistics','statistics']);
+  assert.equal(review.observations[0].taskId,'statistics');
+  assert.equal(review.workActivities.find(x=>x.title==='用 GPT 学习应用统计').events.length,6);
+  assert.equal(await readFile(dataPath+'.checkpoints.json','utf8'),source);
+});
+
+test('a newly recorded lesson reply appears on the task with no cache delay', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(),'focusdesk-new-study-reply-'));
+  const dataPath = path.join(dir,'tasks.json');
+  const at = Date.parse('2026-11-21T10:11:00Z');
+  const task = {id:'statistics',title:'学习应用统计 Chapter Six',status:'todo',due_at:null};
+  const events = [];
+  const projects = createProjectProgress(dataPath, createCheckpointStore(dataPath),
+    async () => ({tasks:[task],timezone:'Asia/Shanghai'}), undefined, () => at, async () => events.slice());
+  const server = createServer(projects.handle);
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(dir,{recursive:true,force:true});
+  });
+  const url = 'http://127.0.0.1:' + server.address().port + '/api/v1/project-progress';
+  const status = async () => {
+    const response = await fetch(url);
+    assert.equal(response.status,200);
+    return (await response.json()).statuses[0];
+  };
+  const first = {runId:'lesson',conversationId:'stats',appName:'Codex',title:'课件讲解',state:'finished',
+    from:new Date(at-4000).toISOString(),to:new Date(at-3000).toISOString(),
+    userExcerpt:'讲解《6. Parameter Estimation (1).pdf》',assistantExcerpt:'## 参数估计'};
+  events.push(first);
+  assert.equal((await status()).studyActivities.length,1);
+  events.push({...first,runId:'next',from:new Date(at-2000).toISOString(),to:new Date(at-1000).toISOString(),
+    userExcerpt:'继续',assistantExcerpt:'## 知识点三：点估计与矩估计法'});
+  const updated = await status();
+  assert.equal(updated.studyActivities.length,2);
+  assert.match(updated.studyActivities[0].text,/矩估计法/u);
+  assert.equal(updated.percent,null);
+  assert.deepEqual(updated.accomplishments,[]);
 });

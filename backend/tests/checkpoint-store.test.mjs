@@ -100,4 +100,42 @@ test('unassigned activity evidence survives restart independently of task achiev
   assert.throws(()=>store.add({...row,activityEvidence:{...row.activityEvidence,completedItems:['']}}),{status:400});
   assert.throws(()=>store.add({...row,activityEvidence:{...row.activityEvidence,answeredItems:[{value:'not an item'}]}}),{status:400});
   assert.throws(()=>store.add({...row,activityEvidence:{...row.activityEvidence,extra:'unbounded data'}}),{status:400});
+  const draft={...row,id:randomUUID(),activityEvidence:{kind:'work',workSource:'visible-draft',title:'中英对照文稿'}};
+  await store.add(draft);
+  const restored=(await createCheckpointStore(file).read()).records.find(r=>r.id===draft.id);
+  assert.deepEqual(restored.activityEvidence,draft.activityEvidence);
+  assert.throws(()=>store.add({...draft,nextStep:'发送草稿'}),{status:400});
+  assert.throws(()=>store.add({...draft,activityEvidence:{...draft.activityEvidence,completedItems:['已发送']}}),{status:400});
+});
+
+test('archives previewed automatic observations without losing history or occupying active slots', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(),'focusdesk-archive-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'tasks.json'), store = createCheckpointStore(file);
+  const base = {taskId:null,summary:'Observed',source:'automatic',appName:'Editor',nextStep:'',progress:null};
+  const rows = Array.from({length:1000},(_,i)=>({...base,id:randomUUID(),capturedAt:new Date(1_800_000_000_000+i).toISOString()}));
+  rows[0] = {...rows[0],source:'manual',appName:undefined};
+  rows[1] = {...rows[1],taskId:'pinned'};
+  rows[2] = {...rows[2],taskId:'book',readingConfirmed:true,readingSection:'Method'};
+  rows[3] = {...rows[3],taskId:'active'};
+  await writeFile(file+'.checkpoints.json',JSON.stringify({version:1,records:rows}));
+  const protectedIds = new Set([rows[4].id]);
+  const preview = await store.previewArchive(protectedIds,'pinned',[]);
+  assert.equal(preview.count,100);
+  assert.equal(preview.firstAt,rows[5].capturedAt);
+  const extra = {...base,id:randomUUID(),capturedAt:new Date().toISOString()};
+  await assert.rejects(store.add(extra),{status:409});
+  await assert.rejects(store.archive(preview.key,new Set([rows[5].id]),'pinned',[]),{status:409});
+  await store.archive(preview.key,protectedIds,'pinned',[]);
+  await store.archive(preview.key,protectedIds,'pinned',[]);
+  const hist = await createCheckpointStore(file).history();
+  assert.deepEqual(hist.capacity,{used:900,limit:1000,archived:100});
+  assert.equal(hist.records.length,1000);
+  await store.add(rows[5]); // Retried save of an archived checkpoint stays idempotent.
+  await store.add(extra);
+  assert.equal((await store.history()).capacity.used,901);
+  await store.remove(rows[5].id);
+  const after=await createCheckpointStore(file).history();
+  assert.equal(after.capacity.archived,99);
+  assert(!after.records.some(row=>row.id===rows[5].id));
 });

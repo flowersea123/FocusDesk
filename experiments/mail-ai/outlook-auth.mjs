@@ -215,7 +215,7 @@ export function createOutlookAuth({ clientId = process.env.FOCUSDESK_OUTLOOK_CLI
   function publicState(state) {
     const settings = state.settings ?? { clientId: String(clientId ?? '').trim(), tenantId: String(tenantId ?? '').trim() || 'organizations' };
     return { configured: guid.test(settings.clientId), connected: Boolean(state.sealed), ...settings,
-      accountType: settings.accountType ?? 'organization', redirectUri: defaultRedirect };
+      accountType: settings.accountType ?? (settings.tenantId === 'consumers' ? 'personal' : 'organization'), redirectUri: defaultRedirect };
   }
 
   async function disable(state) {

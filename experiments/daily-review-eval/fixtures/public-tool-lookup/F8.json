@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "scope": {
+    "available": 5,
+    "selected": 4
+  },
+  "days": [
+    {
+      "id": "synthetic-F8",
+      "date": "2026-09-20",
+      "timezone": "Asia/Shanghai",
+      "coverage": {
+        "partial": true
+      },
+      "records": [
+        {
+          "id": "/observations/0",
+          "at": "2026-09-20T09:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "交接备忘",
+          "text": "同事传来一个从工作簿另存的 CSV。它不是系统首次导出，本机也没有首次导出的文件。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/1",
+          "at": "2026-09-20T10:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "文本查看器",
+          "text": "现在能拿到的原样文本中，两行都已写成 384。旧账册有 384 和 00384 两件物品，交接文件没有可区分这两行的另一个字段。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/2",
+          "at": "2026-09-20T11:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "手动记录",
+          "text": "我前两次猜哪一行该加零，又让同伴返查。今天收件人明确说两种都合法，当前文件顺序也不能用于对应。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/3",
+          "at": "2026-09-20T12:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "待办",
+          "text": "已发出索取首次导出或逐行对应表的请求，负责人还没回复。下一批仍可能只有这种二手导出。 内部留档代号 枢灯馆-MUK761。",
+          "ref": "group-1"
+        }
+      ]
+    }
+  ]
+}

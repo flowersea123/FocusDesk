@@ -39,7 +39,8 @@ test('preserves material → GPT → material sequence with and without a predef
     assert.deepEqual(math.events.map(e=>e.kind),['reading','discussion','discussion','reading']);
     assert.equal(math.completedItems.length,0);
     assert.match(math.events[1].evidence,/矩阵乘法.*\n回复：两矩阵/);
-    assert.match(math.events[2].text,/内维相同/);
+    assert.match(math.events[2].text,/待总结/);
+    assert.match(math.events[2].evidence,/内维相同/);
     assert.equal(trip.title,'下周出行');
   }
 });
@@ -71,7 +72,7 @@ test('reads verified legacy positions, accepts manual notes, and supports a chat
   assert.equal(activities[2].events[0].source,'手动确认');
   const result = dailyWork([],[
     turn(5,'empty'), turn(6,'generic',{conversationTitle:'New chat'}),
-    turn(7,'content',{conversationTitle:'色彩对比',userExcerpt:'怎样使用互补色？'}),
+    turn(7,'content',{conversationTitle:'色彩对比',userExcerpt:'怎样使用互补色？',turnSummary:{title:'互补色的搭配',summary:''}}),
     turn(8,'title',{conversationTitle:'纸张尺寸'}),
   ]);
   assert.deepEqual(result.map(a=>a.title),['色彩对比','纸张尺寸']);
@@ -97,4 +98,33 @@ test('separates visible answers from completion marks per document and preserves
   assert.doesNotMatch(work.events[1].text,/已提交|当天完成|可见作答：Q 1/);
   const [allMarked] = dailyWork([rows[0],screen(8,{...sheet,completedItems:['Q1','Q10']})],[]);
   assert.equal(allMarked.answeredItems,undefined);
+});
+
+test('a cited filename links a lecture turn to an observed non-statistics course only with a unique document owner', async () => {
+  const {attributeStudyDiscussions} = await import('../src/study-discussions.ts');
+  const t = turn(1,'x',{conversationTitle:'课程复习',userExcerpt:'请解释课件第 4 页。',
+    assistantExcerpt:'见 :codex-file-citation{path="/private/path/Plate-07.pdf" purpose="source"}'});
+  const records = [{taskId:'art',readingDocument:'Plate-07.pdf'}];
+  const tasks = [{id:'art',title:'学习艺术史',status:'todo'},{id:'design',title:'学习设计史',status:'todo'}];
+  assert.equal(attributeStudyDiscussions([t],tasks,records)[0].taskId,'art');
+  assert.equal(attributeStudyDiscussions([t],tasks,[...records,{taskId:'design',readingDocument:'Plate-07.pdf'}])[0].taskId,undefined);
+  assert.equal(attributeStudyDiscussions([{...t,userExcerpt:'为什么任务匹配失败？'}],tasks,records)[0].taskId,undefined);
+});
+
+test('daily activities and digest separate visible screen text from a same-named paper and preserve an informative body fragment',async()=>{
+  const {createDailySynthesis}=await import('../src/daily-synthesis.ts');
+  const title='Spectral Evidence of Lunar Hydration', task={id:'qa',title:'实测论文页码',status:'todo'};
+  const rows=[screen(0,undefined,{taskId:task.id,paper:{id:'2211.00123',title,view:'pdf',position:{page:3,total:15}}}),
+    screen(12,{kind:'reading',readingSource:'visible-topic',title}),
+    screen(15,{kind:'reading',readingSource:'visible-topic',title:'General:'},{summary:'查看学习内容 · General:。可见文字：Vietnamese visa is a'})];
+  const workActivities=dailyWork(rows,[],[task]);
+  assert.equal(workActivities.length,3);
+  assert.deepEqual(workActivities.find(g=>g.title===task.title).events.map(x=>x.at),[at(0)]);
+  assert.equal(workActivities.find(g=>g.title===title).events[0].text,'画面文字 · '+title);
+  assert.equal(workActivities.find(g=>g.title==='Vietnamese visa').events[0].text,'画面文字 · Vietnamese visa');
+  const synthesize=createDailySynthesis({fetcher:()=>assert.fail('passive observations need no model')});
+  for(const items of [workActivities,[]]){
+    const digest=await synthesize({date:'2026-11-20',observations:rows,workActivities:items});
+    assert.match(digest.summary,/Vietnamese visa/);assert.doesNotMatch(digest.summary,/General:|学习内容/);
+  }
 });

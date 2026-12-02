@@ -4,6 +4,7 @@ import { paintDisplaySnapshot } from './simulator/canvas';
 import { SNAPSHOT_ENDPOINT } from './simulator/client';
 import { guardRemaining, hasPendingFrame } from './simulator/state';
 import { useSimulator, type SnapshotReader } from './simulator/use-simulator';
+import brandMark from './assets/focusdesk-mark.svg';
 import './device-simulator.css';
 
 function timeLabel(time: number | null): string {
@@ -43,9 +44,9 @@ export default function DeviceSimulator({ readSnapshot }: { readSnapshot?: Snaps
   }
 
   return <div className="app-shell simulator-shell">
-    <header className="topbar"><a className="brand" href="/">FocusDesk</a>
-      <nav aria-label="Main navigation"><a href="/">任务面板</a><a className="nav-current" href="/simulator">模拟屏</a><a href="/connect">设备连接</a></nav>
-      <span className="source-badge">本机开发</span></header>
+    <header className="topbar"><a className="brand" href="/"><img className="simulator-brand-mark" src={brandMark} alt=""/>FocusDesk</a>
+      <nav aria-label="页面导航"><a href="/">返回工作台</a><a className="nav-current" href="/simulator" aria-current="page">模拟屏</a><a href="/connect">设备连接</a></nav>
+      <span className="source-badge">设备预览</span></header>
     <main className="simulator-main">
       <div className="page-heading"><div><p className="eyebrow">DEVICE SIMULATOR</p><h1>电子纸模拟屏</h1></div>
         <a className="simulator-editor-link" href="/" target="_blank" rel="noreferrer">另开任务面板 ↗</a></div>

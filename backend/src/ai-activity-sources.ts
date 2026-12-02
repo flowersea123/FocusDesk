@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createVisibleReplyRequests } from './visible-reply.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { privateJson } from './checkpoint-http.ts';
 import { isLocalRequest, readUpdateBody, WriteRequestError } from './write-policy.ts';
@@ -37,9 +38,11 @@ export function createAiActivitySources({ now = Date.now, codex = createCodexAct
   now?: () => number; codex?: () => AiActivitySource;
 } = {}) {
   let session: string | null = null;
+  const views = createVisibleReplyRequests();
+  let screen = false;
   const active = new Map<string, AiRunObservation>();
   let edges: AiRunObservation[] = [];
-  function reset() { active.clear(); edges = []; session = null; }
+  function reset() { active.clear(); edges = []; session = null; screen = false; views.reset(); }
   function expire() {
     const cutoff = now() - browserFreshMs;
     for (const [id, last] of active) if (last.at < cutoff) {
@@ -62,6 +65,30 @@ export function createAiActivitySources({ now = Date.now, codex = createCodexAct
       const input = JSON.parse(await readUpdateBody(req, 3000, 4096));
       if (!input || typeof input !== 'object' || Array.isArray(input)) { privateJson(res,400,{}); return; }
       if (input.action === 'status' && Object.keys(input).length === 1) { privateJson(res,200,{session}); return; }
+      if (input.action === 'view-status' && Object.keys(input).length === 1) { privateJson(res,200,{session:screen ? session : null}); return; }
+      if (['view-wait','view-ready','view-answer'].includes(input.action)) {
+        if (!session || !screen || input.session !== session) { privateJson(res,409,{session:null}); return; }
+        const permitted = input.action === 'view-wait' ? ['action','id','session','title'] :
+          input.action === 'view-ready' ? ['action','id','session','title','ticket'] : ['action','id','session','title','ticket','topic','excerpt'];
+        if (Object.keys(input).some(k => !permitted.includes(k)) || !uuid.test(input.id) ||
+            typeof input.title !== 'string' || !input.title.trim() || input.title.length > 160) { privateJson(res,400,{}); return; }
+        if (input.action === 'view-wait') {
+          const cancel = new AbortController();
+          const close = () => cancel.abort();
+          res.once('close',close);
+          try {
+            const ticket = await views.wait(input.id,input.title,cancel.signal);
+            if (!res.destroyed) privateJson(res,200,{ticket});
+          } finally { res.off('close',close); }
+        } else if (input.action === 'view-ready') {
+          const ok = views.authorized(input.id,input.ticket,input.title);
+          privateJson(res,ok ? 200 : 409,{accepted:ok});
+        } else {
+          const ok = views.answer(input.id,input.ticket,input.title,input);
+          privateJson(res,ok ? 200 : 409,{accepted:ok});
+        }
+        return;
+      }
       const fields = readConversation(input);
       if (!fields || Object.keys(input).some(k => !['action','id','session',...conversationFields].includes(k)) ||
           typeof input.id !== 'string' || !uuid.test(input.id) ||
@@ -86,9 +113,10 @@ export function createAiActivitySources({ now = Date.now, codex = createCodexAct
       privateJson(res,error instanceof WriteRequestError ? error.status : 400,{error:'浏览器状态请求无效。'});
     }
   }
-  function open(recording: AbortSignal): AiActivitySource {
+  function open(recording: AbortSignal, mode: 'screen' | 'ai' = 'ai'): AiActivitySource {
     reset();
     const token = session = randomUUID();
+    screen = mode === 'screen';
     const desktop = codex();
     const stop = () => { if (session === token) reset(); };
     if (recording.aborted) stop();
@@ -107,5 +135,5 @@ export function createAiActivitySources({ now = Date.now, codex = createCodexAct
       async close() { recording.removeEventListener('abort', stop); stop(); await desktop.close?.(); },
     };
   }
-  return { open, handle };
+  return { open, handle, readVisibleReply: views.capture };
 }

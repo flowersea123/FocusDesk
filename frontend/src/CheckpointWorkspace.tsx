@@ -1,21 +1,13 @@
+import ActivityAttribution from './ActivityAttribution';
 import { workspaceClock } from './data/workspace-clock';
+import { checkpointRequest, confirmReadingBookmark } from './data/checkpoints';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DailyOverview } from '../../contracts/daily-overview';
 import { checkpointSourceLabel, type ScreenCheckpoint, type CheckpointHistory } from '../../contracts/screen-checkpoint';
 import type { RecorderControls } from './ForegroundRecord';
 import ScreenObservation from './ScreenObservation';
+import { CheckpointCapacity } from './CheckpointCapacity';
 import './checkpoint-workspace.css';
-
-export async function checkpointRequest<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: 'no-store', ...options });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : '本机服务未能完成请求。');
-  return result;
-}
-export function confirmReadingBookmark(id: string, section: string) {
-  return checkpointRequest('/api/v1/checkpoints', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, readingSection: section }) });
-}
 
 type Props = {
   overview: DailyOverview | null;
@@ -86,6 +78,7 @@ export function CheckpointWorkspace({ overview, recorder, active, refreshKey, on
         {row.pageTitle && <h3 className="checkpoint-page">{row.pageTitle}</h3>}
         {(!row.pageTitle || row.detailSource !== 'window-title') && <p className="checkpoint-summary">{row.summary}</p>}
         <p className="checkpoint-task">{row.taskId ? '关联任务　' + (tasks.find(task => task.id === row.taskId)?.title ?? '已移除的任务') : '未关联任务'}</p>
+        <ActivityAttribution target={{kind:'checkpoint',id:row.id}} tasks={tasks} taskId={row.taskId} attribution={row.attribution} onChange={onChange}/>
         {row.readingPosition && <p>阅读位置　第 {row.readingPosition.page} / {row.readingPosition.total} 页</p>}
         {row.readingSection && <p>阅读书签　{row.readingSection}　{row.readingConfirmed ? '已确认读完' :
           <button type="button" disabled={working} onClick={() => void confirmRead(row)}>确认已读 {row.readingSection}</button>}</p>}
@@ -99,25 +92,31 @@ export function CheckpointWorkspace({ overview, recorder, active, refreshKey, on
     </li>;
   }
   const recent = history?.records[0];
+  const waitingForCapture = !recorder.readError && recorder.status?.state === 'recording' && recorder.status.mode !== 'ai';
+  let emptyLabel = '查看与补记';
+  if (readError) emptyLabel = '画面与阅读记录读取失败';
+  else if (!history) emptyLabel = '正在读取画面与阅读记录…';
+  else if (waitingForCapture) emptyLabel = '等待画面或阅读记录';
   return <details className="checkpoint-workspace" id="record">
-    <summary className="checkpoint-disclosure"><strong>记录时间线</strong>
-      <span>{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && '未关联任务'].filter(Boolean).join(' · ') :
-        readError ? '时间线读取失败' : recorder.status?.state === 'recording' && recorder.status.mode !== 'ai' ? '正在等待记录' : '查看与补记'}</span>
+    <summary className="checkpoint-disclosure"><strong>画面与阅读记录</strong>
+      <span>{history?.capacity && history.capacity.limit-history.capacity.used<=history.capacity.limit/5 && '记录余量 '+(history.capacity.limit-history.capacity.used)+' 条 · '}{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && '未关联任务'].filter(Boolean).join(' · ') :
+        emptyLabel}</span>
     </summary>
     <section className="checkpoint-history" aria-labelledby="timeline-title">
-      <h3 id="timeline-title" className="sr-only">记录时间线</h3>
-      {readError && <p className="checkpoint-error" role="alert">时间线读取失败。{readError} <button type="button" onClick={load}>重试</button></p>}
+      <h3 id="timeline-title" className="sr-only">画面与阅读记录</h3>
+      {history?.capacity && <CheckpointCapacity capacity={history.capacity} timezone={timezone} onChange={()=>{onChange();void load();}}/>}
+      {readError && <p className="checkpoint-error" role="alert">画面与阅读记录读取失败。{readError} <button type="button" onClick={load}>重试</button></p>}
       {actionError && <p className="checkpoint-error" role="alert">{actionError}</p>}
-      {!history && !readError && <p role="status">正在读取记录…</p>}
+      {!history && !readError && <p role="status">正在读取画面与阅读记录…</p>}
       {history?.records.length === 0 && !readError && <p className="checkpoint-empty">
-        {recorder.status?.state === 'recording' && recorder.status.mode !== 'ai' ? '正在等待第一条记录。' : '还没有记录。开始后，使用过的应用和页面会出现在这里。'}
+        {waitingForCapture ? '正在等待第一条画面或阅读记录。' : '这里还没有画面、阅读页码或手工补记。'}
       </p>}
       {!!history?.records.length && <ol className="checkpoint-timeline">{renderRow(history.records[0])}</ol>}
       {history && (history.records.length > 1 || history.hasMore) && <details className="checkpoint-older">
         <summary>查看更早的记录</summary>
         <ol className="checkpoint-timeline">{history.records.slice(1).map(renderRow)}</ol>
-      {history?.hasMore && limit < 1000 && <button type="button" className="checkpoint-earlier" disabled={loading}
-        onClick={() => setLimit(current => Math.min(1000, current + 12))}>{loading ? '正在读取…' : '显示更早的记录'}</button>}
+      {history?.hasMore && <button type="button" className="checkpoint-earlier" disabled={loading}
+        onClick={() => setLimit(current => current + 12)}>{loading ? '正在读取…' : '显示更早的记录'}</button>}
       </details>}
     </section>
     <details className="checkpoint-manual"><summary>手动补记截图</summary><ScreenObservation tasks={tasks} onSave={save} /></details>

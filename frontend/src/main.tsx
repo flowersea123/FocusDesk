@@ -1,12 +1,14 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
-import DeviceSimulator from './DeviceSimulator';
 import './styles.css';
 import './readability.css';
+import App from './App';
+import DeviceSimulator from './DeviceSimulator';
 
-const Page = window.location.pathname.replace(/\/+$/, '') === '/simulator' ? DeviceSimulator : App;
+const reader = new URLSearchParams(location.search).has('paper');
+const Page = reader ? lazy(() => import('./PaperReader')) :
+  window.location.pathname.replace(/\/+$/, '') === '/simulator' ? DeviceSimulator : App;
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><Page /></StrictMode>,
+  <StrictMode><Suspense fallback={<p role="status">正在打开…</p>}><Page /></Suspense></StrictMode>,
 );
