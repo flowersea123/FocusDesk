@@ -4,6 +4,7 @@
 
 #include <utility>
 #include <vector>
+#include "display_mascots.h"
 #include "../focusdesk_live/live_model.h"
 #include "../focusdesk_live/gdem042f52_display.h"
 #include <Fonts/FreeSans9pt7b.h>
@@ -106,7 +107,7 @@ inline bool parseDisplaySnapshot(const char* body, size_t length,
     if (!raw.is<ArduinoJson::JsonArrayConst>()) return false;
     const auto values = raw.as<ArduinoJson::JsonArrayConst>();
     DisplayCommand command;
-    if (values.size() != 6 || !snapshotInteger(values[0], command.kind, 0, 2) ||
+    if (values.size() != 6 || !snapshotInteger(values[0], command.kind, 0, 3) ||
         !snapshotInteger(values[1], command.x, 0, 399) ||
         !snapshotInteger(values[2], command.y, 0, 299)) return false;
     if (command.kind == 0) {
@@ -119,6 +120,14 @@ inline bool parseDisplaySnapshot(const char* body, size_t length,
           !readString(values[5], command.text, 96) || !snapshotTextBounds(command)) return false;
       textBytes += command.text.size();
       if (textBytes > MAX_DISPLAY_TEXT) { error = "TEXT_LIMIT"; return false; }
+    } else if (command.kind == 3) {
+      constexpr int maxMascot = sizeof(displayMascots) / sizeof(displayMascots[0]) - 1;
+      int reserved;
+      if (!snapshotInteger(values[3], command.a, 0, maxMascot) ||
+          !snapshotInteger(values[4], reserved, 0, 0) ||
+          !snapshotInteger(values[5], reserved, 0, 0)) return false;
+      const auto& bitmap = displayMascots[command.a];
+      if (command.x + bitmap.width > 400 || command.y + bitmap.height > 300) return false;
     } else {
       if (!snapshotInteger(values[3], command.a, 1, 64) ||
           !snapshotInteger(values[4], command.color, 0, 3) ||
@@ -149,6 +158,13 @@ inline void drawDisplaySnapshot(GDEM042F52Display& display, const DisplaySnapsho
       display.setTextColor(color);
       display.setCursor(command.x, command.y);
       display.print(command.text.c_str());
+    } else if (command.kind == 3) {
+      const auto& bitmap = displayMascots[command.a];
+      const int stride = (bitmap.width + 3) / 4;
+      for (int y = 0; y < bitmap.height; ++y) for (int x = 0; x < bitmap.width; ++x) {
+        const uint8_t index = (bitmap.data[y * stride + (x >> 2)] >> (6 - 2 * (x & 3))) & 3;
+        display.drawPixel(command.x + x, command.y + y, colors[index]);
+      }
     } else {
       for (int dy = -command.a; dy <= command.a; ++dy) {
         for (int dx = -command.a; dx <= command.a; ++dx) {

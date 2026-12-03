@@ -47,8 +47,35 @@ async function setup(t) {
     req.on('error', reject);
     req.end();
   });
-  return { get, write, dataPath, directory, distPath };
+  return { get, write, dataPath, directory, distPath, port };
 }
+
+test('saves device appearances and only sends the bitmap command to compatible clients', async t => {
+  const { get, dataPath, port } = await setup(t);
+  const snapshot = '/api/v1/display-snapshot';
+  const capable = snapshot + '?mascots=1';
+  const original = (await get(capable)).json();
+  const base = 'http://127.0.0.1:' + port;
+  const appearance = '/api/v1/display-appearance';
+  const apply = (mascot, origin = base) => fetch(base + appearance, {
+    method: 'PUT', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mascot }),
+  });
+  assert.equal((await apply('whale', 'http://invalid.example')).status, 403);
+  assert.equal((await apply('other')).status, 400);
+  for (const [id, x, index] of [['whale', 210, 0], ['whale-portrait', 242, 1], ['thinking', 234, 2]]) {
+    assert.equal((await apply(id)).status, 200);
+    assert.deepEqual((await get(appearance)).json(), { mascot: id });
+    assert.equal(JSON.parse(await readFile(dataPath + '.display-appearance.json', 'utf8')), id);
+    const adorned = (await get(capable)).json();
+    assert.notEqual(adorned.revision, original.revision);
+    assert.ok(adorned.revision.length <= 80);
+    assert.deepEqual(adorned.commands.at(-1), [3, x, 11, index, 0, 0]);
+    assert.deepEqual((await get(snapshot)).json(), original);
+  }
+  assert.equal((await apply(null)).status, 200);
+  assert.deepEqual((await get(capable)).json(), original);
+});
 
 test('serves the shared device seed with a bounded JSON body and explicit uncompressed length', async t => {
   const { get } = await setup(t);

@@ -1,7 +1,7 @@
 import { MAX_SNAPSHOT_BYTES, parseDisplaySnapshotText } from './protocol';
 import type { DisplaySnapshot } from '../../../contracts/display-snapshot';
 
-export const SNAPSHOT_ENDPOINT = '/api/v1/display-snapshot';
+export const SNAPSHOT_ENDPOINT = '/api/v1/display-snapshot?mascots=1';
 export async function readDisplaySnapshot(signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<DisplaySnapshot> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);

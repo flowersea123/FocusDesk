@@ -7,14 +7,16 @@ const first: DisplaySnapshot = { schema_version: 'display-1', layout_version: 'g
   commands: [[0, 0, 0, 5, 5, 2], [1, 20, 60, 10, 0, 'First task']] };
 const second: DisplaySnapshot = { ...first, revision: 'second', commands: [[1, 20, 60, 10, 0, 'Second task']] };
 let putImageData: ReturnType<typeof vi.fn>;
+let drawImage: ReturnType<typeof vi.fn>;
 const advance = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T09:00:00Z'));
   putImageData = vi.fn();
+  drawImage = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
     createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
-    putImageData,
+    putImageData, drawImage,
   } as unknown as CanvasRenderingContext2D);
 });
 afterEach(() => vi.useRealTimers());
@@ -77,6 +79,43 @@ describe('device simulator screen', () => {
     expect(read.mock.calls[0][0].aborted).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '恢复网络' })); await advance();
     expect(putImageData).toHaveBeenCalledTimes(1);
+  });
+
+  it('previews both bitmaps locally and includes the selected shape in the PNG export', async () => {
+    const overview = { ...first, revision: 'goal-1:tasks4:overview' };
+    const pinned = { ...second, revision: 'project:pinned' };
+    const reader = vi.fn().mockResolvedValueOnce(overview).mockResolvedValue(pinned);
+    const png = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,test');
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { container } = render(<DeviceSimulator readSnapshot={reader} />);
+    await advance();
+
+    const picker = screen.getByRole('combobox', { name: '形象预览' });
+    expect(picker).toHaveDisplayValue('设备原画面');
+    expect(container.querySelector('.simulator-mascot')).not.toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: 'whale' } });
+    expect(container.querySelector('.simulator-mascot')).toHaveAttribute('width', '85');
+    expect(document.getElementById('simulator-transcript')).toHaveTextContent('大肥鱼');
+    fireEvent.change(picker, { target: { value: 'whale-portrait' } });
+    expect(container.querySelector('.simulator-mascot')).toHaveAttribute('width', '53');
+    expect(document.getElementById('simulator-transcript')).toHaveTextContent('大肥鱼2');
+    fireEvent.change(picker, { target: { value: 'thinking' } });
+    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    const image = container.querySelector<HTMLImageElement>('.simulator-mascot')!;
+    expect(image).toHaveAttribute('width', '122');
+    expect(image).toHaveStyle({ right: '210px', top: '22px' });
+    expect(putImageData).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(image, 'decode', { value: vi.fn().mockResolvedValue(undefined) });
+    fireEvent.click(screen.getByRole('button', { name: '导出 PNG' }));
+    await advance();
+    expect(drawImage).toHaveBeenCalledTimes(2);
+    expect(drawImage).toHaveBeenLastCalledWith(image, 234, 11);
+    expect(png).toHaveBeenCalledWith('image/png');
+
+    await advance(1000);
+    expect(picker).toBeDisabled();
+    expect(container.querySelector('.simulator-mascot')).not.toBeInTheDocument();
   });
 
   it('scales only CSS and exports the original 400 by 300 PNG', async () => {

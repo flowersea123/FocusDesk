@@ -349,10 +349,6 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
                   event.preventDefault();
                   void move(task.id, index + (event.key === 'ArrowUp' ? -1 : 1), true);
                 }}>⠿</button>
-              <button type="button" aria-label={'上移 ' + task.title} title="上移任务"
-                disabled={locked || index === 0} onClick={() => void move(task.id, index - 1, true)}>↑</button>
-              <button type="button" aria-label={'下移 ' + task.title} title="下移任务"
-                disabled={locked || index === tasks.length - 1} onClick={() => void move(task.id, index + 1, true)}>↓</button>
             </div>}
             <button type="button" disabled={locked} data-task-focus={'edit:' + task.id} aria-label={'编辑 ' + task.title} title="编辑任务"
               onClick={() => openDraft('edit', task, 'edit:' + task.id)}><TaskIcon action="edit" /></button>

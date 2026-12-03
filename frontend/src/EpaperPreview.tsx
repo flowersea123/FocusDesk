@@ -1,10 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DailyOverview, Task } from '../../contracts/daily-overview';
 import { deviceTaskLabel } from '../../contracts/device-task-label';
+import type { DisplayMascotId } from '../../contracts/display-mascots';
 import type { ProjectStatus } from '../../contracts/project-progress';
 import { buildProjectDisplay, DISPLAY_TASK_LIMIT, type DisplaySnapshot } from '../../contracts/display-snapshot';
 import { paintDisplaySnapshot } from './simulator/canvas';
+import whaleMascotUrl from './assets/focusdesk-mascot.png';
+import whalePortraitUrl from './assets/dafeiyu-portrait-53x57.png';
+import thinkingMascotUrl from './assets/focusdesk-thinking-mascot.png';
 import './epaper-preview.css';
+
+const appearancePreferenceKey = 'focusdesk.preview.showAppearance';
+const mascotPreferenceKey = 'focusdesk.preview.mascot';
+const mascots = [
+  { id: 'whale', label: '大肥鱼', url: whaleMascotUrl, width: 1536, height: 1024 },
+  { id: 'whale-portrait', label: '大肥鱼2', url: whalePortraitUrl, width: 53, height: 57 },
+  { id: 'thinking', label: '思考小黄', url: thinkingMascotUrl, width: 1293, height: 1216 },
+] as const;
+
+function readPreviewPreference(key: string) {
+  try { return window.localStorage.getItem(key); }
+  catch { return null; }
+}
+
+function writePreviewPreference(key: string, value: string) {
+  try { window.localStorage.setItem(key, value); }
+  catch { /* The current preview can still be changed if storage is unavailable. */ }
+}
+
+function findMascot(id: string | null) {
+  return mascots.find(mascot => mascot.id === id) ?? mascots[0];
+}
 
 const overviewDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -21,16 +47,48 @@ const sampleTasks: Task[] = [
   'Prepare tomorrow’s outline', 'Organize research notes', 'Reply to project feedback',
 ].map((title, index) => ({ id: `preview-${index}`, title, status: 'todo', due_at: null }));
 
-export default function EpaperPreview({ overview, displayDate, draft, project, onUnpin }: {
+export default function EpaperPreview({ overview, displayDate, draft, project, onUnpin, onApplyAppearance }: {
   overview: DailyOverview | null;
   displayDate?: string;
   draft: boolean;
   project?: ProjectStatus | null;
   onUnpin?: () => Promise<void>;
+  onApplyAppearance?: (mascot: DisplayMascotId | null) => Promise<void>;
 }) {
   const [sample, setSample] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(() => readPreviewPreference(appearancePreferenceKey) !== 'false');
+  const [mascot, setMascot] = useState(() => findMascot(readPreviewPreference(mascotPreferenceKey)));
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState('');
+  const [applyingAppearance, setApplyingAppearance] = useState(false);
+  const [appearanceResult, setAppearanceResult] = useState('');
+
+  async function applyAppearance() {
+    if (!onApplyAppearance || applyingAppearance) return;
+    setApplyingAppearance(true);
+    setAppearanceResult('');
+    try {
+      await onApplyAppearance(showAppearance ? mascot.id : null);
+      setAppearanceResult(showAppearance ? `已应用「${mascot.label}」，等待电子纸刷新。` : '已关闭电子纸外观，等待刷新。');
+    } catch {
+      setAppearanceResult('电子纸外观保存失败，请重试。');
+    } finally {
+      setApplyingAppearance(false);
+    }
+  }
+
+  function toggleAppearance() {
+    const next = !showAppearance;
+    setShowAppearance(next);
+    writePreviewPreference(appearancePreferenceKey, String(next));
+  }
+
+  function changeMascot(id: string) {
+    const next = findMascot(id);
+    setMascot(next);
+    writePreviewPreference(mascotPreferenceKey, next.id);
+  }
+
   async function unpin() {
     if (restoring || !onUnpin) return;
     setRestoring(true); setError('');
@@ -63,9 +121,23 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
     'AI RECOMMENDATION', recommendation].filter(Boolean).join(' ') : '';
   return <section className="preview-card" aria-labelledby="preview-title">
     <div className="section-heading"><h2 id="preview-title" lang="en">E-Paper Preview</h2><span className="dimension-label">400 × 300</span></div>
-    <div className="preview-source-options" role="group" aria-label="预览内容">
-      <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
-      <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
+    <div className="preview-controls">
+      <div className="preview-source-options" role="group" aria-label="预览内容">
+        <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
+        <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
+      </div>
+      <div className="preview-appearance-controls" role="group" aria-label="预览外观">
+        <button type="button" className="preview-appearance-toggle" aria-pressed={showAppearance}
+          disabled={Boolean(snapshot)} onClick={toggleAppearance}>显示外观</button>
+        <select className="preview-mascot-picker" aria-label="选择形象" value={mascot.id}
+          disabled={Boolean(snapshot) || !showAppearance} onChange={event => changeMascot(event.currentTarget.value)}>
+          {mascots.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        </select>
+        {onApplyAppearance && <button type="button" className="preview-appearance-toggle"
+          disabled={sample || Boolean(snapshot) || applyingAppearance} onClick={() => void applyAppearance()}>
+          {applyingAppearance ? '正在应用…' : '应用到电子纸'}
+        </button>}
+      </div>
     </div>
     <a className="device-stage" href="/simulator" target="_blank" rel="noreferrer"
       aria-label="打开模拟屏查看设备已保存的画面（新标签页）" title="打开设备模拟屏">
@@ -75,6 +147,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
         {snapshot ? <ProjectCanvas snapshot={snapshot} /> : available ? <div className="paper-layout" aria-hidden="true">
           <div className="paper-heading"><strong>FOCUSDESK</strong><span>{dateLabel}</span></div>
           <div className="paper-summary"><strong>Tasks</strong><span>{progress}</span></div>
+          {showAppearance && <img className={mascot.id === 'whale-portrait' ? 'paper-mascot is-pixel-art' : 'paper-mascot'} src={mascot.url} alt="" width={mascot.width} height={mascot.height} />}
           {focusLabel && <div className="paper-focus-caption">{focusLabel}</div>}
           <div className="paper-tasks">{visible.map((task, index) => <div className={`paper-task${index === 0 ? ' is-current' : ''}`} key={task.id}>
             <span className="paper-task-check" /><span className="preview-task-title" title={task.title}>{task.title}</span>
@@ -85,6 +158,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
       </div>
       </div>
     </a>
+    {appearanceResult && <p className="preview-note" role="status">{appearanceResult}</p>}
     <div id="preview-transcript" className="sr-only">{transcript}</div>
     <div className="preview-status"><span className={draft ? 'draft-dot' : 'saved-dot'} /><strong>{pinned ? '电子屏已固定「' + pinned.title + '」' : draft ? '未保存草稿' : sample ? '示例预览' : '当前任务预览'}</strong></div>
     {project && onUnpin && <div className="preview-pin-actions">
@@ -92,7 +166,7 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
       <button type="button" disabled={restoring} onClick={() => void unpin()}>{restoring ? '正在恢复…' : '恢复电子屏总览'}</button>
     </div>}
     {error && project && <p role="alert">{error}</p>}
-    <p className="preview-note">{pinned ? '模拟屏与设备读取同一份任务进度。' : sample ? '合成任务仅用于查看排版。' : '浏览器内随编辑更新，设备下次读取时使用已保存的内容。'}</p>
+    <p className="preview-note">{pinned ? '模拟屏与设备读取同一份任务进度。' : sample ? '合成任务仅用于查看排版。' : '浏览器内随编辑更新，设备下次读取时使用已保存的任务内容。'}</p>
     <div className="display-colors" aria-label="电子纸四色"><span><i className="color-black" />黑</span><span><i className="color-white" />白</span><span><i className="color-yellow" />黄</span><span><i className="color-red" />红</span></div>
     <a className="connection-link" href="/connect"><span lang="en">Devices</span> <span aria-hidden="true">↗</span></a>
   </section>;

@@ -309,11 +309,12 @@ struct DeviceLink {
     bodyOffset = 0;
     bodyLength = 0;
     char normalized[96] = {};
+    const bool displaySnapshot = path && (std::strcmp(path, "/api/v1/display-snapshot") == 0 ||
+        std::strcmp(path, "/api/v1/display-snapshot?mascots=1") == 0);
     if (!hubOrigin || !path || !fc::normalizeHub(hubOrigin, normalized, sizeof(normalized)) ||
         std::strcmp(hubOrigin, normalized) != 0 ||
-        (std::strcmp(path, "/api/v1/server-info") != 0 &&
-         std::strcmp(path, "/api/v1/daily-overview") != 0 &&
-         std::strcmp(path, "/api/v1/display-snapshot") != 0))
+        (!displaySnapshot && std::strcmp(path, "/api/v1/server-info") != 0 &&
+         std::strcmp(path, "/api/v1/daily-overview") != 0))
       return fc::HubResult::Invalid;
     if (!requestAllowed(setupOnly)) return fc::HubResult::Unreachable;
     const uint32_t started = millis();
@@ -373,7 +374,7 @@ struct DeviceLink {
     }
     hubReply[total] = '\0';
     const char* body = hubReply + headerLength;
-    const unsigned tokenLimit = std::strcmp(path, "/api/v1/display-snapshot") == 0 ? 768 : 128;
+    const unsigned tokenLimit = displaySnapshot ? 768 : 128;
     if (!fc::boundedHubJson(body, headers.contentLength, tokenLimit)) return fc::HubResult::Invalid;
     if (!requestAllowed(setupOnly)) return fc::HubResult::Unreachable;
     bodyOffset = headerLength;

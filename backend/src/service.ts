@@ -18,6 +18,7 @@ import { parseAISuggestionUpdateText } from '../../contracts/ai-suggestion.ts';
 import { buildDisplaySnapshot, buildProjectDisplay } from '../../contracts/display-snapshot.ts';
 import { checkWritePolicy, isLoopback, readUpdateBody, WriteRequestError } from './write-policy.ts';
 import { getServerInfo } from './network-info.ts';
+import { createDisplayAppearance } from './display-appearance.ts';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointStore } from './checkpoint-store.ts';
 import { checkPrivateRequest, createCheckpointHttp, privateInput, privateJson } from './checkpoint-http.ts';
@@ -78,6 +79,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
 }) {
   const loader = sharedLoader ?? createOverviewLoader(dataPath, { now });
   const root = path.resolve(distPath);
+  const displayAppearance = createDisplayAppearance(dataPath);
   const checkpoints = createCheckpointStore(dataPath);
   const checkpointHttp = createCheckpointHttp(checkpoints, () => loader.load());
   const reviews = createFocusReview(dataPath, { now });
@@ -152,6 +154,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         json(response, 403, 'FORBIDDEN_PATH', 'Path is not available.', head);
         return;
       }
+      if (pathname === '/api/v1/display-appearance') { await displayAppearance.handle(request, response); return; }
       if (pathname === '/api/v1/ai-browser') { await aiSources.handle(request, response); return; }
       if (pathname === '/api/v1/calendar') {
         try {
@@ -245,7 +248,9 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
             } else {
               const date = calendarDay((now ?? Date.now)(), overview.timezone);
               const revision = createHash('sha256').update(date).update(overview.revision).digest('hex');
-              payload = buildDisplaySnapshot({ ...overview, date, revision });
+              const supportsMascots = new URLSearchParams(request.url?.split('?')[1]).get('mascots') === '1';
+              const mascot = supportsMascots ? await displayAppearance.read().catch(() => null) : null;
+              payload = buildDisplaySnapshot({ ...overview, date, revision }, mascot);
             }
           } else {
             const view = new URLSearchParams(request.url?.split('?')[1]).get('view');

@@ -1,4 +1,5 @@
 import { DISPLAY_FONTS } from '../../../contracts/display-fonts';
+import { DISPLAY_MASCOTS } from '../../../contracts/display-mascots';
 import type { DisplayCommand, DisplaySnapshot } from '../../../contracts/display-snapshot';
 
 // Keep these bounds aligned with firmware/focusdesk_device/display_snapshot.h.
@@ -43,7 +44,7 @@ export function parseDisplaySnapshotText(body: string): DisplaySnapshot {
   const commands: DisplayCommand[] = root.commands.map((raw: unknown) => {
     if (!Array.isArray(raw) || raw.length !== 6) reject('绘图指令格式无效。');
     const [kind, x, y, a, b, last] = raw;
-    if (!integer(kind, 0, 2) || !integer(x, 0, 399) || !integer(y, 0, 299)) reject('绘图坐标超出屏幕。');
+    if (!integer(kind, 0, 3) || !integer(x, 0, 399) || !integer(y, 0, 299)) reject('绘图坐标超出屏幕。');
     if (kind === 0) {
       if (!integer(a, 1, 400 - x) || !integer(b, 1, 300 - y) || !integer(last, 0, 3)) reject('矩形尺寸或颜色无效。');
       return [0, x, y, a, b, last];
@@ -55,6 +56,11 @@ export function parseDisplaySnapshotText(body: string): DisplaySnapshot {
       textLength += last.length;
       if (textLength > 1024) reject('全部文字超过 1024 字节。');
       return [1, x, y, a, b, last];
+    }
+    if (kind === 3) {
+      if (!integer(a, 0, DISPLAY_MASCOTS.length - 1) || b !== 0 || last !== 0 ||
+        x + DISPLAY_MASCOTS[a].width > 400 || y + DISPLAY_MASCOTS[a].height > 300) reject('形象位图指令无效。');
+      return [3, x, y, a, 0, 0];
     }
     if (!integer(a, 1, 64) || !integer(b, 0, 3) || !integer(last, 0, 1) ||
       x - a < 0 || x + a >= 400 || y - a < 0 || y + a >= 300) reject('菱形尺寸或颜色无效。');

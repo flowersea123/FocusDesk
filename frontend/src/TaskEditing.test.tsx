@@ -35,6 +35,7 @@ describe('task rows', () => {
     render(<TaskEditor overview={data} saving={false} onSave={save} />);
     const list = screen.getByRole('list', { name: '今日任务顺序' });
     const originalRows = within(list).getAllByRole('listitem');
+    expect(within(list).queryByRole('button', { name: /^(上移|下移) / })).not.toBeInTheDocument();
     const dataTransfer = { setData: vi.fn(), effectAllowed: 'none', dropEffect: 'none' };
     fireEvent.dragStart(button('调整 ' + last.title + ' 的位置'), { dataTransfer });
     fireEvent.dragOver(originalRows[0], { dataTransfer });

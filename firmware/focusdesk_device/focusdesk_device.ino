@@ -20,7 +20,7 @@ struct SavedHubFetcher {
     if (!ready(hubOrigin)) return false;
     size_t offset = 0, length = 0;
     const fc::HubResult fetched = deviceLink.requestJson(
-        hubOrigin, "/api/v1/display-snapshot", false, offset, length);
+        hubOrigin, "/api/v1/display-snapshot?mascots=1", false, offset, length);
     const char* error = nullptr;
     const bool parsed = fetched == fc::HubResult::Ready &&
         focusdesk::parseDisplaySnapshot(hubReply + offset, length, snapshot, error);

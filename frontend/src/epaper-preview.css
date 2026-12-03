@@ -6,9 +6,14 @@
   font-display: swap;
 }
 
+.preview-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 10px; }
 .preview-source-options { display: flex; gap: 8px; margin-top: 20px; }
-.preview-source-options button { border: 1px solid #000; border-radius: 5px; background: #fff; padding: 6px 10px; font-size: 11px; }
-.preview-source-options button[aria-pressed='true'] { background: #000; color: #fff; }
+.preview-appearance-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.preview-source-options button, .preview-appearance-toggle, .preview-mascot-picker { border: 1px solid #000; border-radius: 5px; background: #fff; padding: 6px 10px; font-size: 11px; }
+.preview-source-options button[aria-pressed='true'], .preview-appearance-toggle[aria-pressed='true'] { background: #000; color: #fff; }
+.preview-appearance-toggle, .preview-mascot-picker { min-height: 31px; }
+.preview-mascot-picker { padding-right: 6px; }
+.preview-appearance-toggle:disabled, .preview-mascot-picker:disabled { opacity: .55; }
 .paper-design { container-type: inline-size; position: relative; width: 100%; aspect-ratio: 4 / 3; background: #fff; overflow: hidden; }
 .paper-layout { position: absolute; inset: 0; color: #000; font-family: 'Nunito Preview', 'Segoe UI', sans-serif; font-weight: 400; font-synthesis: none; }
 .paper-heading, .paper-summary { position: absolute; left: 4cqw; right: 4cqw; display: flex; align-items: baseline; justify-content: space-between; }
@@ -17,6 +22,8 @@
 .paper-summary { top: 10cqw; line-height: 5.5cqw; }
 .paper-summary strong { font-size: 4.25cqw; font-weight: 700; }
 .paper-summary > span { font-size: 2.75cqw; }
+.paper-mascot { position: absolute; top: 2.7cqw; right: 26.3cqw; width: auto; height: 14.2cqw; }
+.paper-mascot.is-pixel-art { image-rendering: pixelated; }
 .paper-focus-caption { position: absolute; top: 16cqw; left: 4cqw; font-size: 2.5cqw; line-height: 3cqw; }
 .paper-tasks { position: absolute; top: 20cqw; left: 4cqw; right: 4cqw; }
 .paper-task { position: relative; display: flex; align-items: center; gap: 3cqw; height: 7.25cqw; padding-left: 4cqw; }

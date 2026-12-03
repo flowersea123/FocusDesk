@@ -2,12 +2,16 @@ import { deviceTaskLabel } from './device-task-label.ts';
 import { devicePart, type ProjectStatus } from './project-progress.ts';
 import type { DailyOverview } from './daily-overview.ts';
 import { DISPLAY_FONTS } from './display-fonts.ts';
+import { DISPLAY_MASCOTS, type DisplayMascotId } from './display-mascots.ts';
 
 export const DISPLAY_PALETTE = [[0, 0, 0], [255, 255, 255], [255, 218, 0], [210, 32, 32]] as const;
 export const DISPLAY_TASK_LIMIT = 4;
 const FONT = { taskRegular: 0, taskBold: 1, regular10: 10, bold10: 11, regular11: 12, bold11: 13, regular13: 14, regular16: 15, bold17: 17 } as const;
 export type DisplayCommand = [0, number, number, number, number, number] |
-  [1, number, number, number, number, string] | [2, number, number, number, number, number];
+  [1, number, number, number, number, string] | [2, number, number, number, number, number] |
+  [3, number, number, number, 0, 0];
+export const DISPLAY_MASCOT_RIGHT = 105;
+export const DISPLAY_MASCOT_TOP = 11;
 export interface DisplaySnapshot {
   schema_version: 'display-1';
   layout_version: 'goal-1';
@@ -75,7 +79,7 @@ function recommendationLines(value: string | undefined): string[] {
 }
 
 /** Sole layout engine for both the saved device endpoint and live Hub drafts. */
-export function buildDisplaySnapshot(overview: DailyOverview): DisplaySnapshot {
+export function buildDisplaySnapshot(overview: DailyOverview, mascotId: DisplayMascotId | null = null): DisplaySnapshot {
   const commands: DisplayCommand[] = [];
   const rect = (x: number, y: number, w: number, h: number, color: number) => { commands.push([0, x, y, w, h, color]); };
   const text = (value: string, x: number, y: number, font: number = FONT.regular11, color = 0, width = 368) => {
@@ -118,7 +122,11 @@ export function buildDisplaySnapshot(overview: DailyOverview): DisplaySnapshot {
   }
   text('AI RECOMMENDATION', 28, 242, FONT.bold10, 0, 344);
   recommendationLines(overview.ai_suggestion).forEach((line, index) => text(line, 28, 256 + index * 16, FONT.regular13, 0, 344));
-  return { schema_version: 'display-1', layout_version: 'goal-1', revision: `goal-1:tasks4:${overview.revision}`, width: 400, height: 300, commands };
+  const mascotIndex = DISPLAY_MASCOTS.findIndex(mascot => mascot.id === mascotId);
+  const mascot = DISPLAY_MASCOTS[mascotIndex];
+  if (mascot) commands.push([3, 400 - DISPLAY_MASCOT_RIGHT - mascot.width, DISPLAY_MASCOT_TOP, mascotIndex, 0, 0]);
+  const suffix = mascot ? ':' + mascotIndex : '';
+  return { schema_version: 'display-1', layout_version: 'goal-1', revision: `goal-1:tasks4:${overview.revision}${suffix}`, width: 400, height: 300, commands };
 }
 
 /** Pixel-exact bitmap raster. No browser font substitution or antialiasing. */
@@ -134,6 +142,13 @@ export function rasterizeDisplaySnapshot(snapshot: DisplaySnapshot): Uint8Array 
       for (let dy = -op[3]; dy <= op[3]; dy++) for (let dx = -op[3]; dx <= op[3]; dx++) {
         const distance = Math.abs(dx) + Math.abs(dy);
         if (op[5] ? distance <= op[3] : distance === op[3]) pixel(op[1] + dx, op[2] + dy, op[4]);
+      }
+    } else if (op[0] === 3) {
+      const { width, height, data } = DISPLAY_MASCOTS[op[3]];
+      const stride = Math.ceil(width / 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const color = (data[y * stride + (x >> 2)] >> (6 - 2 * (x & 3))) & 3;
+        pixel(op[1] + x, op[2] + y, color);
       }
     } else {
       const font = DISPLAY_FONTS[op[3]];

@@ -168,6 +168,10 @@ int main() {
   check(link.requestJson("http://192.168.1.10:8787", "/api/v1/display-snapshot", false, offset, length) == fc::HubResult::Ready);
   check(length == scene.size() && std::string(hubReply + offset, length) == scene && closed == 1);
   reset(scene);
+  check(link.requestJson("http://192.168.1.10:8787", "/api/v1/display-snapshot?mascots=1", false, offset, length) == fc::HubResult::Ready);
+  check(length == scene.size() && std::string(hubReply + offset, length) == scene && closed == 1);
+  check(network.sent.find("GET /api/v1/display-snapshot?mascots=1 ") == 0);
+  reset(scene);
   check(link.requestJson("http://192.168.1.10:8787", "/api/v1/daily-overview", false, offset, length) == fc::HubResult::Invalid);
   check(length == 0 && closed == 1);
   std::string excessiveTokens = "[";
@@ -175,6 +179,9 @@ int main() {
   excessiveTokens += ']';
   reset(excessiveTokens);
   check(link.requestJson("http://192.168.1.10:8787", "/api/v1/display-snapshot", false, offset, length) == fc::HubResult::Invalid);
+  check(length == 0 && closed == 1);
+  reset(excessiveTokens);
+  check(link.requestJson("http://192.168.1.10:8787", "/api/v1/display-snapshot?mascots=1", false, offset, length) == fc::HubResult::Invalid);
   check(length == 0 && closed == 1);
   reset(scene); network.queuedAfterRead = true;
   check(link.requestJson("http://192.168.1.10:8787", "/api/v1/display-snapshot", false, offset, length) == fc::HubResult::Unreachable);
