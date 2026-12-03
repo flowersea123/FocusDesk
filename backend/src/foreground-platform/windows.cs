@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -109,10 +110,45 @@ internal sealed class Recorder : Form {
             return new Target {handle=h,pid=pid,app=app,title=caption,width=client.right,height=client.bottom};
         }
     }
-    object CaptureFrame() {
+    static bool ValidIdentityText(string text) {
+        if (String.IsNullOrEmpty(text)) return false;
+        int count = 0;
+        for (int i = 0; i < text.Length; i += Char.IsSurrogatePair(text,i) ? 2 : 1) {
+            if (++count > 60) return false;
+            switch (CharUnicodeInfo.GetUnicodeCategory(text,i)) {
+                case UnicodeCategory.Control: case UnicodeCategory.Format: case UnicodeCategory.Surrogate:
+                case UnicodeCategory.PrivateUse: case UnicodeCategory.OtherNotAssigned:
+                case UnicodeCategory.LineSeparator: case UnicodeCategory.ParagraphSeparator: return false;
+            }
+        }
+        return true;
+    }
+
+    static string CaptureAppKey(string app) {
+        if (!ValidIdentityText(app)) return null;
+        string normalized = app.Normalize(NormalizationForm.FormKC).Trim();
+        // The Hub uses full Unicode lowercase. Legacy .NET's simple invariant
+        // casing cannot determine contextual Greek sigma or supplementary capitals.
+        for (int i=0; i<normalized.Length; i++) {
+            if (normalized[i] == '\u03a3' || (Char.IsSurrogatePair(normalized,i) &&
+                CharUnicodeInfo.GetUnicodeCategory(normalized,i) == UnicodeCategory.UppercaseLetter)) return null;
+        }
+        string key = normalized.Replace("\u0130","i\u0307").ToLowerInvariant();
+        return ValidIdentityText(key) ? key : null;
+    }
+    public class CaptureRule { public string app {get;set;} public string mode {get;set;} }
+    public class CaptureRequest { public CaptureRule[] capture {get;set;} }
+    object CaptureFrame(CaptureRule[] rules) {
         int epoch = Volatile.Read(ref changed);
         Target first = Front();
         if (first == null) return null;
+        string key = CaptureAppKey(first.app);
+        if (key == null) return null;
+        CaptureRule rule = Array.Find(rules, r => String.Equals(r.app, key, StringComparison.Ordinal));
+        if (rule != null && rule.mode != "detail") {
+            if (rule.mode != "time-only" || epoch != Volatile.Read(ref changed) || !first.Matches(Front())) return null;
+            return new {kind="app-only", app=first.app, reason="policy"};
+        }
         using (Bitmap raw = new Bitmap(first.width, first.height, PixelFormat.Format24bppRgb)) {
             using (Graphics surface = Graphics.FromImage(raw)) {
                 surface.Clear(Color.Black);
@@ -120,7 +156,10 @@ internal sealed class Recorder : Form {
                 bool success;
                 try { success = PrintWindow(first.handle,dc,3); } // CLIENTONLY | RENDERFULLCONTENT
                 finally { surface.ReleaseHdc(dc); }
-                if (!success) return null;
+                if (!success) {
+                    if (epoch != Volatile.Read(ref changed) || !first.Matches(Front())) return null;
+                    return new {kind="app-only", app=first.app, reason="obscured"};
+                }
             }
             if (epoch != Volatile.Read(ref changed) || !first.Matches(Front())) return null;
             double scale = Math.Min(1.0,1440.0/Math.Max(raw.Width,raw.Height));
@@ -135,7 +174,10 @@ internal sealed class Recorder : Form {
                 for (int y=0; y<resized.Height && !varied; y+=Math.Max(1,resized.Height/32))
                     for (int x=0; x<resized.Width && !varied; x+=Math.Max(1,resized.Width/32))
                         varied = resized.GetPixel(x,y).ToArgb() != firstColor;
-                if (!varied) return null;
+                if (!varied) {
+                    if (epoch != Volatile.Read(ref changed) || !first.Matches(Front())) return null;
+                    return new {kind="app-only", app=first.app, reason="obscured"};
+                }
                 ImageCodecInfo codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
                 using (MemoryStream bytes = new MemoryStream())
                 using (EncoderParameters parameters = new EncoderParameters(1)) {
@@ -170,11 +212,14 @@ internal sealed class Recorder : Form {
             Thread reader=new Thread(delegate() {
                 try {
                     string command;
-                    while ((command=Console.ReadLine()) != null && command == "capture") {
+                    while ((command=Console.ReadLine()) != null) {
+                        var request = Json.Deserialize<CaptureRequest>(command);
+                        if (request == null || request.capture == null) break;
+                        CaptureRule[] rules = request.capture;
                         if (Interlocked.CompareExchange(ref busy,1,0) != 0) continue;
                         ThreadPool.QueueUserWorkItem(delegate {
                             object frame=null;
-                            try { frame=CaptureFrame(); } catch { /* A window may close at any point. */ }
+                            try { frame=CaptureFrame(rules); } catch { /* A window may close at any point. */ }
                             Interlocked.Exchange(ref busy,0);
                             if (!ended) Emit(new {type="frame",frame=frame});
                         });
@@ -188,7 +233,7 @@ internal sealed class Recorder : Form {
     }
     [STAThread] static void Main(string[] args) {
         try {
-            Console.OutputEncoding=new UTF8Encoding(false);
+            Console.InputEncoding=new UTF8Encoding(false); Console.OutputEncoding=new UTF8Encoding(false);
             sensitive=new Regex(File.ReadAllText(args[0]).Trim(),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
             ownPage=new Regex(File.ReadAllText(Path.Combine(Path.GetDirectoryName(args[0]),"focusdesk-pages.txt")).Trim(),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
             using (Process current=Process.GetCurrentProcess()) {ourSession=current.SessionId;}

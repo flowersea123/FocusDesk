@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FocusSession } from '../../../contracts/daily-overview';
 import { summarizeReview, type FocusReview } from '../../../contracts/focus-review';
 
-export function useFocusReview({ date = '', refreshKey, active = true, focus }: {
-  date?: string; refreshKey?: string | number; active?: boolean; focus?: FocusSession | null;
+export function useFocusReview({ date = '', refreshKey, active = true, focus, includePendingExperiments = false }: {
+  date?: string; refreshKey?: string | number; active?: boolean; focus?: FocusSession | null; includePendingExperiments?: boolean;
 }) {
   const [version, setVersion] = useState(0);
   const [snapshot, setSnapshot] = useState<{ query: string; readAt: number; review: FocusReview } | null>(null);
@@ -17,7 +17,10 @@ export function useFocusReview({ date = '', refreshKey, active = true, focus }: 
       if (reading || controller.signal.aborted || document.hidden) return;
       reading = true;
       try {
-        const response = await fetch('/api/v1/focus-review' + (date ? '?date=' + encodeURIComponent(date) : ''), {
+        const query = new URLSearchParams();
+        if (date) query.set('date', date);
+        if (includePendingExperiments) query.set('include', 'pending-experiments');
+        const response = await fetch('/api/v1/focus-review' + (query.size ? '?' + query : ''), {
           credentials: 'same-origin', cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
         });
@@ -38,7 +41,7 @@ export function useFocusReview({ date = '', refreshKey, active = true, focus }: 
       controller.abort(); window.clearInterval(timer);
       window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read);
     };
-  }, [date, active, refreshKey, version]);
+  }, [date, active, refreshKey, version, includePendingExperiments]);
   let review = snapshot?.query === date ? snapshot.review : null;
   const timezone = review?.timezone;
   const day = useMemo(() => timezone ? new Intl.DateTimeFormat('en-CA', {timeZone:timezone}) : null, [timezone]);
@@ -66,7 +69,8 @@ export function useFocusReview({ date = '', refreshKey, active = true, focus }: 
     const seconds = Math.floor((to - Date.parse(running.from)) / 1000);
     const sessions = [...review.sessions.slice(0, -1), {...running, seconds, to:new Date(to).toISOString()}];
     const totalSeconds = review.totalSeconds + seconds - running.seconds;
-    return {...review, sessions, totalSeconds, ...summarizeReview(sessions,totalSeconds,review.observations,review.appSessions ?? [])};
+    const summary = summarizeReview(sessions,totalSeconds,review.observations,review.appSessions ?? []);
+    return {...review, sessions, totalSeconds, ...summary, suggestion:review.suggestion?.checkpointId ? review.suggestion : summary.suggestion};
   }, [review, live, running, endsAt, snapshot, clock]);
   return { review:displayed, error: issue?.query === date ? issue.text : '', refresh };
 }

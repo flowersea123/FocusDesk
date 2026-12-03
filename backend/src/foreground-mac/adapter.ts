@@ -1,4 +1,7 @@
 import { createPaperReader } from './paper-reader.ts';
+import { createDocumentReader } from './document-reader.ts';
+import { createSecureInputProbe, type MacProtectionProbe } from './secure-input.ts';
+import { captureModeFor } from '../../../contracts/foreground-recorder.ts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -98,10 +101,34 @@ export async function openForegroundCapture(options: ForegroundOptions = {}): Pr
     try { await run('/usr/bin/open',['-g','-n','-a',helper,'--args','--session',socket],{timeout:10_000}); }
     catch { throw new ForegroundError('LAUNCH','macOS 未能打开 FocusDesk Capture。请检查本机应用权限后重试。'); }
   });
+  return withMacFrameReaders(device);
+}
+
+export function withMacFrameReaders(device: ForegroundCapture, secureInput: MacProtectionProbe = createSecureInputProbe()): ForegroundCapture {
   const readPaperHeader = createPaperReader();
-  return { close:device.close, async capture(signal) {
-    const frame = await device.capture(signal);
-    return frame ? readPaperHeader(frame,signal) : null;
+  const readDocument = createDocumentReader();
+  return { close() { secureInput.close(); return device.close(); }, async capture(signal, rules) {
+    const frame = await device.capture(signal, rules);
+    if (!frame) {
+      if (signal?.aborted) return null;
+      try {
+        const state = secureInput.state ? await secureInput.state(signal) : {secureInput:await secureInput.active(signal),screenLocked:false};
+        if (signal?.aborted) return null;
+        // Preserve existing secure-input attribution if both protection signals are positive.
+        if (state?.secureInput === true) return {kind:'unavailable',reason:'secure-input'};
+        if (state?.secureInput === false && state.screenLocked === true) return {kind:'unavailable',reason:'screen-locked'};
+      } catch { /* Missing or unreadable protection services do not explain an empty frame. */ }
+      return null;
+    }
+    if ('kind' in frame && frame.kind === 'unavailable') return frame;
+    const mode = captureModeFor(frame.app, rules);
+    if (mode === 'skip') return null;
+    if (mode === 'time-only') return {kind:'app-only',app:frame.app,reason:'policy'};
+    // Header readers use positions in a whole window. Partial samples go straight to visible-content analysis.
+    if ('kind' in frame || frame.partial) return frame;
+    const paperFrame = await readPaperHeader(frame, signal);
+    // The native helper confirmed the foreground app. A translation panel or a changing paper invalidates its content only.
+    return paperFrame ? readDocument(paperFrame, signal) : {kind:'app-only',app:frame.app,reason:'obscured'};
   }};
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

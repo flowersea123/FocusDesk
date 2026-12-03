@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_FOCUS_MINUTES, isFocusDurationMinutes, type Task } from '../../contracts/daily-overview';
+import { useWorkspaceDay, workspaceClock } from './data/workspace-clock';
 import { createConfiguredSource, type DemoScenario, type OverviewSource } from './data/overview-source';
 import { useOverview } from './data/use-overview';
-import { useWorkspaceDay } from './data/workspace-clock';
 import { CheckpointWorkspace } from './CheckpointWorkspace';
-import { RecorderButton, RecorderFeedback, RecorderStatusLine, useForegroundRecorder } from './ForegroundRecord';
+import { currentRecorderAi, hasCurrentObservation, RecorderButton, RecorderFeedback, RecorderIndicator, RecorderStatusLine, useForegroundRecorder } from './ForegroundRecord';
+import CapturePreferences from './CapturePreferences';
 import DailyReview from './DailyReview';
+import DayAssistant, { ChatIcon } from './DayAssistant';
+import {DeskIcon} from './DeskIcon';
+import brandMark from './assets/focusdesk-mark.svg';
 import TaskCalendar, { validDay } from './TaskCalendar';
 import DailySynthesis from './DailySynthesis';
-import ActivityTimeline, { formatActivityDuration } from './ActivityTimeline';
+import ActivityTimeline, { formatActivityDuration, type RevealAiRecord } from './ActivityTimeline';
 import NextTask, { nextAction } from './NextTask';
 import { useFocusReview } from './data/use-focus-review';
 import ProjectProgress, { updateProject, type ProgressResponse } from './ProjectProgress';
@@ -27,22 +31,6 @@ const scenarios: { value: DemoScenario; label: string }[] = [
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   weekday: 'long', timeZone: 'UTC',
 });
-
-const symbols = {
-  today: <path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z" />,
-  calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M7 3v4m10-4v4M7 14h2m3 0h2m-7 3h2"/></>,
-  review: <><path d="M4 19V5m0 14h16M8 15v-3m5 3V7m5 8v-5" /></>,
-  mail: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></>,
-  screen: <><rect x="3" y="4" width="18" height="13" rx="2.5" /><path d="M12 17v3m-4 0h8" /></>,
-  connect: <><path d="m8 9 7 7m-6-6-2 2a4 4 0 0 0 5.7 5.7l2-2M6 18l-3 3m8-10 3-3m0 6 3-3" /></>,
-  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-  close: <path d="m6 6 12 12M6 18 18 6" />,
-  refresh: <><path d="M19 9a7.4 7.4 0 1 0 .1 6M19 4v5h-5" /></>,
-};
-function DeskIcon({ name }: { name: keyof typeof symbols }) {
-  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">{symbols[name]}</svg>;
-}
 
 type View = 'today' | 'calendar' | 'review';
 
@@ -64,6 +52,8 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   const [calendarDate, setCalendarDate] = useState(linkedCalendarDate);
   const [calendarOpened, setCalendarOpened] = useState(view === 'calendar');
   const [reviewOpened, setReviewOpened] = useState(view === 'review');
+  const [assistantOpen, setAssistantOpen] = useState(()=>source.localWorkspace && window.location.hash === '#assistant' ? true : false);
+  const [reviewDay, setReviewDay] = useState('');
   const [checkpointVersion, setCheckpointVersion] = useState(0);
   const checkpointsChanged = useCallback(() => setCheckpointVersion(value => value + 1), []);
   const recorder = useForegroundRecorder(!!source.localWorkspace, checkpointsChanged);
@@ -96,7 +86,8 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   const tasks = overview?.tasks ?? [];
   const manual = tasks.find(task => task.id === chosenTask);
   const session = recorder.status;
-  const observed = session?.observedAt ? tasks.find(task => task.id === session.observedTaskId) : undefined;
+  const hasObservation = !recorder.readError && hasCurrentObservation(session);
+  const observed = hasObservation ? tasks.find(task => task.id === session?.observedTaskId) : undefined;
   const showRecorderDetails = session?.state !== 'idle' || !!session.observedAt || !!session.savedCount ||
     !!session.message || !!recorder.readError || !!recorder.actionError;
   const target = recording ? tasks.find(task => task.id === session?.targetTaskId) : undefined;
@@ -106,12 +97,60 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   const local = !mock && Boolean(source.updateTasks);
   const reviewKey = (overview?.revision ?? '') + ':' + checkpointVersion;
   const activity = useFocusReview({ active: !!overview && !!source.localWorkspace && view === 'today', focus:overview?.focus, refreshKey: reviewKey });
-  const currentDay = useWorkspaceDay(mock ? undefined : overview?.timezone);
-  const workspaceDate = currentDay ?? overview?.date;
-  const next = useMemo(() => overview && source.localWorkspace ? nextAction(overview, activity.review) : null,
-    [overview, source.localWorkspace, activity.review]);
+  const [waitingAtRecorder, setWaitingAtRecorder] = useState(false);
+  useEffect(() => {
+    if (!waitingAtRecorder || view !== 'today') return;
+    const target = document.getElementById('recorder-details') ?? document.getElementById('recorder-controls');
+    if (!target) return;
+    const cancel = () => setWaitingAtRecorder(false);
+    // Activity cards and task details finish laying out independently. Keep the
+    // requested control in view until the user scrolls, interacts, or moves focus.
+    function keepVisible() {
+      if (!target || document.activeElement !== target) return;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.height > window.innerHeight) {
+        if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) target.scrollIntoView?.({block:'start'});
+      } else if (bounds.top < -1 || bounds.bottom > window.innerHeight + 1) {
+        target.scrollIntoView?.({block:'center'});
+      }
+    }
+    const controller = new AbortController();
+    for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+      window.addEventListener(event, cancel, {passive:true, signal:controller.signal});
+    }
+    target.addEventListener('blur', cancel, {signal:controller.signal});
+    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(keepVisible, {threshold:[0,1]}) : null;
+    observer?.observe(target);
+    return () => { controller.abort(); observer?.disconnect(); };
+  }, [waitingAtRecorder, view]);
+  // New answers can arrive while only AI activity is recorded, without a new screen checkpoint.
+  const aiSessions = activity.review?.aiSessions;
+  const recorderAi = !loading && !error && !recorder.readError && !activity.error && source.localWorkspace
+    ? currentRecorderAi(activity.review, session) : null;
+  const [revealAi, setRevealAi] = useState<(RevealAiRecord & {date:string}) | null>(null);
+  function inspectRecorderAi(opener:HTMLButtonElement, signal = false) {
+    if (!recorderAi || !activity.review) return;
+    const session = signal ? recorderAi.recent : recorderAi.session;
+    if (!session) return;
+    const date = activity.review.date;
+    setRevealAi(previous => ({appName:session.appName, runId:session.runId, from:session.from, opener, date, request:(previous?.request ?? 0) + 1}));
+  }
+  const studyRevision = useMemo(() => {
+    const turns = new Set(aiSessions?.filter(s => s.taskId).map(s => JSON.stringify([
+      s.conversationId, s.conversationTurnId || s.runId, s.taskId, s.userExcerpt, s.assistantExcerpt,
+    ])));
+    return [...turns].sort().join('\n');
+  },[aiSessions]);
+  const localDay = useWorkspaceDay(mock ? undefined : activity.review?.timezone ?? overview?.timezone);
+  const currentReviewDate = activity.review && activity.review.date === activity.review.today && activity.review.date === localDay
+    ? activity.review.date : undefined;
+  const activityDate = mock ? overview?.date : currentReviewDate ?? localDay;
+  const selectedDay = view === 'review' ? reviewDay : view === 'calendar' ? calendarDate : undefined;
+  const assistantDate = selectedDay && localDay && selectedDay <= localDay ? selectedDay : localDay;
+  const next = useMemo(() => overview && source.localWorkspace ? nextAction(overview, activity.review, progress?.statuses) : null,
+    [overview, source.localWorkspace, activity.review, progress]);
   const [revealApp, setRevealApp] = useState<{ name: string; request: number; date: string } | null>(null);
-  const suggested = !session?.observedAt ? tasks.find(task => task.id === overview?.focus?.task_id) ??
+  const suggested = !hasObservation ? tasks.find(task => task.id === overview?.focus?.task_id) ??
     next?.task ?? tasks.find(task => task.status === 'todo') ?? tasks[0] : undefined;
   const selected = manual ?? observed ?? target ?? suggested;
   function inspectApp(name: string) {
@@ -128,14 +167,13 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
   }
   async function startRecommended(task: Task) {
     if (!overview || !isFocusDurationMinutes(focusMinutes)) return;
-    await saveFocus({
-      action: 'start', revision: overview.revision, task_id: task.id,
-      ...(focusMinutes === DEFAULT_FOCUS_MINUTES ? {} : { duration_minutes: focusMinutes }),
-    });
+    await saveFocus({ action: 'start', revision: overview.revision, task_id: task.id,
+      ...(focusMinutes === DEFAULT_FOCUS_MINUTES ? {} : {duration_minutes:focusMinutes}) });
     chooseTask(task.id);
   }
   const showView = useCallback((next: View) => {
     setNavOpen(false);
+    setAssistantOpen(false);
     if (next === 'review') setReviewOpened(true);
     if (next === 'calendar') setCalendarOpened(true);
     setView(next);
@@ -144,6 +182,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
     if (!source.localWorkspace) return;
     const followLink = () => {
       const hash = window.location.hash;
+      if (hash === '#assistant') { showView('today'); setAssistantOpen(true); return; }
       if (hash.split('?')[0] === '#calendar') { setCalendarDate(linkedCalendarDate()); showView('calendar'); }
       else if (!hash || hash === '#workspace' || hash === '#record' || hash === '#review') showView(linkedView());
       if (hash === '#record') {
@@ -204,56 +243,62 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
     return { ...overview, tasks, focus, ...(suggestionDraft === null ? {} : { ai_suggestion: suggestionDraft }) };
   }, [overview, taskDraft, suggestionDraft]);
 
-  const focusPanel = overview && <FocusPanel overview={overview} saving={saving}
-    preferredTaskId={selected?.status === 'todo' ? selected.id : next?.task?.id}
-    onTaskSelect={chooseTask} onSave={source.updateFocus ? saveFocus : undefined}
-    durationMinutes={focusMinutes} onDurationChange={setFocusMinutes} />;
+  const focusPanel = overview && <FocusPanel overview={overview} saving={saving} preferredTaskId={selected?.status === 'todo' ? selected.id : next?.task?.id} onTaskSelect={chooseTask} onSave={source.updateFocus ? saveFocus : undefined} durationMinutes={focusMinutes} onDurationChange={setFocusMinutes} />;
   return <div className="dashboard">
     <a className="desk-skip" href="#workspace">跳至工作台</a>
     <header className="desk-header" ref={header} data-open={navOpen}>
-      <div className="desk-top">
+      <div className="desk-header-inner">
         <a className="desk-brand" href="#workspace" aria-label="FocusDesk 首页"
           onClick={event => { event.preventDefault(); navigate('today'); }}>
-          <span aria-hidden="true" className="desk-brand-mark" />FocusDesk
+          <img className="desk-brand-mark" src={brandMark} alt="" width="32" height="32"/>FocusDesk
         </a>
-        <span className="desk-brand-line">One thing at a time</span>
-        <span className="desk-source" data-recording={recording} data-error={Boolean(error)}><i aria-hidden="true" />{recording ? (session?.mode === 'ai' ? 'AI 状态记录中' : '屏幕记录中') : mock ? '本地演示' : error ? 'Hub 读取失败' : local ? '本机 Hub' : '只读 Hub'}</span>
         <button type="button" className="desk-menu" ref={navButton} aria-expanded={navOpen}
           aria-controls="desk-navigation" aria-label={navOpen ? '收起导航' : '展开导航'} onClick={() => setNavOpen(open => !open)}>
           <DeskIcon name={navOpen ? 'close' : 'menu'} />
         </button>
-      </div>
         <nav id="desk-navigation" className="desk-nav" aria-label="主导航">
+          <span className="desk-nav-label">工作空间</span>
           <a href="#workspace" aria-current={view === 'today' ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate('today'); }}><DeskIcon name="today" /><span lang="en">Workspace</span></a>
           {source.localWorkspace && <a href="#calendar" aria-current={view === 'calendar' ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate('calendar'); }}><DeskIcon name="calendar" /><span lang="en">Task Calendar</span></a>}
           {source.localWorkspace && <a href="#review" aria-current={view === 'review' ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate('review'); }}><DeskIcon name="review" /><span lang="en">Daily Review</span></a>}
-          {local && <a href={import.meta.env.VITE_MAIL_PAGE_URL} target="_blank" rel="noreferrer" onClick={() => setNavOpen(false)}>
-            <DeskIcon name="mail" /><span lang="en">Mail</span> <span className="desk-external" aria-hidden="true">↗</span></a>}
-          <div className="desk-nav-divider" aria-hidden="true" />
+          {local && <a href={import.meta.env.VITE_MAIL_PAGE_URL || '/mail'} target="_blank" rel="noreferrer" onClick={() => setNavOpen(false)}>
+            <DeskIcon name="mail" />邮件与待办 <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>}
+          <span className="desk-nav-label desk-nav-tools">设备</span>
           <a href="/simulator" target="_blank" rel="noreferrer" onClick={() => setNavOpen(false)}>
-            <DeskIcon name="screen" /><span lang="en">Simulator</span> <span className="desk-external" aria-hidden="true">↗</span></a>
-          <a href="/connect"><DeskIcon name="connect" /><span lang="en">Devices</span></a>
+            <DeskIcon name="screen" />模拟屏 <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>
+          <a href="/connect"><DeskIcon name="connect" />连接设备</a>
         </nav>
+        {source.localWorkspace && assistantDate && <button className="desk-assistant-link" type="button" aria-label="AI 助手" aria-haspopup="dialog" title={'询问 '+assistantDate+' 的记录'}
+          onClick={()=>{ setNavOpen(false); setAssistantOpen(true); }}>
+          <ChatIcon/><span>AI 助手</span><span className="desk-assistant-arrow"><DeskIcon name="chevron-right" size={15}/></span>
+        </button>}
+        {source.localWorkspace ? <RecorderIndicator recorder={recorder} onInspect={() => {
+          if (view !== 'today') navigate('today');
+          setWaitingAtRecorder(true);
+          requestAnimationFrame(() => {
+            const target = document.getElementById('recorder-details') ?? document.getElementById('recorder-controls');
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView?.({ block: 'center' });
+          });
+        }}/> : <span className="desk-source"><i aria-hidden="true"/>{mock ? '本地演示' : local ? '本机 Hub' : '只读 Hub'}</span>}
+      </div>
     </header>
 
     <main id="workspace" className="desk-main" tabIndex={-1}>
       {view === 'today' && <div className="desk-masthead">
-        <h1 lang="en">Today’s Workspace</h1>
-        {(overview || activity.review) && <dl className="today-totals">
-          {activity.review && <div><dt>今日专注</dt><dd>{formatActivityDuration(activity.review.totalSeconds)}</dd></div>}
-          {activity.review && <div><dt>已记录前台</dt><dd>{formatActivityDuration((activity.review.appSessions ?? []).reduce((sum, item) => sum + item.seconds, 0))}</dd></div>}
-          {overview && <div><dt>已完成任务</dt><dd>{completed} / {count}</dd></div>}
-          {workspaceDate && <div className="desk-masthead-date">
-            <dt>{dateFormat.format(new Date(workspaceDate + 'T12:00:00Z'))}</dt>
-            <dd><time dateTime={workspaceDate}>{workspaceDate}</time></dd>
-          </div>}
-        </dl>}
-        <button type="button" className="desk-reload" disabled={loading || saving} onClick={() => { reload(); activity.refresh(); }} title="重新读取" aria-label="重新读取">
-          <DeskIcon name="refresh" />
-        </button>
+        <div className="desk-title-group">
+          {activityDate && <p className="desk-date"><time dateTime={activityDate}>{activityDate}</time><span>{dateFormat.format(new Date(activityDate + 'T12:00:00Z'))}</span></p>}
+          <h1 lang="en">Today’s Workspace</h1>
+        </div>
+        <div className="desk-workspace-actions">
+          {source.localWorkspace && <a href="/?paper=" target="_blank" rel="noopener" className="desk-paper-link"><DeskIcon name="paper" size={16}/>打开论文</a>}
+          <button type="button" className="desk-reload" disabled={loading || saving} onClick={() => { reload(); activity.refresh(); }} title="重新读取" aria-label="重新读取">
+            <DeskIcon name="refresh" />
+          </button>
+        </div>
       </div>}
       <div className="status-region" aria-live="polite">
         {error && <div className="error-banner" role="alert">
@@ -263,9 +308,30 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
         {loading && <p className={overview ? 'sr-only' : 'loading-line'} role="status">{overview ? '正在读取，暂时保留上次内容…' : '正在读取今日概览…'}</p>}
       </div>
       <div hidden={view !== 'today'}>
-      <div className="desk-grid" data-local-workspace={Boolean(source.localWorkspace)}>
+      {source.localWorkspace && overview && <div className="today-insights">
+        <div className="today-brief">
+          <NextTask overview={overview} next={next} saving={saving} durationMinutes={focusMinutes} onStart={source.updateFocus ? startRecommended : undefined} onInspect={task => inspectTask(task.id)} onApp={inspectApp} onHistory={inspectHistory}/>
+          {activity.review && <section className="desk-day-summary" aria-label="今日概况">
+            <h2>今日概况</h2>
+            <dl className="today-totals">
+              <div><dt>已记录前台</dt><dd>{formatActivityDuration((activity.review.appSessions ?? []).reduce((sum, item) => sum + item.seconds, 0))}</dd></div>
+              <div><dt>专注计时</dt><dd>{formatActivityDuration(activity.review.totalSeconds)}</dd></div>
+            </dl>
+            <div className="desk-task-meter"><span>待办进度</span><span>{completed} / {count} 已完成</span></div>
+            <progress className="desk-task-meter-bar" max={Math.max(1,count)} value={completed} aria-label="今日待办进度"/>
+          </section>}
+        </div>
+        <ActivityTimeline onAttributionChange={checkpointsChanged} recorder={recorder} review={activity.review} tasks={tasks} revealAi={revealAi?.date === activity.review?.date ? revealAi : null} revealApp={revealApp?.date === activity.review?.date ? revealApp : null} error={activity.error} onRetry={activity.refresh}/>
+        {activity.review && (activity.review.observations.length > 0 || activity.review.sessions.length > 0 || !!activity.review.appSessions?.length || !!activity.review.aiSessions?.length || !!activity.review.workActivities?.length) &&
+          <details className="today-digest" onToggle={event => setDigestOpen(event.currentTarget.open)}>
+            <summary>今日小结</summary>
+            {digestOpen && <DailySynthesis active={view === 'today'} review={activity.review}/>}
+          </details>}
+      </div>}
+      <div className="desk-grid">
+        <div className="desk-work">
           <section className="desk-task-panel" aria-labelledby="overview-title" aria-busy={loading}>
-            <div className="desk-section-head">
+            <div className="desk-section-head" id="recorder-controls" tabIndex={-1}>
               <h2 id="overview-title" lang="en">Today’s Tasks</h2>
               {overview && <div className="desk-completion" role="meter" aria-label={`${completed} 项已完成，共 ${count} 项`}
                 aria-valuemin={0} aria-valuemax={Math.max(1, count)} aria-valuenow={completed}
@@ -276,42 +342,41 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
             </div>
             {overview && <TaskEditor overview={overview} saving={saving} onSave={source.updateTasks ? saveTasks : undefined}
               onDraftChange={setTaskDraft} active={view === 'today' && !navOpen}
-              selectedId={selected?.id} observedId={observed?.id} manual={!!manual} statuses={source.localWorkspace ? progress?.statuses : undefined}
+              selectedId={selected?.id} observedId={observed?.id} observedVia={session?.observedVia} targetId={target?.id} manual={!!manual} statuses={source.localWorkspace ? progress?.statuses : undefined}
               onAccomplishment={source.localWorkspace ? saveAccomplishment : undefined}
               onSelect={source.localWorkspace ? inspectTask : source.updateFocus ? chooseTask : undefined} />}
-            {source.localWorkspace && showRecorderDetails && <div className="task-recorder-state">
+            {source.localWorkspace && showRecorderDetails && <div className="task-recorder-state" id="recorder-details"
+              role="region" aria-label="录制详情" tabIndex={-1}>
               <RecorderStatusLine recorder={recorder} timezone={overview?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} />
               <RecorderFeedback recorder={recorder} />
-              {(session?.observedAt || (recording && session?.mode !== 'ai')) && <p className="project-recognition" aria-live="polite">{session?.observedAt ?
-                observed ? <>最近识别的任务　<strong>{observed.title}</strong></> : <strong>最近画面未匹配任务</strong> :
-                '等待识别当前画面…'}</p>}
+              {recorderAi && <p className="recorder-note">
+                {recorderAi.recent && <>最近收到 AI 运行信号 · <time dateTime={recorderAi.recent.to}>{workspaceClock(activity.review?.timezone).format(Date.parse(recorderAi.recent.to))}</time>。 </>}
+                {recorderAi.readable ? '本次录制已有可回看的 AI 对话摘录。' : '本次录制已有 AI 运行记录。'}{' '}
+                <button type="button" className="activity-more recorder-ai-entry" onClick={event => inspectRecorderAi(event.currentTarget)}>
+                  {recorderAi.readable ? '查看今日 AI 对话摘录' : '查看今日 AI 运行记录'}
+                </button>
+                {recorderAi.recent && recorderAi.recent !== recorderAi.session && <>{' '}<button type="button" className="activity-more"
+                  onClick={event=>inspectRecorderAi(event.currentTarget,true)}>查看刚收到信号的运行</button></>}
+              </p>}
+              {(hasObservation || (recording && session?.mode !== 'ai' && (!session?.captureHealth || session.captureHealth.kind === 'content'))) && <p className="project-recognition" aria-live="polite">{hasObservation ?
+                observed ? <>最近识别的任务　<strong>{observed.title}</strong></> : <strong>{session?.observedVia === 'paper-reader' ? '最近阅读的论文未匹配待办' : '最近画面未匹配任务'}</strong> :
+                session?.captureHealth?.kind === 'content' ? '已取得画面，等待识别任务' : '等待识别当前画面…'}</p>}
             </div>}
+            {source.localWorkspace && <>
+              <CapturePreferences recorder={recorder} />
+              <ProjectProgress overview={overview} selected={selected} manual={!!manual} onFollow={() => chooseTask('')}
+                recorder={recorder} refreshKey={checkpointVersion + studyRevision} data={progress} onData={setProgress} onChange={checkpointsChanged} />
+              <CheckpointWorkspace overview={overview} recorder={recorder} active={view === 'today'} refreshKey={checkpointVersion} onChange={checkpointsChanged} />
+            </>}
             {!mock && !source.updateTasks && <p className="readonly-note">请在本机打开 FocusDesk 编辑任务。</p>}
           </section>
-          {source.localWorkspace && <div className="desk-project">
-            <ProjectProgress overview={overview} selected={selected} manual={!!manual} onFollow={() => chooseTask('')}
-              recorder={recorder} refreshKey={checkpointVersion} data={progress} onData={setProgress} onChange={checkpointsChanged} />
-            {overview && <NextTask overview={overview} next={next} saving={saving} durationMinutes={focusMinutes} onStart={source.updateFocus ? startRecommended : undefined}
-              onInspect={task => inspectTask(task.id)} onApp={inspectApp} onHistory={inspectHistory} />}
-          </div>}
-          <aside className="desk-device" aria-label="专注与设备">
-            {focusPanel}
-            <EpaperPreview overview={previewOverview} displayDate={workspaceDate} project={pinned} onUnpin={restoreOverview} onApplyAppearance={source.applyDisplayAppearance} draft={taskDraft !== null || suggestionDraft !== null} />
-          </aside>
-          {source.localWorkspace && overview && <div className="desk-activity">
-            <ActivityTimeline recorder={recorder} review={activity.review} tasks={tasks}
-              revealApp={revealApp?.date === activity.review?.date ? revealApp : null} error={activity.error} onRetry={activity.refresh} />
-            {activity.review && (activity.review.observations.length > 0 || activity.review.sessions.length > 0 || !!activity.review.appSessions?.length || !!activity.review.aiSessions?.length || !!activity.review.workActivities?.length) &&
-              <details className="today-digest" onToggle={event => setDigestOpen(event.currentTarget.open)}>
-                <summary lang="en">Daily Summary</summary>
-                {digestOpen && <DailySynthesis active={view === 'today'} review={activity.review} />}
-              </details>}
-          </div>}
           {overview && <AISuggestionEditor overview={overview} saving={saving} writable={Boolean(source.updateAISuggestion)}
             onSave={saveAISuggestion} onDraftChange={setSuggestionDraft} onReload={reload} />}
-          {source.localWorkspace && <div className="desk-capture">
-            <CheckpointWorkspace overview={overview} recorder={recorder} active={view === 'today'} refreshKey={checkpointVersion} onChange={checkpointsChanged} />
-          </div>}
+        </div>
+        <aside className="desk-side" aria-label="专注与设备">
+          {focusPanel}
+          <EpaperPreview overview={previewOverview} displayDate={activityDate} project={pinned} onUnpin={restoreOverview} onApplyAppearance={source.applyDisplayAppearance} draft={taskDraft !== null || suggestionDraft !== null} />
+        </aside>
       </div>
       <details className="desk-details" open={mock}>
         <summary>数据来源与版本</summary>
@@ -319,7 +384,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           <div><span>{error ? '上次成功版本' : '数据版本'}</span><code>{overview?.revision ?? '等待读取'}</code></div>
           <div><span>最近读取</span>{lastRead ? lastRead.toLocaleTimeString('zh-CN', { hour12: false }) : '尚无记录'}</div>
         </div>
-        <p>{mock ? '合成任务使用固定演示日期。' : '工作台日期按 Hub 时区显示。'}{overview && ` ${workspaceDate} · ${overview.timezone}`}</p>
+        <p>{mock ? '合成任务使用固定演示日期。' : '工作台日期按 Hub 时区显示。'}{activityDate && ` ${activityDate} · ${overview?.timezone}`} {!mock && overview && `任务清单日期：${overview.date} · ${overview.timezone}`}</p>
         {mock && <div className="scenario-options" role="group" aria-label="切换演示样例">{scenarios.map(item =>
           <button type="button" key={item.value} onClick={() => setScenario(item.value)} aria-pressed={scenario === item.value}>{item.label}</button>)}</div>}
       </details>
@@ -328,8 +393,14 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
         <TaskCalendar active={view === 'calendar'} date={calendarDate} onDate={chooseCalendarDay} onChange={reload}/>
       </div>}
       {source.localWorkspace && overview && reviewOpened && <div hidden={view !== 'review'}>
-        <DailyReview focus={overview?.focus} refreshKey={reviewKey} active={view === 'review'} />
+        <DailyReview tasks={tasks} onAttributionChange={checkpointsChanged} focus={overview?.focus} refreshKey={reviewKey} active={view === 'review'}
+          onDayChange={setReviewDay} onAsk={()=>setAssistantOpen(true)} />
       </div>}
     </main>
+    {source.localWorkspace && assistantDate &&
+      <DayAssistant key={assistantDate} date={assistantDate} open={assistantOpen} onClose={()=>{
+        setAssistantOpen(false);
+        if (window.location.hash === '#assistant') window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
+      }}/>}
   </div>;
 }

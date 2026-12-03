@@ -37,3 +37,11 @@ export function workspaceClock(timezone?: string, withDate = false): Intl.DateTi
   clocks[index] = {timezone, format};
   return format;
 }
+
+/** Experiment feedback records a civil date. Display exactly the precision the user saved. */
+export function reviewEvidenceTime(row: {at:string; id:string; kind:string}, timezone: string, at = row.at) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(at)) return workspaceClock(timezone).format(new Date(at));
+  const planDate = row.kind === 'experiment-plan' && /^\/experiments\/(\d{4}-\d{2}-\d{2})\/plan$/.exec(row.id)?.[1];
+  if (planDate && planDate !== at) return planDate + ' 的计划（' + at + ' 复查）';
+  return at + '（未记时刻）';
+}

@@ -1,3 +1,4 @@
+import { resolveAiAttributions, resolveCheckpointAttributions, type AttributionStore } from './activity-attribution.ts';
 import { deviceTaskLabel } from '../../contracts/device-task-label.ts';
 import { open, readFile, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -6,23 +7,15 @@ import type { CalendarSnapshot } from '../../contracts/calendar.ts';
 import type { DailyOverview } from '../../contracts/daily-overview.ts';
 import { MAX_ACCOMPLISHMENTS, accomplishmentKey, validAccomplishment, validSections, projectStatus, type ProjectPlan, type ProgressConfig, type ProjectStatus } from '../../contracts/project-progress.ts';
 import type { ScreenCheckpoint } from '../../contracts/screen-checkpoint.ts';
-import { paperBrowser, paperIdKey, recordedPaper } from './arxiv-paper.ts';
-import { paperVisitOwner } from './reading-attribution.ts';
+import { paperWindowTitle, paperIdKey, recordedPaper } from './arxiv-paper.ts';
+import type { AiSession } from '../../contracts/focus-review.ts';
+import { resolveCodexConversations } from './codex-conversations.ts';
+import { createConversationSummaries } from './conversation-summary.ts';
+import { addStudyActivities, attributeStudyDiscussions } from './study-discussions.ts';
+import { isStudyTask } from './study-material.ts';
 import { CheckpointError, createCheckpointStore } from './checkpoint-store.ts';
 import { privateJson, privateInput, checkPrivateRequest } from './checkpoint-http.ts';
 import { WriteRequestError } from './write-policy.ts';
-
-// Recognize article-like titles on paper hosts. Author, discovery and search pages are too broad.
-function paperWindowTitle(row: ScreenCheckpoint): string | undefined {
-  if (row.source !== 'automatic' || !paperBrowser(row.appName) || !row.pageTitle) return;
-  const match = /^(.+?)\s+[|｜–—-]\s+(?:alphaXiv|arXiv(?:\.org)?)$/iu.exec(row.pageTitle.trim());
-  if (!match) return;
-  const title = match[1].trim();
-  if (/^(?:search|browse|explore|authors?|搜索|探索|首页|热门|作者)(?:\b|[\s:：]|$)/iu.test(title)) return;
-  const words = title.match(/\p{L}+/gu) ?? [];
-  if (/\[\d{4}\.\d{4,5}(?:v\d+)?\]/u.test(title) || words.length >= 5 ||
-      (/[:：]/u.test(title) && words.length >= 3) || /\p{Script=Han}{10}/u.test(title)) return title;
-}
 
 function addPaperVisits(statuses: ProjectStatus[], overview: DailyOverview, rows: ScreenCheckpoint[], now: number) {
   const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: overview.timezone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
@@ -54,7 +47,7 @@ function addPaperVisits(statuses: ProjectStatus[], overview: DailyOverview, rows
       }
       continue;
     }
-    const owner = row.taskId ? overview.tasks.find(task => task.id === row.taskId) : paperVisitOwner([title,key].filter(Boolean).join(' '), overview.tasks);
+    const owner = row.taskId && overview.tasks.find(task => task.id === row.taskId);
     if (!owner) continue;
     if (paper && key) {
       const documents = byTask.get(owner.id) ?? new Map<string,Paper>();
@@ -101,8 +94,17 @@ function validPlan(plan: ProjectPlan) {
 }
 
 export function createProjectProgress(dataPath: string, checkpoints: ReturnType<typeof createCheckpointStore>, load: () => Promise<DailyOverview>,
-  loadCalendar?: () => Promise<CalendarSnapshot>, now = Date.now) {
+  loadCalendar?: () => Promise<CalendarSnapshot>, now = Date.now,
+  readAi?: (begin:number, end:number, now:number) => Promise<AiSession[]>, attribution?:AttributionStore,
+  summarizeChats = createConversationSummaries()) {
   const filePath = dataPath + '.progress.json';
+  const recordsFor = async (overview: DailyOverview) => resolveCheckpointAttributions((await checkpoints.read()).records,overview.tasks,attribution);
+  async function studySessions(at: number) {
+    // The page reloads progress when the review sees a new answer. Read the
+    // same journal now, with the existing bounded Codex identity index.
+    try { return readAi ? await resolveCodexConversations(await readAi(0,at,at)) : []; }
+    catch { return []; }
+  }
   let writes: Promise<unknown> = Promise.resolve();
   async function read(): Promise<ProgressConfig> {
     try {
@@ -157,7 +159,7 @@ export function createProjectProgress(dataPath: string, checkpoints: ReturnType<
       if (!plan || typeof section !== 'string' || !plan.sections.includes(section) || typeof done !== 'boolean')
         throw new CheckpointError(400,'请选择清单中的步骤。');
       const task = overview.tasks.find(item => item.id === id)!;
-      const evidence = projectStatus(task,{taskId:id, sections:plan.sections},(await checkpoints.read()).records);
+      const evidence = projectStatus(task,{taskId:id, sections:plan.sections},await recordsFor(overview));
       const edits = (plan.stepEdits ?? []).filter(edit => edit.section !== section);
       if (evidence.completed.includes(section) !== done) edits.push({section, done});
       if (edits.length) plan.stepEdits = edits;
@@ -182,12 +184,29 @@ export function createProjectProgress(dataPath: string, checkpoints: ReturnType<
     const planned = otherTasks.filter(task => published.has(task.id));
     return planned.length ? { ...project, calendarReminder: { title: deviceTaskLabel(planned[0]), count: planned.length } } : project;
   }
+  async function statusesFor(overview: DailyOverview, config:ProgressConfig, tasks:DailyOverview['tasks']) {
+    const records = await recordsFor(overview);
+    const statuses = tasks.map(task => projectStatus(task,config.plans.find(p=>p.taskId===task.id),records));
+    const at = now();
+    addPaperVisits(statuses, overview, records, at);
+    if (overview.tasks.some(isStudyTask) || (await attribution?.read())?.size) {
+      const sessions = await resolveAiAttributions(attributeStudyDiscussions(await studySessions(at),overview.tasks,records),overview.tasks,attribution);
+      const taskIds = new Set(statuses.map(s => s.taskId));
+      const related = sessions.filter(s => s.taskId && taskIds.has(s.taskId));
+      const projected = summarizeChats(related,at - 24 * 60 * 60_000);
+      addStudyActivities(statuses,overview.tasks,records,projected.sessions,at);
+    }
+    return statuses;
+  }
   return {
+    readConfig: read,
+    async pinnedTaskId() { return (await read()).pinned; },
     async pinned(overview:DailyOverview) {
       const config = await read();
       const task = overview.tasks.find(t => t.id === config.pinned);
       if (!task) return null;
-      return withCalendarReminder(projectStatus(task,config.plans.find(p=>p.taskId===task.id),(await checkpoints.read()).records), overview);
+      const [project] = await statusesFor(overview,config,[task]);
+      return withCalendarReminder(project,overview);
     },
     async handle(request:IncomingMessage,response:ServerResponse) {
       try {
@@ -201,9 +220,7 @@ export function createProjectProgress(dataPath: string, checkpoints: ReturnType<
           await done;
         }
         const config = await read();
-        const { records } = await checkpoints.read();
-        const statuses = overview.tasks.map(task => projectStatus(task,config.plans.find(p=>p.taskId===task.id),records));
-        addPaperVisits(statuses, overview, records, now());
+        const statuses = await statusesFor(overview,config,overview.tasks);
         const pinned = statuses.findIndex(status => status.taskId === config.pinned);
         if (pinned >= 0) statuses[pinned] = await withCalendarReminder(statuses[pinned], overview);
         privateJson(response,200,{ config, statuses });

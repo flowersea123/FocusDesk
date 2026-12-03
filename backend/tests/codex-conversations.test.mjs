@@ -95,6 +95,26 @@ test('older-than-index journal references resolve by their recorded time; missin
   assert.deepEqual(await resolveCodexConversations(missing,{databasePath:f.databasePath+'.missing'}),missing);
 });
 
+test('desktop choices expose their actual answer and context, including in pre-existing journals with incomplete envelopes', async t => {
+  const f = await fixture(t);
+  f.thread('main','vscode','录制许可');
+  f.turn('main','choice','choice','u');
+  const question = '现在恢复录制吗？', answer = '现在恢复';
+  const payload = [{questionItemId:'PRIVATE TOOL REQUEST',question,answer}];
+  const envelope = '<send_user_message_question_reply>\n' + JSON.stringify(payload) + '\n</send_user_message_question_reply>';
+  f.item('main','choice','u','userMessage',ask(envelope));
+  const [live] = await f.resolve([f.event('main','choice')]);
+  const [old,cut] = await resolveCodexConversations([
+    {appName:'Codex',runId:'old',userExcerpt:envelope},
+    {appName:'Codex',runId:'old-cut',conversationTitle:envelope.slice(0,60),userExcerpt:envelope.slice(0,-12)},
+  ], {databasePath:f.databasePath+'.missing'});
+  assert.equal(live.userExcerpt,'选择：现在恢复（询问：现在恢复录制吗？）');
+  assert.equal(old.userExcerpt,live.userExcerpt);
+  assert.equal(cut.userExcerpt,undefined);
+  assert.equal(cut.conversationTitle,undefined);
+  assert.doesNotMatch(JSON.stringify([live,old,cut]),/PRIVATE|questionItemId|send_user_message/);
+});
+
 test('an established index recovers both evicted identities and the unseen prefix of an oversized append', async t => {
   const f = await fixture(t);
   f.thread('main','vscode','主对话'); f.turn('main','first','first');
@@ -108,4 +128,23 @@ test('an established index recovers both evicted identities and the unseen prefi
   assert.equal(evicted.conversationId,before.conversationId);
   assert.equal(skipped.conversationTitle,'主对话');
   assert.notEqual(skipped.conversationTurnId,evicted.conversationTurnId);
+});
+
+test('desktop continuation IDs resolve only through a unique verified owner and keep public course filenames', async t => {
+  const f = await fixture(t);
+  const stable = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', projected = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  f.thread(stable,'vscode','课程复习');
+  f.state.exec('ALTER TABLE threads ADD COLUMN rollout_path TEXT');
+  f.state.prepare('UPDATE threads SET rollout_path=? WHERE id=?').run('C:\\sessions\\rollout-2026-01-01T00-00-00-' + stable + '_' + projected + '.jsonl',stable);
+  f.turn(stable,'before','before');
+  f.turn(projected,'after','after','user','answer');
+  f.item(projected,'after','user','userMessage',ask('我理解得对吗？'));
+  f.item(projected,'after','answer','agentMessage',answer('参考 :codex-file-citation{path="/Users/private/Parameter Estimation.pdf" purpose="source"}'));
+  const [old,continued] = await f.resolve([f.event(stable,'before'),f.event(projected,'after')]);
+  assert.equal(continued.conversationTitle,'课程复习');
+  assert.equal(continued.conversationId,old.conversationId);
+  assert.equal(continued.userExcerpt,'我理解得对吗？');
+  assert.equal(continued.assistantExcerpt,'参考 《Parameter Estimation.pdf》');
+  f.state.prepare('UPDATE threads SET rollout_path=?').run('/rollout-unrelated_' + projected + '.jsonl');
+  assert.equal((await f.resolve([f.event(projected,'after')]))[0].userExcerpt,undefined);
 });

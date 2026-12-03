@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "scope": {
+    "available": 5,
+    "selected": 4
+  },
+  "days": [
+    {
+      "id": "synthetic-V3",
+      "date": "2026-09-15",
+      "timezone": "Asia/Shanghai",
+      "coverage": {
+        "partial": true
+      },
+      "records": [
+        {
+          "id": "/observations/0",
+          "at": "2026-09-15T09:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "交接备忘",
+          "text": "明天还有一批同结构的 CSV。我在工作电脑上已有 LibreOffice Calc。编号按字符分配，位数不统一。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/1",
+          "at": "2026-09-15T10:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "文本查看器",
+          "text": "在未改动的首次导出 CSV 里检查到两行，编号分别写作 00842 和 842，对应两件不同物品；两行的数量都是可计算的整数。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/2",
+          "at": "2026-09-15T11:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "手动记录",
+          "text": "在表格里按默认方式打开，两个编号都只剩 842，对照时分不清物品。我返回原件补回第一行，又逐行检查同批其余记录。上批同样补过一次。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/3",
+          "at": "2026-09-15T12:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "待办",
+          "text": "下批仍从相同格式原件开始。交付的编号要与源 CSV 逐字符一致，数量列之后还需要求和。 内部留档代号 烟檀盒-STV538。",
+          "ref": "group-1"
+        }
+      ]
+    }
+  ]
+}

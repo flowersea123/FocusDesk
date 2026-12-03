@@ -1,5 +1,6 @@
 import type { Task } from './daily-overview.ts';
-import { validReadingDocument, validReadingPosition, type CheckpointSource, type ReadingPosition, type ScreenCheckpoint } from './screen-checkpoint.ts';
+import { screenActivitySummary } from './visible-topic.ts';
+import { isReaderObservation, validReadingDocument, validReadingPosition, type CheckpointSource, type ReadingPosition, type ScreenCheckpoint } from './screen-checkpoint.ts';
 
 export interface ProjectPlan {
   taskId: string;
@@ -44,6 +45,9 @@ export function accomplishmentKey(text: string): string {
 }
 
 export interface ProjectStatus {
+  /** Most recent explicit next step for this task and its original checkpoint. */
+  nextStep?: { text:string; capturedAt:string; checkpointId:string; source:CheckpointSource };
+  studyActivities?: { at:string; text:string; source:string }[];
   accomplishments?: Accomplishment[];
   /** First unfinished scheduled task to show alongside the pinned project. */
   calendarReminder?: { title: string; count: number };
@@ -63,7 +67,7 @@ export interface ProjectStatus {
   latestPaper?: { id: string; title: string; at: string; position?: ReadingPosition };
   /** Today's paper-like window titles. Observations alone provide no completion percentage. */
   paperVisits?: { date: string; count: number; documents: number; minutes: number[]; recent: { title: string; at: string }[] };
-  latestObservation?: { summary: string; capturedAt: string; source?: CheckpointSource };
+  latestObservation?: { summary: string; capturedAt: string; source?: CheckpointSource; document?: string; via?: 'paper-reader' };
 }
 
 const translations = new Map(Object.entries({
@@ -116,7 +120,7 @@ function readingState(rows: ScreenCheckpoint[], sections: string[]): Pick<Projec
   let position: ProjectStatus['readingPosition'];
 
   for (const row of rows) {
-    if (row.detailSource === 'window-title') continue;
+    if (row.detailSource === 'window-title' || row.activityEvidence?.readingSource === 'visible-topic') continue;
     const doc = documentKey(row.readingDocument);
     const section = row.readingSection;
     const key = section ? sectionKey(section) : '';
@@ -192,8 +196,25 @@ export function projectStatus(task: Task, plan: ProjectPlan | undefined, records
   }
 
   const observation = rows.filter(row => row.detailSource !== 'window-title' && row.summary?.trim()).at(-1);
+  // A window title or an empty observation must not erase yesterday's unfinished action.
+  // Switching to another known document invalidates a next step attached to the old one.
+  let nextStep: ProjectStatus['nextStep'];
+  let nextDocument: string | undefined;
+  for (const row of rows) {
+    if (row.detailSource === 'window-title' || row.activityEvidence?.readingSource === 'visible-topic') continue;
+    const document = (row.paper?.id || row.readingDocument || row.activityEvidence?.title)?.normalize('NFKC').toLowerCase();
+    if (document && nextDocument && document !== nextDocument) nextStep = undefined;
+    if (row.nextStep?.trim()) {
+      nextStep = {text:row.nextStep.trim(),capturedAt:row.capturedAt,checkpointId:row.id,source:row.source ?? 'manual'};
+      nextDocument = document;
+    }
+  }
   const identity = { taskId:task.id, title:task.title, ...(task.device_title ? {deviceTitle:task.device_title} : {}), ...readingState(rows, sections),
-    ...(observation ? {latestObservation:{summary:observation.summary, capturedAt:observation.capturedAt, source:observation.source ?? 'manual'}} : {}) };
+    ...(nextStep && task.status !== 'done' ? {nextStep} : {}),
+    ...(observation ? {latestObservation:{summary:screenActivitySummary(observation), capturedAt:observation.capturedAt, source:observation.source ?? 'manual',
+      ...(isReaderObservation(observation) ? {via:'paper-reader' as const} : {}),
+      ...(observation.activityEvidence?.kind === 'reading' && observation.activityEvidence.readingSource !== 'visible-topic'
+        ? {document:observation.activityEvidence.title} : {})}} : {}) };
   if (sections.length) {
     const completed: string[] = [];
     const remaining: string[] = [];

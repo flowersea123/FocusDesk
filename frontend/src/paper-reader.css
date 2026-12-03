@@ -1,0 +1,36 @@
+.paper-reader-start { width: min(620px, calc(100% - 36px)); max-width: none; margin: 0 auto; padding: clamp(32px, 8vh, 78px) 0 60px; color: #202738; }
+.paper-reader-brand { display: inline-flex; align-items: center; gap: 9px; color: #2456ae; font-size: 22px; font-weight: 650; letter-spacing: -.6px; text-decoration: none; }
+.paper-reader-brand img { width: 30px; height: 30px; }
+.paper-back { display: block; width: fit-content; margin: 32px 0 48px; font-size: 13px; color: #647188; }
+.paper-eyebrow { margin-bottom: 12px; font-size: 12px; letter-spacing: 1px; color: #647188; }
+.paper-reader-start h1 { color: #2456ae; margin: 0 0 32px; font: 500 40px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; letter-spacing: -.5px; }
+.paper-reader-start form { display: grid; gap: 12px; padding: 28px; border: 1px solid #e0e6f1; border-radius: 13px; background: #ffffff; }
+.paper-reader-start label { color: #49617f; font-size: 13px; }
+.paper-reader-start input { width: 100%; padding: 13px 14px; border: 1px solid #d3def0; border-radius: 8px; background: #f8faff; color: #202738; font: inherit; font-size: 14px; }
+.paper-reader-start input::placeholder { color: #647188; }
+.paper-reader-start button { justify-self: start; margin-top: 5px; border: 1px solid #2456ae; border-radius: 8px; padding: 10px 18px; background: #2456ae; color: #f8faff; font-size: 13px; cursor: pointer; }
+.paper-reader-start > p:last-child { margin: 20px 0; font-size: 12px; line-height: 1.9; color: #647188; }
+.paper-reader { display: flex; flex-direction: column; width: 100%; max-width: none; margin: 0; padding: 0; height: 100dvh; color: #202738; background: #f8faff; }
+.paper-reader header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 24px; border-bottom: 1px solid #e0e6f1; background: #f8faff; }
+.paper-reader h1 { flex: 1 1 100%; order: 1; margin: 2px 0 0; color: #2456ae; font: 500 clamp(19px, 2.2vw, 25px)/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; letter-spacing: 0; }
+.paper-reader a { color: #49617f; font-size: 12px; }
+.paper-reader .paper-reader-brand { margin-right: auto; color: #2456ae; font-size: 20px; }
+.paper-reader-controls { display: flex; gap: 12px; align-items: center; color: #647188; font-size: 12px; }
+.paper-reader header button { min-height: 34px; padding: 6px 12px; border: 1px solid #d3def0; border-radius: 7px; background: #ffffff; color: #2456ae; font: inherit; font-size: 12px; cursor: pointer; }
+.paper-reader header button:disabled { opacity: .45; border-style: solid; }
+.paper-reader header small { min-width: 7em; color: #647188; font-size: 11px; }
+.paper-reader [role=alert], .paper-reader-start [role=alert] { margin: 16px 0; color: #a06451; font-size: 13px; }
+.paper-reader > [role=alert] { margin: 12px 24px; }
+.paper-reader a:focus-visible, .paper-reader button:focus-visible, .paper-reader-start :focus-visible { outline: 3px solid #9cbcf0; outline-offset: 3px; }
+.paper-reader-body { flex: 1; position: relative; min-height: 0; }
+.paper-reader-pages { position: absolute; inset: 0; overflow: auto; background: #e9eff8; }
+.paper-reader-pages .pdfViewer { padding: 20px 0; }
+@media (max-width: 650px) {
+  .paper-reader header { gap: 12px; padding: 13px 16px; }
+  .paper-reader h1 { flex-basis: 100%; }
+  .paper-reader header small { flex-basis: 100%; }
+  .paper-reader-controls { margin-left: auto; }
+  .paper-reader-start form { padding: 20px; }
+  .paper-reader-start h1 { font-size: 34px; }
+  .paper-back { margin-bottom: 36px; }
+}

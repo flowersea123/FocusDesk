@@ -7,21 +7,22 @@
 }
 
 :root {
-  --page: #f7f6f2;
+  --page: #fafbff;
   --surface: #ffffff;
-  --ink: #111111;
-  --muted: #777777;
-  --text-muted: #605e58;
-  --line: #d5d3ce;
-  --line-strong: #a19e96;
-  --quiet: #efeee9;
+  --ink: #202738;
+  --muted: #566173;
+  --text-muted: #566173;
+  --line: #dce3ed;
+  --line-strong: #a7b6cd;
+  --quiet: #f0f4fa;
   --red: #e3262e;
   --red-ink: #ab1c24;
   --red-soft: #fff1f0;
   --yellow: #f5c518;
   --yellow-soft: #fff4c7;
-  --accent: var(--red-ink);
-  --radius: 2px;
+  --accent: #2456ae;
+  --accent-soft: #dce9ff;
+  --radius: 8px;
   --grid-gap: clamp(12px, 1.3vw, 19px);
   --panel-padding: clamp(14px, 1.45vw, 22px);
   --body-font: Inter, 'Noto Sans SC', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
@@ -33,11 +34,11 @@
 
 body { min-width: 0; }
 a { color: var(--ink); }
-button, input, textarea, select { accent-color: var(--ink); }
+button, input, textarea, select { accent-color: var(--accent); }
 input, textarea, select { color: var(--ink); background: var(--surface); border-color: var(--line-strong); border-radius: var(--radius); }
 textarea::placeholder, input::placeholder { color: var(--text-muted); }
 :where(button, a, input, textarea, select, summary):focus-visible {
-  outline: 2px solid var(--red-ink);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 .primary-button, .secondary-button, .scenario-options button {
@@ -48,9 +49,9 @@ textarea::placeholder, input::placeholder { color: var(--text-muted); }
   background: var(--surface);
   font-weight: 650;
 }
-.primary-button { background: var(--yellow); }
-.primary-button:not(:disabled):hover { background: var(--yellow-soft); color: var(--ink); }
+.primary-button { background: var(--accent); border-color: var(--accent); color: white; }
+.primary-button:not(:disabled):hover { background: #19468f; color: white; }
 .secondary-button:not(:disabled):hover { background: var(--quiet); }
-.scenario-options button[aria-pressed=true] { background: var(--yellow-soft); }
+.scenario-options button[aria-pressed=true] { background: var(--accent-soft); }
 .error-banner { border: 1px solid var(--red); border-left-width: 4px; background: var(--red-soft); }
 .error-banner strong, .validation-error { color: var(--red-ink); }

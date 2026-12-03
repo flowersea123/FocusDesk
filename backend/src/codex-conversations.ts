@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 type Identity = { thread_id:string; turn_id:string };
 type Turn = Identity & {root_turn_id:string | null; first_user_item_id:string | null; final_agent_item_id:string | null};
-type Thread = {source:string; title:string; name:string};
+type Thread = {id:string; source:string; title:string; name:string};
 type Metadata = {conversationId:string; conversationTurnId?:string; conversationTitle?:string; userExcerpt?:string; assistantExcerpt?:string};
 type Options = {databasePath?:string; statePath?:string};
 type Row = {appName:string; runId:string; from?:string | number; to?:string | number; at?:number};
@@ -63,12 +63,32 @@ function readIndex(db: DatabaseSync, path: string, key: string, wanted: Set<stri
 function optionalQuery(db: DatabaseSync | undefined, sql: string): StatementSync | undefined {
   try {return db?.prepare(sql);} catch {return undefined;}
 }
+export function publicFileCitations(text: string) {
+  // File citations identify course materials. Keep only their filename in the public excerpt.
+  return text.replace(/:codex-file-citation\{[^}]*\bpath="([^"]+)"[^}]*\}/g, (_, path: string) =>
+    '《' + basename(path.replaceAll('\\','/')) + '》').replace(/:codex-file-citation\{[^}]*$/g, '');
+}
 function plainText(input: unknown, limit: number) {
   if (typeof input !== 'string') return '';
   let text = input.trim();
+  if (text.startsWith('<send_user_message_question_reply>')) {
+    // The desktop stores the visible choice in an envelope that also contains internal tool IDs.
+    const payload = /^<send_user_message_question_reply>\s*([\s\S]+?)\s*<\/send_user_message_question_reply>$/u.exec(text);
+    if (!payload) return '';
+    try {
+      const replies:unknown = JSON.parse(payload[1]);
+      if (!Array.isArray(replies)) return '';
+      text = replies.flatMap(row => {
+        if (typeof row?.answer !== 'string' || !row.answer.trim()) return [];
+        const context = typeof row.question === 'string' && row.question.trim() ? '（询问：' + row.question.trim() + '）' : '';
+        return ['选择：' + row.answer.trim() + context];
+      }).join(' ');
+    } catch { return ''; }
+  }
   const request = /(?:^|\n)## My request:\s*/.exec(text);
   if (request) text = text.slice(request.index + request[0].length);
   if (/^\s*(?:<(?:environment_context|permissions\w*|system\w*|developer\w*|subagent\w*|user_instructions|tool_\w*|INSTRUCTIONS|skills_\w*|turn_aborted|analysis|reasoning|image|audio)\b|# (?:Files mentioned by the user|AGENTS\.md)|Message Type:\s*(?:MESSAGE|NEW_TASK|FINAL_ANSWER))/i.test(text)) return '';
+  text = publicFileCitations(text);
   text = text.split(/<oai-mem-citation>|<environment_context>|<subagent_notification>/i)[0]
     .replace(/!?\[[^\]]*\]\((?:data:|file:|\/Users\/|\/home\/|\/private\/|\/var\/)[^)]*\)/gi, '')
     .replace(/data:[^\s]*;base64,[A-Za-z0-9+/=]*/gi, '')
@@ -93,8 +113,12 @@ function reader(db: DatabaseSync, state?: DatabaseSync) {
   // Forked conversations can contain copies with the same turn id. An ambiguous root must not
   // silently attach someone's answer to another conversation.
   const rootQuery = db.prepare('SELECT ' + fields + ' FROM thread_turns WHERE turn_id=? LIMIT 2');
-  const meta = optionalQuery(state,'SELECT substr(source,1,1200) AS source,substr(name,1,200) AS name,substr(title,1,1200) AS title FROM threads WHERE id=?')
-    ?? optionalQuery(state,"SELECT substr(source,1,1200) AS source,'' AS name,substr(title,1,1200) AS title FROM threads WHERE id=?");
+  const meta = optionalQuery(state,'SELECT id,substr(source,1,1200) AS source,substr(name,1,200) AS name,substr(title,1,1200) AS title FROM threads WHERE id=?')
+    ?? optionalQuery(state,"SELECT id,substr(source,1,1200) AS source,'' AS name,substr(title,1,1200) AS title FROM threads WHERE id=?");
+  // A resumed desktop chat can project its turns under a new history UUID.
+  // State retains the stable chat UUID and records both IDs in its rollout basename.
+  const alias = optionalQuery(state,'SELECT id,rollout_path FROM threads WHERE rollout_path GLOB ? LIMIT 2');
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const edge = optionalQuery(state,'SELECT parent_thread_id FROM thread_spawn_edges WHERE child_thread_id=?');
   // Only the two public messages explicitly designated by Codex for a real user turn
   // are eligible. Project text fields in SQLite: image blocks and tool/reasoning
@@ -112,7 +136,20 @@ function reader(db: DatabaseSync, state?: DatabaseSync) {
   const rootCache = new Map<string,Turn | undefined>();
   const summaries = new Map<string,Metadata>();
   function thread(id: string) {
-    if (!threads.has(id)) threads.set(id,meta?.get(id) as Thread | undefined);
+    if (!threads.has(id)) {
+      let info = meta?.get(id) as Thread | undefined;
+      if (!info && uuid.test(id)) {
+        const matches = alias?.all('*_' + id + '.jsonl') ?? [];
+        const row = matches[0];
+        if (matches.length === 1 && typeof row.id === 'string' && uuid.test(row.id) &&
+            typeof row.rollout_path === 'string' &&
+            /^rollout-/.test(basename(row.rollout_path.replaceAll('\\','/'))) &&
+            row.rollout_path.endsWith('-' + row.id + '_' + id + '.jsonl')) {
+          info = meta?.get(row.id) as Thread | undefined;
+        }
+      }
+      threads.set(id,info);
+    }
     return threads.get(id);
   }
   function findRoot(id: string) {
@@ -162,7 +199,7 @@ function reader(db: DatabaseSync, state?: DatabaseSync) {
     const turnKey = codexRunId(root);
     const key = owner + '\0' + (visibleTurn ? turnKey : '');
     if (summaries.has(key)) return summaries.get(key);
-    const result: Metadata = {conversationId:chatId(owner)};
+    const result: Metadata = {conversationId:chatId(details?.id ?? owner)};
     if (visibleTurn) result.conversationTurnId = turnKey;
     const title = plainText(details?.name,100) || plainText(details?.title,100);
     if (title) result.conversationTitle = title;
@@ -177,6 +214,7 @@ function reader(db: DatabaseSync, state?: DatabaseSync) {
         if (text) result.assistantExcerpt = text;
       }
     }
+    if (!result.conversationTitle && result.userExcerpt) result.conversationTitle = plainText(result.userExcerpt,72);
     summaries.set(key,result);
     return result;
   };
@@ -185,6 +223,21 @@ function reader(db: DatabaseSync, state?: DatabaseSync) {
 export async function resolveCodexConversations<T extends Row>(sessions: T[], {
   databasePath = defaultCodexHistory(), statePath = join(dirname(databasePath),'state_5.sqlite'),
 }: Options = {}): Promise<(T & Partial<Metadata>)[]> {
+  // Apply current excerpt cleanup to old stored citations or desktop choices as well.
+  sessions = sessions.map(s => {
+    if (s.appName !== 'Codex') return s;
+    const saved = s as T & Partial<Metadata>;
+    const fields = ['conversationTitle','userExcerpt','assistantExcerpt'] as const;
+    const needsCleanup = fields.filter(field => /:codex-file-citation\{|^\s*<send_user_message_question_reply>/u.test(saved[field] ?? ''));
+    if (!needsCleanup.length) return s;
+    const cleaned = {...saved};
+    for (const field of needsCleanup) {
+      const value = plainText(saved[field],field === 'conversationTitle' ? 100 : 320);
+      if (value) cleaned[field] = value;
+      else delete cleaned[field];
+    }
+    return cleaned;
+  });
   if (!sessions.some(s => s.appName === 'Codex' && /^codex-[a-f0-9]{24}$/.test(s.runId))) return sessions;
   let db: DatabaseSync | undefined, state: DatabaseSync | undefined;
   try {

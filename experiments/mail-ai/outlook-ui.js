@@ -1,8 +1,12 @@
+if (document.body.dataset.mailMode !== 'preview') {
 const byId = id => document.getElementById(id);
 const outlookNotice = byId('outlook-notice');
 const outlookForm = byId('connect-form');
 const setup = byId('app-registration');
+const clientField = byId('client-id');
+const guid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 let submitting = false;
+let manualSync = false;
 let initial = true;
 let statusSerial = 0;
 let lastConnected = false;
@@ -38,8 +42,22 @@ function selectType(type) {
   byId('registration-hint').textContent = option.hint;
   byId('registration-audience').textContent = option.audience;
   byId('registration-ids').textContent = option.ids;
-  byId('outlook-login').textContent = '登录' + option.name;
+  updateLogin();
 }
+function updateLogin() {
+  const ready = guid.test(clientField.value.trim());
+  byId('outlook-login').textContent = ready
+    ? '登录' + accountOptions[outlookForm.elements.accountType.value].name
+    : '设置 Outlook 连接';
+  byId('registration-status').textContent = ready
+    ? '下一步将在 Microsoft 登录并选择邮箱。'
+    : '连接 Outlook 需要部署者提供 Microsoft 应用 ID。试读示例或打开自己的 EML 都不需要它。';
+}
+clientField.addEventListener('input', () => {
+  clientField.removeAttribute('aria-invalid');
+  outlookNotice.textContent = '';
+  updateLogin();
+});
 for (const radio of outlookForm.elements.accountType) {
   radio.addEventListener('change', () => { selectType(radio.value); outlookNotice.textContent = ''; });
 }
@@ -88,27 +106,30 @@ async function refreshOutlook() {
   const ticket = ++statusSerial;
   try {
     const res = await fetch('/api/outlook/status' + (historyLimit === 60 ? '' : '?limit=' + historyLimit), { cache: 'no-store' });
+    if (ticket !== statusSerial) return;
     if (res.status === 404) { byId('outlook').hidden = true; return; }
     const state = await res.json();
     if (!res.ok) throw new Error(state.error || '邮箱状态读取失败。');
     if (ticket !== statusSerial) return;
+    byId('outlook').hidden = false;
+    byId('outlook-retry').hidden = true;
     const sync = state.sync || {};
     const type = configuredType(state);
     connectedType = state.connected ? type : undefined;
     byId('outlook-title').textContent = state.connected ? accountOptions[type].name : '连接 Outlook 邮箱';
     byId('outlook-reconnect').textContent = '重新登录' + accountOptions[type].name;
     byId('outlook-state').textContent = state.connected
-      ? [sync.syncing ? '正在同步' : (phaseLabels[sync.phase] || '已连接'), sync.lastSyncAt && '最近同步 ' + time(sync.lastSyncAt), sync.lastError].filter(Boolean).join(' · ')
+      ? [manualSync || sync.syncing ? '正在同步' : (phaseLabels[sync.phase] || '已连接'), sync.lastSyncAt && '最近同步 ' + time(sync.lastSyncAt), sync.lastError].filter(Boolean).join(' · ')
       : '尚未连接';
     outlookForm.hidden = state.connected;
     byId('outlook-inbox').hidden = !state.connected;
     byId('outlook-reconnect').hidden = !(state.connected && sync.phase === 'error');
     byId('redirect-uri').textContent = state.redirectUri || 'http://localhost:' + location.port + '/auth/callback';
     if (initial || state.connected !== lastConnected) {
-      byId('client-id').value = state.clientId || '';
+      clientField.value = state.clientId || '';
       byId('tenant-id').value = type === 'organization' && state.tenantId !== 'organizations' ? state.tenantId || '' : '';
       selectType(type);
-      setup.open = !state.configured;
+      setup.open = false;
       initial = false;
     }
     if (lastConnected && !state.connected) { mailPlanDrafts.clear(); historyLimit = 60; renderedHistory = ''; }
@@ -116,7 +137,16 @@ async function refreshOutlook() {
     byId('outlook-more').hidden = !(sync.historyCount > (sync.history?.length || 0));
     showHistory(state.connected ? sync.history || [] : []);
   } catch (err) {
+    if (ticket !== statusSerial) return;
+    if (manualSync) {
+      byId('outlook-state').textContent = '正在同步 · 暂时无法读取进度，稍后会再检查。';
+      return;
+    }
     byId('outlook-state').textContent = '状态读取失败 · ' + err.message;
+    byId('outlook').hidden = false;
+    outlookForm.hidden = true;
+    byId('outlook-inbox').hidden = true;
+    byId('outlook-retry').hidden = false;
   }
 }
 async function outlookAction(path, data = {}) {
@@ -125,21 +155,41 @@ async function outlookAction(path, data = {}) {
   if (!response.ok) throw Object.assign(Error(result.error || '操作失败，请重试。'), {current: result.current, planRevision: result.planRevision});
   return result;
 }
-async function act(operation) {
+async function act(operation, { sync = false } = {}) {
   if (submitting) return;
   submitting = true;
+  manualSync = sync;
+  // A status request started before this action must not replace its progress.
+  statusSerial++;
+  if (manualSync) byId('outlook-state').textContent = '正在同步';
   outlookNotice.textContent = '';
-  const buttons = Array.from(byId('outlook').querySelectorAll('button'));
+  const buttons = Array.from(byId('outlook').querySelectorAll('button:not(:disabled)'));
   buttons.forEach(button => { button.disabled = true; });
   try { await operation(); }
   catch (err) { outlookNotice.textContent = err.message; }
-  finally { submitting = false; buttons.forEach(button => { button.disabled = false; }); await refreshOutlook(); }
+  finally {
+    // Discard progress polls still in flight before reading the completed result.
+    statusSerial++;
+    manualSync = false;
+    if (sync) byId('outlook-state').textContent = '正在读取同步结果…';
+    submitting = false;
+    buttons.forEach(button => { button.disabled = false; });
+    await refreshOutlook();
+  }
 }
 outlookForm.addEventListener('submit', event => {
   event.preventDefault();
+  const clientId = clientField.value.trim();
+  if (!guid.test(clientId)) {
+    setup.open = true;
+    clientField.focus();
+    if (clientId) clientField.setAttribute('aria-invalid', 'true');
+    outlookNotice.textContent = clientId
+      ? '请从 Microsoft 应用的「概述」复制完整的客户端 ID，例如 12345678-1234-1234-1234-123456789abc。'
+      : '连接邮箱需要部署者提供的 Microsoft 应用 ID。先试读示例或打开自己的 EML 不需要它。';
+    return;
+  }
   act(async () => {
-    const clientId = byId('client-id').value.trim();
-    if (!clientId) { setup.open = true; byId('client-id').focus(); throw new Error('请先填写应用程序（客户端）ID。'); }
     const accountType = outlookForm.elements.accountType.value;
     const settings = { accountType, clientId };
     if (accountType === 'organization') settings.tenantId = byId('tenant-id').value.trim();
@@ -147,12 +197,13 @@ outlookForm.addEventListener('submit', event => {
     location.assign(authorizationUrl);
   });
 });
+byId('outlook-retry').addEventListener('click', refreshOutlook);
 byId('outlook-reconnect').addEventListener('click', () => act(async () => {
   const { authorizationUrl } = await outlookAction('connect', { accountType: connectedType });
   location.assign(authorizationUrl);
 }));
 byId('outlook-more').addEventListener('click', () => { historyLimit += 60; refreshOutlook(); });
-byId('outlook-sync').addEventListener('click', () => act(() => outlookAction('sync')));
+byId('outlook-sync').addEventListener('click', () => act(() => outlookAction('sync'), { sync: true }));
 byId('outlook-disconnect').addEventListener('click', () => act(() => outlookAction('disconnect')));
 if (location.hash.startsWith('#outlook-error=')) {
   const query = new URLSearchParams(location.hash.slice('#outlook-'.length));
@@ -163,5 +214,7 @@ if (location.hash.startsWith('#outlook-error=')) {
   history.replaceState(null, '', '/');
 }
 refreshOutlook();
-setInterval(() => { if (!document.hidden && !submitting) refreshOutlook(); }, 10_000);
+setInterval(() => { if (!document.hidden && (!submitting || manualSync)) refreshOutlook(); }, 10_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshOutlook(); });
+
+}

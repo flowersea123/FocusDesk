@@ -18,6 +18,10 @@ export function createRecorderHttp(recorder: ReturnType<typeof createForegroundR
       }
       const input = await privateInput(request);
       const { action, taskId } = input;
+      if (action === 'set-capture-mode' && Object.keys(input).every(key => ['action','app','mode'].includes(key))) {
+        privateJson(response, 200, await recorder.setCaptureMode(input.app, input.mode));
+        return;
+      }
       if (Object.keys(input).some(key => key !== 'action' && key !== 'taskId') || !['start', 'start-ai', 'stop', 'target'].includes(action) ||
           ((action === 'stop' || action === 'start-ai') && taskId !== undefined) || (action === 'target' && taskId === undefined) ||
           (taskId != null && (typeof taskId !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(taskId)))) {

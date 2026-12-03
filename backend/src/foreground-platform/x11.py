@@ -8,6 +8,20 @@ import queue
 import re
 import sys
 import threading
+import unicodedata
+
+
+def capture_app_key(raw):
+    """An unrepresentable foreground identity must never reach pixels()."""
+    def valid(text):
+        categories = map(unicodedata.category, text)
+        return 0 < len(text) <= 60 and all(not category.startswith("C") and category not in ("Zl", "Zp")
+                                           for category in categories)
+
+    if not isinstance(raw, str) or not valid(raw):
+        return None
+    key = unicodedata.normalize("NFKC", raw).strip().lower()
+    return key if valid(key) else None
 
 
 def emit(**record):
@@ -122,8 +136,8 @@ class XDesktop:
         if not app_class or len(pid) != 1 or pid[0] == os.getpid() or not isinstance(caption, bytes) or len(caption) > 4096:
             return None
         title = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", caption.decode("utf-8", "strict")).strip()
-        app = app_class[-1].strip()
-        if (not app or len(app) > 128 or not title or self.sensitive.search(" ".join((*app_class, title))) or
+        app = app_class[-1]
+        if (not title or self.sensitive.search(" ".join((*app_class, title))) or
                 self.own_page.search(title) or any(re.fullmatch(r"FocusDesk(?:Capture|Recorder|Host|Hub)?", name, re.I) for name in app_class)):
             return None
         # An X client may omit or misstate a PID, particularly across remote X connections.
@@ -190,7 +204,7 @@ class XDesktop:
             window.composite_unredirect_window(composite.RedirectAutomatic, onerror=XErrors.CatchError())
             self.display.sync()
 
-    def capture(self, lock):
+    def capture(self, lock, rules):
         if not lock.unlocked():
             return None
         first = self.front()
@@ -203,11 +217,20 @@ class XDesktop:
             current = self.front()
             if not current or current[1] != identity:
                 return None
-            image = self.pixels(window)
-            current = self.front()
-            if not image or not current or current[1] != identity or self.changed(window) or not lock.unlocked():
-                return None
             wid, pid, app, title, _, _ = identity
+            app_key = capture_app_key(app)
+            if app_key is None:
+                return None
+            # Rules arrive canonicalized by the Hub, including localized names.
+            mode = rules.get(app_key, "detail")
+            if mode == "skip":
+                return None
+            image = self.pixels(window) if mode == "detail" else None
+            current = self.front()
+            if not current or current[1] != identity or self.changed(window) or not lock.unlocked():
+                return None
+            if not image:
+                return dict(kind="app-only", app=app, reason="policy" if mode == "time-only" else "obscured")
             return dict(image=image, app=app, windowId=f"{pid}/{wid}", pageTitle=title)
         finally:
             window.change_attributes(event_mask=0, onerror=XErrors.CatchError())
@@ -253,13 +276,13 @@ def run_session():
     def allowed():
         return visibility["clear"] and stop.winfo_viewable() and root.state() == "normal"
 
-    def capture(epoch):
+    def capture(epoch, rules):
         desktop = lock = None
         try:
             # Xlib and D-Bus connections belong to this worker only.
             lock = SessionLock()
             desktop = XDesktop()
-            results.put((epoch, desktop.capture(lock), None))
+            results.put((epoch, desktop.capture(lock, rules), None))
         except (NotAvailable, dbus.DBusException, XErrors.ConnectionClosedError):
             results.put((epoch, None, "无法继续核验 X11 桌面或锁屏状态，录制已停止。"))
         except (XErrors.XError, OSError, ValueError):
@@ -275,13 +298,16 @@ def run_session():
     def command(file, mask):
         nonlocal busy
         line = file.readline()
-        if line != "capture\n":
+        try:
+            rules = {row["app"]: row["mode"] for row in json.loads(line)["capture"]}
+        except (ValueError, KeyError, TypeError):
             root.destroy()
-        elif busy or not allowed():
+            return
+        if busy or not allowed():
             emit(type="frame",frame=None)
         else:
             busy = True
-            threading.Thread(target=capture, args=(visibility["epoch"],), daemon=True).start()
+            threading.Thread(target=capture, args=(visibility["epoch"], rules), daemon=True).start()
 
     def poll():
         nonlocal busy

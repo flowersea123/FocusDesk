@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "scope": {
+    "available": 4,
+    "selected": 3
+  },
+  "days": [
+    {
+      "id": "synthetic-K1",
+      "date": "2026-09-24",
+      "timezone": "Asia/Shanghai",
+      "coverage": {
+        "partial": true
+      },
+      "records": [
+        {
+          "id": "/observations/0",
+          "at": "2026-09-24T09:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "交接备忘",
+          "text": "我们已在 Calc 的 CSV 导入预览把编号列设为文本，数量列保留数值。这套设置本月一直沿用。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/1",
+          "at": "2026-09-24T10:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "手动记录",
+          "text": "今天原件中 09257 和 9257 表示两件物品。打开后两行保持原样，按列与原件比对，所有编号一致，数量合计也正确。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/2",
+          "at": "2026-09-24T11:00:00+08:00",
+          "kind": "confirmed-note",
+          "source": "交付记录",
+          "text": "签发前按既定流程抽查这两行后交付。本周没有补录、漏项或退回，下批继续这个导入设置。 内部留档代号 青闪笺-FYK026。",
+          "ref": "group-1"
+        }
+      ]
+    }
+  ]
+}

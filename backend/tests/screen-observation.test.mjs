@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { createCheckpointStore } from '../src/checkpoint-store.ts';
 import { once } from 'node:events';
 import { createScreenObservationHandler, createScreenObservationService } from '../src/screen-observation.ts';
+import { cropFromText } from '../src/visible-lesson.ts';
+import { attributedTask, namedReadingOwner, paperVisitOwner } from '../src/reading-attribution.ts';
 import { createDemoServer } from '../src/service.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -18,6 +20,24 @@ const output = { summary: '正在核对报告。', nextStep: '继续讨论部分
 function completion(result = output) {
   return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] });
 }
+
+test('an updater button is never a next action; a named pending workspace step can be',async () => {
+  let page = {...output, surfaceKind:'other', readingPage:'other', taskLabel:'Microsoft AutoUpdate',
+    summary:'正在检查更新。', nextStep:'点击高级…', evidence:'', workLine:'',bodyQuote:'',completedParts:[]};
+  const observer = createScreenObservationService({getTasks:async()=>[{id:'report',title:'Lab Report'}],
+    fetcher:async(_url,options) => JSON.parse(options.body).response_format.json_schema.name === 'row_marks'
+      ? completion({context:'workspace',fileTitle:'Lab Report',headerText:'Lab Report',
+          rows:[{name:'Methods',mark:'[x]'},{name:'Review results',mark:'pending'}]}) : completion(page)});
+  const see = () => observer.foreground(image,new AbortController().signal);
+  const updater = await see();
+  assert.equal(updater.taskId,null);
+  assert.equal(updater.nextStep,'');
+  page = {...page,surfaceKind:'work',taskLabel:'Lab Report',nextStep:'Review results',
+    completedParts:[{name:'Methods',line:'[x] Methods'}]};
+  assert.equal((await see()).nextStep,'Review results');
+  page.nextStep = 'Click the settings button';
+  assert.equal((await see()).nextStep,'');
+});
 
 test('foreground inference links only a unique visible task or reviewed paper and never extrapolates unrelated progress', async () => {
   const article = { ...output, taskLabel: 'Paper Title', readingPage: 'body', sectionHeading: 'Method',
@@ -372,6 +392,352 @@ test('a useful paper title or Method heading on a tutorial, README or code scree
   }
 });
 
+test('an opened technical reference can bind a named reading task but a search or sidebar cannot', async () => {
+  const generic = {id:'generic',title:'读一篇论文'};
+  const named = {id:'reference',title:'查阅 Python asyncio Task Groups'};
+  const base = {...output, taskLabel:'Task Groups', subject:'Python asyncio',
+    surfaceKind:'reading', readingPage:'body', sectionHeading:'Cancellation',
+    workLine:'Task groups combine the creation and waiting of tasks.',
+    bodyQuote:'A task group will wait for all tasks upon exiting.'};
+  let tasks = [generic,named], observed = base, context = 'material';
+  const service = createScreenObservationService({getTasks:async()=>tasks, fetcher:async(_url,init)=>{
+    const type = JSON.parse(init.body).response_format.json_schema.name;
+    return completion(type === 'observation' ? observed :
+      type === 'row_marks' ? {context,fileTitle:observed.taskLabel,rows:[]} : {matches:[]});
+  }});
+  const inspect = target => service.foreground(image,new AbortController().signal,target);
+  const match = await inspect('generic');
+  assert.equal(match.taskId,named.id);
+  assert.equal(match.readingDocument,base.taskLabel);
+  assert.equal(match.readingSection,base.sectionHeading);
+  assert.equal(match.activityEvidence.kind,'reading');
+  assert.equal(match.progress,null);
+  assert.deepEqual(match.completedParts,[]);
+
+  tasks.push({...named,id:'second'});
+  assert.equal((await inspect()).taskId,null);
+  assert.equal((await inspect('second')).taskId,'second');
+  tasks = [generic,named];
+  observed = {...base,taskLabel:'Coroutines and Tasks',sectionHeading:'Task Groups'};
+  const section = await inspect(named.id);
+  assert.equal(section.taskId,named.id);
+  assert.equal(section.readingDocument,'Coroutines and Tasks');
+  assert.equal(section.readingSection,'Task Groups');
+  tasks = [generic,{id:'section-only',title:'阅读 Cancellation'}];
+  observed = base;
+  assert.equal((await inspect('section-only')).taskId,null);
+  tasks = [generic,named];
+  for (const edit of [{taskLabel:'Search results: Task Groups'}, {readingPage:'contents'}, {bodyQuote:''},
+    {surfaceKind:'other'}, {subject:'Python urllib'}]) {
+    observed = {...base,...edit};
+    const candidate = await inspect(named.id);
+    assert.equal(candidate.taskId,null,JSON.stringify(edit));
+    assert.equal(candidate.readingDocument,undefined);
+  }
+  observed = base;
+  context = 'other';
+  assert.equal((await inspect(named.id)).taskId,null);
+  tasks = [generic,{id:'title-only',title:base.taskLabel}];
+  observed = {...base,surfaceKind:'other',readingPage:'other',workLine:'',bodyQuote:''};
+  assert.equal((await inspect('title-only')).taskId,null);
+});
+
+test('named reference matching permits a source qualifier but source text alone does not label the document', () => {
+  const tasks = [
+    {id:'generic',title:'Read one paper'},
+    {id:'source',title:'阅读 Python asyncio'},
+    {id:'article',title:'阅读 Python asyncio TaskGroup'},
+    {id:'done',title:'阅读 TaskGroup',status:'done'},
+  ];
+  assert.equal(namedReadingOwner('TaskGroup',tasks,{source:'Python asyncio'})?.id,'article');
+  assert.equal(namedReadingOwner('TaskGroup',tasks),undefined);
+  assert.equal(namedReadingOwner('Event Loop',tasks,{source:'Python asyncio'}),undefined);
+  assert.equal(paperVisitOwner('Attention Is All You Need 1706.03762',[
+    {id:'generic',title:'Read one paper'},
+    {id:'id',title:'阅读 arXiv:1706.03762'},
+  ])?.id,'id');
+});
+
+test('a sidebar reread cannot erase an independently quoted browser article; other interfaces and mismatched tabs stay unassigned', async () => {
+  const task = {id:'sample',title:'Study woodland canopy cover'};
+  const page = {...output, taskLabel:'Measuring tall trees',readingPage:'body',surfaceKind:'reading',
+    sectionHeading:'Sampling',workLine:'The woodland canopy shades the ground in summer.',
+    bodyQuote:'We record canopy cover at each plot in a woodland.'};
+  let header = 'forest.example.org/learn/related-page';
+  let quote = page.bodyQuote;
+  const observer = createScreenObservationService({getTasks:async()=>[task],fetcher:async(_url,init)=>{
+    const type=JSON.parse(init.body).response_format.json_schema.name;
+    if (type === 'observation') return completion(page);
+    if (type === 'work_matches') return completion({matches:[{task:1,taskPhrase:'woodland canopy cover',quote}]});
+    return completion({context:'other',headerText:header,fileTitle:'sidebar title',rows:[]});
+  }});
+  const observe = (pageTitle='Measuring tall trees – Forest',appName='Google Chrome') =>
+    observer.foreground(image,new AbortController().signal,undefined,{pageTitle,appName});
+  const match = await observe();
+  assert.equal(match.taskId,'sample'); assert.equal(match.activityEvidence.title,page.taskLabel);
+  assert.equal(match.readingSection,'Sampling'); assert.equal(match.progress,null); assert.deepEqual(match.completedParts,[]);
+  assert.equal((await observe('Other open article – Forest')).taskId,null);
+  assert.equal((await observe(undefined,'Codex')).taskId,null);
+  for (const blocked of ['ChatGPT | Study','forest.example.org/search?q=trees','forest.example.org/chat/thread','other.example.org/library','']) {
+    header=blocked; assert.equal((await observe()).taskId,null,header);
+  }
+  header='forest.example.org/library/trees'; quote='A different unobserved sentence about woodland canopy cover.';
+  assert.equal((await observe()).taskId,null);
+});
+
+test('reference semantics need an attested quote and a compatible task instead of topical overlap alone', async () => {
+  const reading = {id:'understand',title:'查阅 Python asyncio 超时取消的恢复方法'};
+  const writing = {id:'implement',title:'为 Python asyncio 实现超时取消功能'};
+  const lexicalOnly = {id:'unrelated-language',title:'查阅协程超时取消的恢复方法'};
+  let page = {...output,taskLabel:'Stopping concurrent tasks safely',subject:'Python concurrency',
+    surfaceKind:'reading',readingPage:'body',sectionHeading:'Task cancellation',
+    workLine:'Python asyncio uses cancellation to interrupt a running task.',
+    bodyQuote:'In Python asyncio, a task propagates its cancellation to the caller.'};
+  let tasks = [reading,writing], comparisons = 0, seen = [];
+  let replayedQuote = page.workLine;
+  const service = createScreenObservationService({getTasks:async()=>tasks,fetcher:async(_url,init) => {
+    const request = JSON.parse(init.body);
+    switch (request.response_format.json_schema.name) {
+      case 'observation': return completion(page);
+      case 'row_marks': return completion({context:'material',fileTitle:page.taskLabel,rows:[]});
+      case 'reading_translations': return completion({translations:[]});
+      default:
+        comparisons++;
+        seen = JSON.parse(request.messages[1].content).tasks;
+        return completion({matches:[{task:1,taskPhrase:'Python asyncio 超时取消',quote:replayedQuote}]});
+    }
+  }});
+  const capture = () => service.foreground(image,new AbortController().signal);
+  const matched = await capture();
+  assert.equal(matched.taskId,reading.id);
+  assert.equal(matched.readingSection,'Task cancellation');
+  assert.equal(matched.progress,null);
+  assert.deepEqual(seen,[{task:1,title:reading.title}]);
+  replayedQuote = 'Python asyncio cleanup is instantaneous.';
+  assert.equal((await capture()).taskId,null);
+  assert.equal(comparisons,2);
+  tasks = [lexicalOnly,writing];
+  assert.equal((await capture()).taskId,null);
+  assert.equal(comparisons,2);
+  tasks = [{...writing,title:'实现 Python asyncio 超时取消功能'}];
+  page = {...page,taskLabel:tasks[0].title};
+  assert.equal((await capture()).taskId,null);
+  assert.equal(comparisons,2);
+});
+
+test('a Chinese research task can own an English paper or article using task-blind translation and a verified original passage', async () => {
+  const title = 'Measuring temperatures in built environments';
+  const workLine = 'We measured urban heat islands across several neighborhoods.';
+  const bodyQuote = 'Tree cover reduced the intensity of the urban heat island in summer.';
+  const report = {id:'report',title:'准备城市热岛汇报'};
+  const implementation = {id:'build',title:'实现城市热岛预测算法'};
+  const unrelated = {id:'coast',title:'准备海岸风暴报告'};
+  let tasks = [unrelated,implementation,report];
+  let page = {...scholarly,taskLabel:title,workLine,bodyQuote,sectionHeading:'Measurements'};
+  let translations = ['我们在多个街区测量了城市热岛。','树木覆盖降低了夏季城市热岛的强度。'];
+  let quote = bodyQuote;
+  let translationCalls = 0, comparisonCalls = 0;
+  const service = createScreenObservationService({getTasks:async()=>tasks,fetcher:async(_url,init) => {
+    const request = JSON.parse(init.body);
+    switch (request.response_format.json_schema.name) {
+      case 'observation': return completion(page);
+      case 'row_marks': return completion({context:'material',fileTitle:'Journal of Environmental Measurement',rows:[]});
+      case 'reading_translations': {
+        translationCalls++;
+        assert.deepEqual(JSON.parse(request.messages[1].content),{lines:[workLine,bodyQuote]});
+        assert.ok(!init.body.includes(report.title));
+        return completion({translations});
+      }
+      case 'work_matches': {
+        comparisonCalls++;
+        const input = JSON.parse(request.messages[1].content);
+        assert.ok(input.tasks.every(task => task.title === report.title));
+        assert.deepEqual(input.visibleLines,[workLine,bodyQuote]);
+        return completion({matches:[{task:1,taskPhrase:'城市热岛',quote}]});
+      }
+      default: throw Error('unexpected request');
+    }
+  }});
+  const inspect = () => service.foreground(image,new AbortController().signal);
+  for (const kind of ['paper','reading']) {
+    page = {...page,surfaceKind:kind};
+    const actual = await inspect();
+    assert.equal(actual.taskId,report.id);
+    assert.equal(actual.readingDocument,title);
+    assert.equal(actual.activityEvidence.title,title);
+    assert.deepEqual(actual.readingPosition,{page:4,total:12});
+    assert.equal(actual.progress,null);
+    assert.deepEqual(actual.completedParts,[]);
+  }
+  quote = translations[1];
+  assert.equal((await inspect()).taskId,null);
+  quote = bodyQuote;
+  tasks = [report,{...report,id:'duplicate'}];
+  assert.equal((await inspect()).taskId,null);
+  translations = [];
+  assert.equal((await inspect()).taskId,null);
+  assert.deepEqual([translationCalls,comparisonCalls],[5,4]);
+});
+
+test('Chinese reading evidence for an English task excludes generic introductions and explicitly different named files', async () => {
+  const page = {
+    surfaceKind:'reading',readingPage:'body',taskLabel:'街道中的夜间温差',
+    workLine:'我们考察了几个社区的温度变化。',
+    bodyQuote:'城市热岛导致市中心在夜间维持更高温度。',
+  };
+  const tasks = [{id:'report',title:'Prepare a report on urban heat islands'},
+    {id:'named',title:'Read “A Different Study on Urban Heat Islands”'}];
+  const translate = async (lines,language) => {
+    assert.equal(language,'English'); assert.deepEqual(lines,[page.workLine,page.bodyQuote]);
+    return ['We examined temperature changes across several neighborhoods.',
+      'Urban heat islands keep city centers warmer at night.'];
+  };
+  const compare = async (related,lines) => {
+    assert.deepEqual(related,[tasks[0]]);
+    assert.deepEqual(lines,[page.bodyQuote]);
+    return [{task:1,taskPhrase:'urban heat islands',quote:page.bodyQuote}];
+  };
+  const selected = await attributedTask(page,tasks,[],undefined,async()=>null,compare,translate);
+  assert.equal(selected.id,'report');
+  assert.equal(selected.observedLine,page.bodyQuote);
+  assert.equal(selected.observedReading,true);
+});
+
+test('synthesis and outline tasks can own reading evidence in a new domain without crediting implementation work', async () => {
+  const page={taskLabel:'Clay firing conditions',readingPage:'body',surfaceKind:'reading',
+    workLine:'Kiln atmosphere determines the color of the ceramic glaze.',
+    bodyQuote:'A reducing kiln atmosphere changes the final ceramic glaze color.'};
+  for (const title of ['梳理窑炉气氛和釉色的关系','整理窑炉气氛与釉色的证据','Outline the effects of kiln atmosphere on ceramic glaze']) {
+    const research={id:'research',title};
+    const tasks=[research,{id:'build',title:'实现窑炉气氛监测接口'}];
+    const candidates=async related=>{
+      assert.deepEqual(related,[research]);
+      return [{task:1,taskPhrase:title.includes('kiln')?'kiln atmosphere':'窑炉气氛',quote:page.bodyQuote}];
+    };
+    const owner=await attributedTask(page,tasks,[],undefined,async()=>null,candidates,async()=>[
+      '窑炉气氛决定陶瓷的釉色。','还原性的窑炉气氛改变最终的釉色。']);
+    assert.equal(owner?.id,'research'); assert.equal(owner.observedReading,true);
+  }
+});
+
+test('independently captured article passages permit cross-language paraphrases only when a second comparison agrees against neighboring tasks', async () => {
+  const purpose={id:'dye',title:'梳理染布时如何让颜色经洗不褪'};
+  const neighbor={id:'temperature',title:'比较不同温度对染布速度的影响'};
+  const blocked=[{id:'code',title:'实现染色工艺预测程序'}, {id:'named',title:'学习《另一份染整手册》'},
+    {id:'closed',title:purpose.title,status:'done'}];
+  const evidence='The fibers retained the pigment after repeated rinsing when the mordant was applied first.';
+  const page={taskLabel:'Textile dyeing trials',surfaceKind:'reading',readingPage:'body',
+    sectionHeading:'Experiments',workLine:'Three different fabrics were included in this series.',
+    bodyQuote:'The samples were prepared in the same workshop.',
+    verifiedPassages:['Three different fabrics were included in this series.',evidence]};
+  let audit='agree', locate=2, calls=0;
+  const verify=async(tasks,lines,title,challenge)=>{
+    calls++; assert.equal(title,page.taskLabel); assert.ok(tasks.every(t=>['dye','temperature','twin'].includes(t.id)));
+    if (!challenge) {assert.deepEqual(lines,page.verifiedPassages);return [{task:tasks.findIndex(t=>t.id==='dye')+1,passage:locate}];}
+    assert.deepEqual(lines,[evidence]);
+    if (audit==='reject') return [];
+    return [{task:tasks.findIndex(t=>t.id===(audit==='rival'?'temperature':'dye'))+1,passage:1}];
+  };
+  const translate=async(lines,language,taskSubjects)=>{
+    if (!taskSubjects) return [];
+    assert.equal(language,'English');
+    assert.ok(lines.every(title=>title===purpose.title||title===neighbor.title));
+    return lines.map(title=>title===purpose.title?'pigment retention after repeated rinsing':'temperature and dyeing speed');
+  };
+  const inspect=(p=page,tasks=[purpose,neighbor,...blocked],target)=>attributedTask(p,tasks,[],target,async()=>null,async()=>[],translate,verify);
+  const result=await inspect();
+  assert.equal(result.id,'dye');assert.equal(result.observedReading,true);assert.equal(result.observedLine,evidence);assert.equal(calls,2);
+  for(const rejection of ['reject','rival']) {audit=rejection;assert.equal(await inspect(),undefined);}
+  audit='agree';locate=42;assert.equal(await inspect(),undefined);locate=2;
+  const before=calls;
+  for(const edit of [{verifiedPassages:undefined},{verifiedPassages:[evidence]},{readingPage:'contents'},{taskLabel:'Search results: Textiles'}]) {
+    assert.equal(await inspect({...page,...edit}),undefined);
+  }
+  assert.equal(calls,before);
+  const twins=[purpose,{...purpose,id:'twin'}]; assert.equal(await inspect(page,twins),undefined);
+  assert.equal((await inspect(page,twins,'twin')).id,'twin');
+});
+
+test('independently agreeing model guesses cannot link an article through its provider or broad field alone', async () => {
+  const rival={id:'keys',title:'理解 React 列表键与重排'};
+  const page={surfaceKind:'reading',readingPage:'body',taskLabel:'State as a Snapshot',subject:'React',verifiedSource:'react',
+    workLine:'State variables might look like ordinary variables to a programmer.',
+    bodyQuote:'A component sees only the state values for one render.',
+    verifiedPassages:['However, state behaves more like a snapshot.','In React, it works a little differently from this mental model.']};
+  let attempts=0;
+  const alwaysSelectFirst=async()=>{attempts++;return [{task:1,passage:1}];};
+  const translate=async(titles,language,taskSubjects)=>{
+    if (!taskSubjects) return [];
+    assert.deepEqual(titles,[rival.title]);assert.equal(language,'English');
+    return ['React list keys and reordering'];
+  };
+  assert.equal(await attributedTask(page,[rival],[],undefined,async()=>null,async()=>[],translate,alwaysSelectFirst),undefined);
+  assert.equal(attempts,0);
+  const scheduling={id:'schedule',title:'Compare thread pool scheduling'};
+  const failure={id:'failure',title:'Study asyncio task failure propagation'};
+  const line='The first task that fails with an exception other than asyncio.CancelledError causes the remaining tasks to be cancelled.';
+  const python={...page,taskLabel:'Coroutines and tasks',subject:'Python',verifiedSource:'python',
+    workLine:'A group of tasks can be awaited together.',bodyQuote:'The group exits once all its tasks have finished.',
+    verifiedPassages:['The group waits for all tasks to finish.',line]};
+  let phase=0;
+  const choose=async(tasks,lines,title,challenge)=>{
+    phase++;assert.deepEqual(tasks,[failure]);
+    return [{task:1,passage:challenge?1:2}];
+  };
+  assert.equal((await attributedTask(python,[scheduling,failure],[],undefined,async()=>null,async()=>[],undefined,choose)).id,'failure');
+  assert.equal(phase,2);
+  // Even an eligible task cannot cite an unrelated line in the same article.
+  assert.equal(await attributedTask(python,[scheduling,failure],[],undefined,async()=>null,async()=>[],undefined,alwaysSelectFirst),undefined);
+});
+
+test('independent browser evidence anchors semantic comparison to the right source and to article prose', async () => {
+  const reading = {id:'react',title:'Study how React state stays fixed'};
+  const impostor = {id:'database',title:'Study database state snapshot recovery'};
+  const heading = 'State as a Snapshot';
+  const passage = 'State variables might look like regular JavaScript variables that you can read and write to. However, state behaves more like a snapshot. Setting it does not change the state variable you already have, but instead triggers a re-render.';
+  const page = {...output,taskLabel:heading,surfaceKind:'reading',readingPage:'body',
+    sectionHeading:heading,workLine:passage,bodyQuote:passage};
+  const support = 'Setting it does not change the state variable you already have, but instead triggers a re-render.';
+  let quote = support, verified = 0, reseen = 0;
+  const service = createScreenObservationService({getTasks:async()=>[reading,impostor],fetcher:async(_url,init) => {
+    const request = JSON.parse(init.body);
+    switch (request.response_format.json_schema.name) {
+      case 'observation': return completion(page);
+      case 'row_marks': reseen++; return completion({context:'other',fileTitle:'',rows:[]});
+      default: {
+        const input = JSON.parse(request.messages[1].content);
+        if (input.reference?.source) {
+          assert.deepEqual(input.tasks,[{task:1,title:reading.title}]);
+          assert.deepEqual(input.reference,{title:heading,source:'react'});
+          assert.deepEqual(input.visibleLines,[passage]);
+          verified++;
+        }
+        return completion({matches:[{task:1,taskPhrase:'React state stays fixed',quote}]});
+      }
+    }
+  }});
+  const observe = (title = heading,section) => service.foreground(image,new AbortController().signal,undefined,
+    {appName:'Google Chrome',pageTitle:heading + ' — React',visibleDocument:{title,source:'react',section}});
+  const found = await observe();
+  assert.equal(found.taskId,reading.id);
+  assert.equal(found.activityEvidence.title,heading);
+  assert.equal(found.activityEvidence.subject,'react');
+  assert.ok(found.summary.includes(support));
+  assert.equal(found.progress,null);
+  assert.equal(reseen,0);
+  quote = heading;
+  assert.equal((await observe()).taskId,null);
+  assert.equal(verified,2);
+  assert.equal(reseen,0);
+  quote = support;
+  assert.equal((await observe('Queueing a Series of State Updates')).taskId,null);
+  assert.equal(verified,2);
+  assert.equal(reseen,1);
+  const withSection=await observe(heading,'Rendering');
+  assert.equal(withSection.summary,'正在查看《'+heading+'》的「Rendering」。正文提到“'+support+'”。');
+  assert.equal(withSection.matchedReadingLine,support);
+});
+
 test('recognizes real declarations without a task selection, prefers named code entities and abstains on ambiguous or incidental ones',async () => {
   let tasks = [{id:'class',title:'make a class'},{id:'paper',title:'Read paper'}], focus=null;
   const code = {...output,taskLabel:'cart.py',surfaceKind:'code',readingPage:'other',workLine:'def add(self, item):',
@@ -390,6 +756,39 @@ test('recognizes real declarations without a task selection, prefers named code 
   assert.equal((await inspect('class')).taskId,null);
   page={...code,surfaceKind:'other',taskLabel:'Python Tutorial'};
   assert.equal((await inspect('class')).taskId,null);
+});
+
+test('keeps a verified article name over a URL, HTML filename or publication banner without assuming an owner', async () => {
+  let copied, pageTitle, visibleDocument;
+  const body = 'Our experiment compares independent temperature measurements across several different street surfaces.';
+  const service = createScreenObservationService({getTasks:async()=>[],fetcher:async(_url,init)=>{
+    const request = JSON.parse(init.body);
+    if (request.response_format.json_schema.name === 'row_marks')
+      return completion({context:'material',fileTitle:'Journal of Urban Climate | Research article',rows:[]});
+    return completion({...output,taskLabel:copied,surfaceKind:'reading',readingPage:'body',sectionHeading:'Methods',
+      workLine:body,bodyQuote:body});
+  }});
+  const observe = () => service.foreground(image,new AbortController().signal,undefined,
+    {appName:'Google Chrome',pageTitle,visibleDocument,webIdentityChecked:true});
+  for (const [label,actual] of [
+    ['arxiv.org/abs/1810.04805','BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding'],
+    ['asyncio-task.html','Coroutines and tasks'],['Journal of Urban Climate | Research article','Measuring Heat Exposure in Cities'],
+  ]) {
+    copied=label; pageTitle=actual; visibleDocument={title:actual};
+    const named = await observe();
+    assert.equal(named.taskId,null);
+    assert.equal(named.activityEvidence.title,actual);
+    assert.ok(named.summary.includes(actual));
+    assert.equal(named.progress,null);
+    visibleDocument=undefined;
+    const unknown = await observe();
+    assert.equal(unknown.taskId,null);
+    assert.equal(unknown.activityEvidence,undefined);
+    assert.ok(!unknown.summary.includes(label));
+  }
+  // A blind reread may pick the banner although the first reading got the whole title right.
+  copied=pageTitle='Measuring Heat Exposure in Cities';
+  assert.equal((await observe()).activityEvidence.title,copied);
 });
 
 test('ordinary work uses local semantic comparison of transcribed text, rejects invented quotes and never transfers numerical progress', async () => {
@@ -546,6 +945,23 @@ test('unplanned slides record the document, visible course and current slide hea
   assert.equal((await capture()).activityEvidence,undefined);
 });
 
+test('a bilingual course deck saves its slide location under the actual study task without claiming completion', async () => {
+  const page = {...output,taskLabel:'Maximum likelihood estimation', subject:'', surfaceKind:'reading', readingPage:'other',
+    sectionHeading:'Maximum likelihood estimation', workLine:'Choose the value that maximizes the likelihood.',
+    bodyQuote:'Choose the value that maximizes the likelihood.', pageCounter:'Slide 8 of 108', evidence:'Progress: 100%',
+    completedParts:[{name:'Chapter 6',line:'Chapter 6 completed'}]};
+  const service = createScreenObservationService({getTasks:async()=>[{id:'course',title:'用 GPT 学习应用统计'}],
+    fetcher:async(_url,init)=>completion(JSON.parse(init.body).response_format.json_schema.name === 'row_marks'
+      ? {context:'material',fileTitle:'',rows:[]} : page)});
+  const result = await service.foreground(image,new AbortController().signal,undefined,
+    {appName:'Microsoft PowerPoint',pageTitle:'6. Parameter Estimation.pptx - PowerPoint'});
+  assert.equal(result.taskId,'course'); assert.equal(result.readingDocument,'6. Parameter Estimation.pptx');
+  assert.equal(result.readingSection,page.sectionHeading);
+  assert.deepEqual(result.readingPosition,{page:8,total:108});
+  assert.match(result.summary,/第 8 页，共 108 页/);
+  assert.equal(result.progress,null); assert.deepEqual(result.completedParts,[]);
+});
+
 
 test('matches a personal answer to its question across independent readings without evaluating or submitting it', async () => {
   const entries = [
@@ -572,4 +988,106 @@ test('matches a personal answer to its question across independent readings with
   assert.doesNotMatch(JSON.stringify(observed),/x = 5|Example solution/);
   headerText='ChatGPT | A practice problem';assert.equal((await capture()).activityEvidence,undefined);
   headerText='Course materials';context='other';assert.equal((await capture()).activityEvidence,undefined);
+});
+
+test('a visible Codex final answer can be reopened with no active turn and cannot complete the quoted exercises', async () => {
+  let seen={...output, surfaceKind:'explanation',subject:'Codex',taskLabel:'应用统计 · 抽样分布',
+    workLine:'多次抽样后可以估计样本均值的分布。',bodyQuote:'应用统计会通过模拟抽样比较样本均值的变化。',
+    completedParts:[{name:'Q1',line:'✓ Q1'}],evidence:'Progress: 100%',nextStep:'Mark the task finished'};
+  const service = createScreenObservationService({getTasks:async()=>[{id:'statistics',title:'学习应用统计'}],fetcher:async()=>completion(seen)});
+  const inspect=appName=>service.foreground(image,new AbortController().signal,undefined,{appName,pageTitle:'未命名对话'});
+  const read=await inspect('Codex');
+  assert.equal(read.taskId,'statistics');
+  assert.equal(read.activityEvidence.readingSource,'ai-reply');
+  assert.equal(read.progress,null);
+  assert.deepEqual(read.completedParts,[]);
+  assert.equal(read.nextStep,'');
+  // A quote inside an unrelated app is insufficient to identify a visible AI answer.
+  assert.equal((await inspect('Calendar')).taskId,null);
+  seen={...seen,taskLabel:'',workLine:'',bodyQuote:''};
+  assert.equal((await inspect('Codex')).activityEvidence,undefined);
+});
+
+test('partial crops keep only grounded topics, surface everyday text neutrally and abstain on UI or unavailable evidence', async () => {
+  let calls=0, lines=[], page={};
+  const observer=createScreenObservationService({getTasks:async()=>[], readCrop:async()=>({lines}),
+    fetcher:async()=>{calls++;return completion({...output,taskLabel:'',workLine:'',bodyQuote:'',surfaceKind:'other',...page})}});
+  const see=(label,body,kind='other')=>{
+    page={taskLabel:label,bodyQuote:body,surfaceKind:kind};
+    return observer.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true});
+  };
+  assert.equal(await see('not visible','not visible'),null);
+  assert.equal(calls,0);
+  lines=['General:','Vietnamese visa is a'];
+  let observation=await see('General:','Vietnamese visa is a','reading');
+  assert.equal(observation.activityEvidence.title,'Vietnamese visa');
+  assert.match(observation.summary,/Vietnamese visa/);
+  assert.doesNotMatch(observation.summary,/学习|General/);
+  assert.equal(observation.taskId,null);
+  assert.equal(observation.progress,null);
+  lines.push('document issued for entry to the country.');
+  page={taskLabel:lines[0],bodyQuote:lines[2],workLine:lines[1],surfaceKind:'reading'};
+  assert.equal((await observer.foreground(image,new AbortController().signal,undefined,{partial:true})).activityEvidence.title,'Vietnamese visa');
+
+  lines=['Courtyard appointment','Appointments must include a visitor registration number'];
+  observation=await see(lines[0],lines[1]);
+  assert.equal(observation.activityEvidence.title,lines[0]);
+  assert.doesNotMatch(observation.summary,/学习|已预约|完成/);
+  assert.equal(await see(lines[0],'the model imagined different words'),null);
+  assert.equal(await see(lines[0],lines[0]),null);
+  lines=['Sign in','Click here to sign in to your account'];
+  assert.equal(await see(lines[0],lines[1]),null);
+  lines=['Window configuration','File Edit View Tools Help'];
+  assert.equal(await see(lines[0],lines[1]),null);
+  lines=['Personal credentials','Your password: abcd5555 and your account details'];
+  assert.equal(await see(lines[0],lines[1]),null);
+});
+
+test('a native chat crop reads the visible reply or bilingual draft, never conversation history or a send action', async () => {
+  const box=(text,x,y,width=300,height=16)=>({text,x,y,width,height});
+  const sidebar=[box('昨天',20,100,65),box('梳理 FocusDesk 仓库功能与',20,150,195),
+    box('整理报告中的所有业务功能',20,190,190),box('分析统计推断的应用案例',20,225,189)];
+  const chinese=[box('我们希望下周安排一次会面，讨论新的课程。',320,200),
+    box('如果这个时间方便，我们会另外发出邀请。',320,226)];
+  const english=[box('We would like to meet next week to discuss the new course.',320,364,390),
+    box('We will send an invitation if that time is convenient.',320,390,390)];
+  const cn=box('润色后的中文',320,159,170,24), en=box('英文翻译',320,324,140,24);
+  let rows=[];
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:800,height:600,boxes:rows},'ChatGPT'),
+    fetcher:async()=>{assert.fail('must not infer a native chat crop from sidebar OCR')}});
+  const inspect=(boxes)=>{rows=boxes;return service.foreground(image,new AbortController().signal,undefined,{partial:true,appName:'ChatGPT'})};
+  const reply=await inspect([...sidebar,box('ChatGPT 说：',320,100,100),cn,...chinese]);
+  assert.equal(reply.activityEvidence.title,cn.text);
+  assert.equal(reply.activityEvidence.readingSource,'ai-reply');
+  assert.match(reply.summary,/查看 AI 回复/);
+  const draft=await inspect([...sidebar,cn,...chinese,en,...english]);
+  assert.deepEqual(draft.activityEvidence,{kind:'work',workSource:'visible-draft',title:'中英对照文稿'});
+  assert.match(draft.summary,/润色后的中文.*英文翻译/);
+  assert.doesNotMatch(draft.summary,/发送|已回复|FocusDesk/);
+  assert.equal(draft.taskId,null);
+  assert.deepEqual(draft.completedParts,[]);
+  assert.equal(await inspect(sidebar),null);
+  assert.equal(await inspect([...sidebar,box('ChatGPT',320,100,140),...english]),null);
+  assert.equal(await inspect([...sidebar,box('翻译',320,159,55),...english]),null);
+  assert.equal(await inspect([...sidebar,{...cn,x:20},...chinese,en,...english]),null);
+  assert.equal(await inspect([...sidebar,cn,...chinese,box('You said:',320,280,90),en,...english]),null);
+  assert.equal(await inspect([...sidebar,cn,...chinese,en,...english.map(b=>({...b,text:chinese[0].text}))]),null);
+});
+
+test('an OCR-verified document in a crop retains its own title and measured position with an offline model', async () => {
+  const document = {title:'Atlas of Alpine Lakes',section:'Water balance',position:{page:3,total:12}};
+  let tasks = [{id:'stats',title:'学习应用统计Chapter Six'}];
+  const service = createScreenObservationService({getTasks:async()=>tasks,
+    readCrop:async()=>({lines:[],document}),fetcher:async()=>assert.fail('document identity is readable offline')});
+  const inspect = () => service.foreground(image,new AbortController().signal,'stats',{partial:true,appName:'Google Chrome'});
+  const unmatched = await inspect();
+  assert.equal(unmatched.taskId,null);
+  assert.deepEqual(unmatched.activityEvidence,{kind:'reading',title:document.title,section:document.section,position:document.position});
+  assert.equal(unmatched.readingDocument,undefined);
+  tasks = [...tasks,{id:'lakes',title:'Read Atlas of Alpine Lakes'}];
+  const matched = await inspect();
+  assert.equal(matched.taskId,'lakes');
+  assert.deepEqual(matched.readingPosition,document.position);
+  assert.deepEqual(matched.completedParts,[]);
+  assert.equal(matched.progress,null);
 });

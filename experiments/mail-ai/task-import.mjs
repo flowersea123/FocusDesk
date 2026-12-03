@@ -120,6 +120,28 @@ export function validPlanDate(value) {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
+export function mailSentences(text) {
+  return text.split(/\n|(?<=[。！？!?])|(?<=\.)\s+/u).map(line => line.trim()).filter(Boolean);
+}
+
+/** Only suggest a deadline if a single intact sentence establishes it and the rest adds no competing timing or qualification. */
+export function singleBodyDeadline(body, receivedAt) {
+  let found = null;
+  for (const quote of mailSentences(body)) {
+    const dueAt = deriveDeadline(quote, receivedAt);
+    if (dueAt || deriveDeadlineDate(quote, receivedAt)) {
+      if (found) return null;
+      found = {quote, dueAt};
+      continue;
+    }
+    const line = quote.normalize('NFKC');
+    if (uncertain.test(line) || deadline.test(line) || otherDate.test(line) || otherClock.test(line) ||
+        line.match(dateToken) || line.match(timeToken) ||
+        /[?？]|^>|更正|忽略|请等待确认|另行通知|\b(?:disregard|ignore|superseded|correction|unconfirmed|forwarded message|original message)\b/iu.test(line)) return null;
+  }
+  return found;
+}
+
 export const sourceTaskId = sourceKey => 'src-' + createHash('sha256').update(sourceKey).digest('base64url');
 
 /** Append through the same serialized, revision-checked write as the Dashboard. */

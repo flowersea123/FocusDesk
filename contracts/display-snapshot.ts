@@ -194,8 +194,14 @@ export function buildProjectDisplay(project: ProjectStatus, revision: string): D
     text, source: automatic.has(text) ? 'automatic' : 'manual',
   }));
   const reminder = project.calendarReminder;
-  const visible = items.slice(0, reminder ? 4 : 5);
-  const headingY = reading ? 120 : 92;
+  const next = project.nextStep?.text;
+  const startY = reading ? 120 : 92;
+  if (next) {
+    draw('NEXT STEP',18,startY,FONT.bold11,86);
+    draw(devicePart(next) ?? 'See next step on Hub',109,startY,FONT.regular13,270);
+  }
+  const visible = items.slice(0, (reminder ? 4 : 5) - (next ? 1 : 0));
+  const headingY = startY + (next ? 24 : 0);
   draw('COMPLETED',18,headingY,FONT.bold11,364);
   visible.forEach(({text,source},i) => {
     const y = headingY + 28 + i * 23;

@@ -4,7 +4,11 @@
 
 ## 连接个人、学校或工作 Outlook
 
-启动 Hub、模型和下节的本机邮件服务，打开 [Outlook 设置页](http://127.0.0.1:5184/)。已有适配所选账户类型的应用时，可直接复用其公开客户端 ID。
+在本机工作台选择「邮件与待办」。已有独立收件组件时会打开 Outlook；组件未运行时会打开工作台自带的单封试读。日历的「从邮件安排」始终可用于试读一封自己的 EML 或示例、核对原文并选日保存。试读与 Outlook 账号相互独立。[单封试读](http://127.0.0.1:8787/mail/preview) · [Outlook 连接](http://127.0.0.1:8787/mail/connect)
+
+免账号版复用 `trial-server.mjs`、EML 解析、日期核对和日历保存。维护者改动相关源码或页面后，从根目录运行 `node experiments/mail-ai/build-preview.mjs` 更新可离线分发的资源，使用 `--check` 核对。构建工具读取前端与邮件组件各自锁定的开发依赖；使用便携 Hub 时无需安装这些依赖。
+
+部署者可在启动邮件服务前设置公开的 `FOCUSDESK_OUTLOOK_CLIENT_ID` 和 `FOCUSDESK_OUTLOOK_TENANT_ID`。个人账户的租户值使用 `consumers`，学校或工作单租户填实际租户 ID，多租户组织应用可填 `organizations`。部署者须持有支持相应账号类型、已登记回调地址的 Microsoft 应用。预设或已成功保存的应用会在登录页自动使用，用户只需点击登录。已有其他公开客户端 ID 时，可以在「应用连接设置」中修改。
 
 1. 在 Microsoft Entra「应用注册」中选择或注册 FocusDesk。个人 Outlook 或 Hotmail 邮箱选择「仅限个人 Microsoft 帐户」，也可以用同时支持组织与个人账号的应用。学校单租户应用选择「仅此组织目录中的帐户」。注册应用的目录决定由谁管理该应用。[微软应用注册说明](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
 2. 在应用的「身份验证」中添加「移动和桌面应用程序」平台，登记本机页给出的完整重定向 URI，默认是 `http://localhost:5184/auth/callback`。采用公开客户端的授权码流程与 PKCE。[微软桌面应用配置](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration)
@@ -87,3 +91,5 @@ node experiments/mail-ai/evaluation/run.mjs .cache/mail-second-results.json seco
 ```
 
 第一条验证不需要账号或模型。后两条使用正在运行的真实本地模型，输入是仓库自带的合成邮件和截图。选定输出文件的上级目录需已存在。
+
+使用 Playwright 和 Chromium 的开发者可运行 `node experiments/mail-ai/evaluation/onboarding.mjs` 复测首次绑定、模拟授权、失败重试与离线试读。脚本默认使用已安装的 `playwright` 包；`FOCUSDESK_PLAYWRIGHT_MODULE` 可指向已有安装的入口文件，`FOCUSDESK_CHROME` 可指向本机 Chromium 可执行文件。浏览器使用临时配置，页面请求仅允许访问这次测试的本机服务。

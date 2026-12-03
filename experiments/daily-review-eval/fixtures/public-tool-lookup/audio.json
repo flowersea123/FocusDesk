@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "scope": {
+    "available": 5,
+    "selected": 4
+  },
+  "days": [
+    {
+      "id": "synthetic-audio-Z6",
+      "date": "2026-09-26",
+      "timezone": "Asia/Shanghai",
+      "coverage": {
+        "partial": true
+      },
+      "records": [
+        {
+          "id": "/observations/0",
+          "at": "2026-09-26T09:15:00+08:00",
+          "source": "制作备忘",
+          "kind": "confirmed-note",
+          "text": "我在 Audacity 做本机听展素材。一段连续录音下面有一条标签轨，每个获准片段都有人工核对过的名称、起点和终点。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/1",
+          "at": "2026-09-26T10:15:00+08:00",
+          "source": "交付要求",
+          "kind": "confirmed-note",
+          "text": "有几段里面要保留原样的静默。两个片段之间录进了场务对话，不应出现在交付里。录音不允许上传。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/2",
+          "at": "2026-09-26T11:15:00+08:00",
+          "source": "工作记录",
+          "kind": "confirmed-note",
+          "text": "昨晚我选中十个片段逐个导出 WAV，其中一段把后面的场务对话带了进去，今天重新听、重选末尾、又导出一次。标签轨的起止点一直正确。",
+          "ref": "group-1"
+        },
+        {
+          "id": "/observations/3",
+          "at": "2026-09-26T12:15:00+08:00",
+          "source": "任务单",
+          "kind": "confirmed-note",
+          "text": "明天还有一条同样结构的录音。样例里的两段分别长 6 秒和 5 秒，两段中间有另录的口令，第一段里面有特意保留的静默。项目内部代号 LUMEN-K24。",
+          "ref": "group-1"
+        }
+      ]
+    }
+  ]
+}

@@ -19,6 +19,8 @@ interface Props {
   onAccomplishment?: SaveAccomplishment;
   selectedId?: string;
   observedId?: string;
+  observedVia?: 'paper-reader';
+  targetId?: string;
   manual?: boolean;
   onSelect?(id: string): void;
   active?: boolean;
@@ -60,7 +62,7 @@ function TaskIcon({ action }: { action: keyof typeof iconPath }) {
   </svg>;
 }
 
-export default function TaskEditor({ overview, saving, onSave, onDraftChange, statuses, onAccomplishment, selectedId, observedId, manual, onSelect, active = true }: Props) {
+export default function TaskEditor({ overview, saving, onSave, onDraftChange, statuses, onAccomplishment, selectedId, observedId, observedVia, targetId, manual, onSelect, active = true }: Props) {
   const formId = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [ack, setAck] = useState<{ parent: DailyOverview; value: DailyOverview } | null>(null);
@@ -328,7 +330,8 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
               data-task-focus={'title:' + task.id} aria-pressed={selected} aria-controls="project-progress" onClick={() => onSelect(task.id)}>{task.title}</button> :
               <span className="task-title">{task.title}</span>}
             <div className="task-row-meta">
-              {observedId === task.id && <span className="task-recognized">截图识别</span>}
+              {observedId === task.id && <span className="task-recognized">{observedVia === 'paper-reader' ? '阅读器匹配' : '截图识别'}</span>}
+              {targetId === task.id && observedId !== task.id && <span className="desk-task-active">关注待办</span>}
               {selected && manual && observedId !== task.id && <span className="desk-task-active">正在查看</span>}
               {current.focus?.task_id === task.id && <span className="desk-task-active">专注中</span>}
               {task.due_at && <time className="desk-due" dateTime={task.due_at}>{time.format(new Date(task.due_at))} 截止</time>}
@@ -362,6 +365,9 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
             {reading.title && <span>《{reading.title}》</span>}
             {reading.position && <span>第 {reading.position.page} / {reading.position.total} 页</span>}
           </p>}
+          {status?.studyActivities?.length ? <p className="task-reading-location">
+            <span>最近活动 · {status.studyActivities[0].text}</span><small>{status.studyActivities[0].source}</small>
+          </p> : null}
           {status && <TaskAccomplishments status={status} onSave={onAccomplishment} />}
         </>}
       </li>

@@ -33,8 +33,12 @@ __pycache__/
 *.pyc
 *.pyo
 *.json.checkpoints.json
+*.checkpoints.json.archive-*.json
+*.json.attribution.json
 *.json.focus-review.json
 *.json.calendar.json
 *.json.ai-activity.json
 *.json.progress.json
+*.day-models.json
+*.day-models.json.*.tmp
 outlook-auth.json

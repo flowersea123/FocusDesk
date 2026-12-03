@@ -152,7 +152,8 @@ export function ScreenObservation({ tasks, onSave }: Props) {
       <details><summary>对照本次截图</summary><img alt="本次截图，请核对模型读出的进度与完成部分" src={draft.jpg} /></details>
       <label className="so-field">工作摘要<textarea value={draft.result.summary} maxLength={500} disabled={saving}
         onChange={event => change({ result: { ...draft.result, summary: event.target.value } })} /></label>
-      <label className="so-field">下一步<textarea value={draft.result.nextStep} maxLength={350} disabled={saving}
+      <label className="so-field">下一步 <small>如需在英文电子屏上显示，可填写「中文 | 英文短句」</small>
+        <textarea value={draft.result.nextStep} maxLength={350} disabled={saving}
         onChange={event => change({ result: { ...draft.result, nextStep: event.target.value } })} /></label>
       {draft.taskId && <label className="so-field">阅读书签 <small>当前打开的论文章节，可留空</small>
         <input value={draft.result.readingSection ?? ''} maxLength={64} disabled={saving}

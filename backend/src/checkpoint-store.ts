@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { open, readFile, rename, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { validActivityEvidence, validArxivPaper, validReadingDocument, validReadingPosition, validReadingSection, type ScreenCheckpoint, type CheckpointHistory } from '../../contracts/screen-checkpoint.ts';
+import { attributedStudyRecords, materialWindowTitle } from './study-material.ts';
+import type { ObservationTask } from './reading-attribution.ts';
 
 export const CHECKPOINT_LIMIT = 1000;
 export class CheckpointError extends Error {
@@ -8,7 +10,7 @@ export class CheckpointError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 export class CheckpointCapacityError extends CheckpointError {
-  constructor() { super(409, '检查点已满，请先移除不再需要的记录。'); }
+  constructor() { super(409, '检查点已满，请在屏幕记录中预览并归档较早的自动记录，或移除不再需要的记录。'); }
 }
 function inputError(): never { throw new CheckpointError(400, '检查点格式无效，请检查时间、摘要和进度依据。'); }
 function text(value: unknown, limit: number, optional = false): string {
@@ -26,19 +28,29 @@ function parseRecord(row: Partial<ScreenCheckpoint>): ScreenCheckpoint {
   const appName = row.appName === undefined ? undefined : text(row.appName, 120);
   const pageTitle = row.pageTitle === undefined ? undefined : text(row.pageTitle, 320);
   if (row.paper !== undefined && (source !== 'automatic' || !appName || !validArxivPaper(row.paper))) inputError();
+  if (row.paperTitleContradicted !== undefined &&
+      (row.paperTitleContradicted !== true || source !== 'automatic' || !appName || row.paper)) inputError();
   const paper = row.paper && { id:row.paper.id.toLowerCase(), view:row.paper.view,
     ...(row.paper.title ? {title:row.paper.title.trim()} : {}),
     ...(row.paper.position ? {position:{page:row.paper.position.page,total:row.paper.position.total}} : {}) };
   const activity = row.activityEvidence;
   if (activity !== undefined && (source !== 'automatic' || !appName || row.detailSource || !validActivityEvidence(activity))) inputError();
+  if ((activity?.readingSource === 'visible-topic' || activity?.workSource) && row.nextStep) inputError();
+  if ((activity?.readingSource || activity?.workSource) && (row.progress || row.completedParts?.length || row.readingConfirmed ||
+      row.readingDocument || row.readingPosition || row.readingSection || row.paper)) inputError();
   const activityEvidence = activity && {kind:activity.kind, title:activity.title.trim(),
+    ...(activity.readingSource ? {readingSource:activity.readingSource} : {}),
+    ...(activity.workSource ? {workSource:activity.workSource} : {}),
     ...(activity.subject ? {subject:activity.subject.trim()} : {}), ...(activity.section ? {section:activity.section.trim()} : {}),
+    ...(activity.position ? {position:{page:activity.position.page,total:activity.position.total}} : {}),
     ...(activity.answeredItems ? {answeredItems:[...new Set(activity.answeredItems.map(item => item.trim()))]} : {}),
     ...(activity.completedItems ? {completedItems:[...new Set(activity.completedItems.map(item => item.trim()))]} : {})};
   if (pageTitle && (!appName || [...pageTitle].length > 160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(pageTitle))) inputError();
   if ((source !== 'manual' && source !== 'automatic') || (appName && (source !== 'automatic' || /\p{Cc}/u.test(appName))) ||
       (source === 'automatic' && !row.taskId && !appName)) inputError();
-  if (row.detailSource !== undefined && (row.detailSource !== 'window-title' || !appName || row.taskId !== null || row.nextStep)) inputError();
+  if (row.detailSource !== undefined && (row.detailSource !== 'window-title' || !appName || row.nextStep || row.progress ||
+    row.readingDocument || row.readingSection || row.readingPosition || row.completedParts?.length ||
+    (row.taskId !== null && !materialWindowTitle(pageTitle,appName)))) inputError();
   if (typeof row.capturedAt !== 'string' || !Number.isFinite(Date.parse(row.capturedAt)) ||
       new Date(row.capturedAt).toISOString() !== row.capturedAt) inputError();
   if (row.taskId !== null && (typeof row.taskId !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(row.taskId))) inputError();
@@ -54,8 +66,9 @@ function parseRecord(row: Partial<ScreenCheckpoint>): ScreenCheckpoint {
   if (row.readingSection !== undefined && (!row.taskId || !validReadingSection(row.readingSection))) inputError();
   if (row.readingPosition !== undefined && (!row.taskId || !validReadingDocument(row.readingDocument) || !validReadingPosition(row.readingPosition))) inputError();
   if (row.readingDocument !== undefined && ((!row.readingSection && !row.readingPosition) || !validReadingDocument(row.readingDocument))) inputError();
-  if (row.readingConfirmed !== undefined && (row.readingConfirmed !== true || !row.readingSection)) inputError();
+  if (row.readingConfirmed !== undefined && (row.readingConfirmed !== true || (!row.readingSection && !row.activityEvidence?.section))) inputError();
   return { completedParts, source, ...(appName ? {appName} : {}), ...(pageTitle ? {pageTitle} : {}), ...(paper ? {paper} : {}),
+    ...(row.paperTitleContradicted ? {paperTitleContradicted:true} : {}),
     ...(activityEvidence ? {activityEvidence} : {}), ...(row.detailSource ? {detailSource:row.detailSource} : {}),
     ...(row.readingSection ? {readingSection:row.readingSection.trim()} : {}),
     ...(row.readingDocument ? {readingDocument:row.readingDocument.trim()} : {}),
@@ -71,27 +84,102 @@ export function createCheckpointStore(dataPath: string) {
     tail = pending.then(() => {}, () => {});
     return pending;
   }
-  async function read(): Promise<CheckpointHistory> {
+  type Active = { records: ScreenCheckpoint[]; archives: string[] };
+  const batchId = /^[0-9a-f]{64}$/;
+  function batchFile(key: string) { return filename + '.archive-' + key + '.json'; }
+  async function readActive(): Promise<Active> {
     try {
       const raw = JSON.parse(await readFile(filename, 'utf8'));
-      if (raw.version !== 1 || !Array.isArray(raw.records) || raw.records.length > CHECKPOINT_LIMIT) throw new Error('format');
-      return { records: raw.records.map(parseRecord) };
+      const archives = raw.archives ?? [];
+      if (raw.version !== 1 || !Array.isArray(raw.records) || raw.records.length > CHECKPOINT_LIMIT ||
+          !Array.isArray(archives) || archives.some(key => typeof key !== 'string' || !batchId.test(key)) ||
+          new Set(archives).size !== archives.length) throw new Error('format');
+      return {records:raw.records.map(parseRecord),archives};
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { records: [] };
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {records:[],archives:[]};
       throw new CheckpointError(503, '无法读取本机检查点。请检查任务数据目录。');
     }
   }
-  async function persist(state: CheckpointHistory) {
-    const temp = filename + '.' + randomUUID() + '.tmp';
+  const cache = new Map<string,{version:string; records:ScreenCheckpoint[]}>();
+  async function archived(key: string) {
+    try {
+      const path = batchFile(key), info = await stat(path, {bigint:true});
+      const version = [info.ino,info.mtimeNs,info.size].join('/');
+      const saved = cache.get(key);
+      if (saved?.version === version) return saved.records;
+      const raw = JSON.parse(await readFile(path,'utf8'));
+      if (raw.version !== 1 || !Array.isArray(raw.records) || raw.records.length > CHECKPOINT_LIMIT) throw Error();
+      const records:ScreenCheckpoint[] = raw.records.map(parseRecord);
+      cache.set(key,{version,records});
+      if (cache.size > 12) cache.delete(cache.keys().next().value!);
+      return records;
+    } catch { throw new CheckpointError(503,'无法读取一批已归档记录，请检查本机数据目录。'); }
+  }
+  async function read(): Promise<CheckpointHistory> {
+    const state = await readActive();
+    if (!state.archives.length) return {records:state.records};
+    const past = await Promise.all(state.archives.map(archived));
+    return {records:[...past.flat(), ...state.records].sort((a,b)=>a.capturedAt.localeCompare(b.capturedAt))};
+  }
+  async function write(path: string, data: object) {
+    const temp = path + '.' + randomUUID() + '.tmp';
     try {
       const file = await open(temp, 'wx', 0o600);
-      try { await file.writeFile(JSON.stringify({ version: 1, ...state })); await file.sync(); } finally { await file.close(); }
-      await rename(temp, filename);
+      try { await file.writeFile(JSON.stringify({version:1,...data})); await file.sync(); } finally { await file.close(); }
+      await rename(temp,path);
     } catch { throw new CheckpointError(503, '检查点未能保存，请检查本机磁盘后重试。'); }
-    finally { await rm(temp, { force: true }).catch(() => {}); }
+    finally { await rm(temp,{force:true}).catch(()=>{}); }
+  }
+  function persist(state:Active) {
+    return write(filename,{records:state.records,...(state.archives.length ? {archives:state.archives} : {})});
+  }
+  async function location(state:Active, id:string) {
+    const active = state.records.findIndex(row=>row.id===id);
+    if (active>=0) return {records:state.records,index:active,save:()=>persist(state)};
+    for (const key of state.archives) {
+      const records = await archived(key);
+      const index = records.findIndex(row=>row.id===id);
+      if (index>=0) {
+        const copy = [...records];
+        return {records:copy,index,save:()=>write(batchFile(key),{records:copy})};
+      }
+    }
+  }
+  function candidates(state:Active, protectedIds:ReadonlySet<string>, pinned:string|null, tasks:readonly ObservationTask[], project:typeof attributedStudyRecords) {
+    const rows = [...state.records].sort((a,b)=>a.capturedAt.localeCompare(b.capturedAt)||a.id.localeCompare(b.id));
+    const projected = project(rows,tasks);
+    const last = new Map<string,string>();
+    for (const row of projected) if (row.taskId) last.set(row.taskId,row.id);
+    const eligible = new Set(projected.filter(row=>row.source==='automatic' && !row.readingConfirmed &&
+      !protectedIds.has(row.id) && (!row.taskId || (row.taskId!==pinned && last.get(row.taskId)!==row.id))).map(row=>row.id));
+    return rows.filter(row=>eligible.has(row.id)).slice(0,100);
+  }
+  function digest(rows:ScreenCheckpoint[]) {
+    return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
   }
   return {
     read: () => serial(read),
+    history: () => serial(async () => {
+      const state=await readActive();
+      const past=(await Promise.all(state.archives.map(archived))).flat();
+      return {records:[...state.records,...past],capacity:{used:state.records.length,limit:CHECKPOINT_LIMIT,archived:past.length}};
+    }),
+    previewArchive: (protectedIds:ReadonlySet<string>, pinned:string|null, tasks:readonly ObservationTask[], project = attributedStudyRecords) => serial(async () => {
+      const rows=candidates(await readActive(),protectedIds,pinned,tasks,project);
+      return {key:digest(rows),count:rows.length,firstAt:rows[0]?.capturedAt,lastAt:rows.at(-1)?.capturedAt,
+        examples:rows.slice(0,3).map(row=>({at:row.capturedAt,summary:row.summary}))};
+    }),
+    archive: (key:unknown, protectedIds:ReadonlySet<string>, pinned:string|null, tasks:readonly ObservationTask[], project = attributedStudyRecords) => serial(async () => {
+      if (typeof key!=='string' || !batchId.test(key)) throw new CheckpointError(400,'请先预览归档记录。');
+      const state=await readActive();
+      if (state.archives.includes(key)) return;
+      const rows=candidates(state,protectedIds,pinned,tasks,project);
+      if (!rows.length || key!==digest(rows)) throw new CheckpointError(409,'记录已有变化，请重新预览归档。');
+      const ids=new Set(rows.map(row=>row.id));
+      // The batch is durable before the atomic switch. A retry after interruption reuses its name.
+      await write(batchFile(key),{records:rows});
+      await persist({records:state.records.filter(row=>!ids.has(row.id)), archives:[...state.archives,key]});
+    }),
     reviewedDocuments(taskId: string) {
       return serial(async () => {
         const { records } = await read();
@@ -103,8 +191,9 @@ export function createCheckpointStore(dataPath: string) {
       if (record.readingConfirmed) inputError();
       return serial(async () => {
         signal?.throwIfAborted();
-        const state = await read();
-        const existing = state.records.find(row => row.id === record.id);
+        const state = await readActive();
+        const found = await location(state,record.id);
+        const existing = found?.records[found.index];
         if (existing) {
           const savedObservation = { ...existing };
           delete savedObservation.readingConfirmed;
@@ -117,26 +206,32 @@ export function createCheckpointStore(dataPath: string) {
         await persist(state);
       });
     },
-    confirmReading(value: unknown, section: unknown) {
+    confirmReading(value: unknown, section: unknown, tasks: readonly ObservationTask[] = [],
+      project?: (record:ScreenCheckpoint)=>ScreenCheckpoint) {
       const id = checkpointId(value);
       if (!validReadingSection(section)) inputError();
       return serial(async () => {
-        const state = await read();
-        const row = state.records.find(item => item.id === id);
-        if (!row || row.readingSection !== section) throw new CheckpointError(409, '阅读书签已变化，请重新载入。');
+        const found = await location(await readActive(),id);
+        const original = found?.records[found.index];
+        const row = original && (project ? project(original) : attributedStudyRecords([original],tasks)[0]);
+        if (!found || !row || !row.taskId || row.readingSection !== section) throw new CheckpointError(409, '阅读书签已变化，请重新载入。');
         if (!row.readingConfirmed) {
-          row.readingConfirmed = true;
-          await persist(state);
+          // A derived manual owner lives in its own reversible history. Confirm the
+          // evidence without overwriting the record that undo should recover.
+          const saved = row.attribution?.manual ? original! : row;
+          const {attribution: ignored, ...raw} = saved;
+          found.records[found.index] = {...raw, readingConfirmed:true};
+          await found.save();
         }
       });
     },
     remove(value: unknown) {
       const id = checkpointId(value);
       return serial(async () => {
-        const state = await read();
-        if (state.records.some(row => row.id === id)) {
-          state.records = state.records.filter(row => row.id !== id);
-          await persist(state);
+        const found = await location(await readActive(),id);
+        if (found) {
+          found.records.splice(found.index,1);
+          await found.save();
         }
       });
     },

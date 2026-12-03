@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { openFictionHub, fiction } from '../../experiments/day-assistant/fixture.mjs';
+
+test('model selection, generic connection test, private day, citations and legacy clients share the normal Hub route',async t=>{
+  const calls=[], memberCalls=[];
+  const gateway=createServer(async(req,res)=>{
+    const parts=[]; for await(const chunk of req) parts.push(chunk);
+    const body=JSON.parse(Buffer.concat(parts).toString());
+    const prompt=body.contents[0].parts[0].text;
+    calls.push({url:req.url,authorized:req.headers['x-goog-api-key']==='fiction-only',prompt});
+    const dossier=JSON.parse(prompt.split('DAY_DOSSIER_JSON:')[1].split('CONVERSATION_HISTORY_JSON:')[0].trim());
+    const ids=dossier.pages.flatMap(p=>p.evidence??[]).map(e=>e.id);
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({paragraphs:[{text:'虚构答复',sourceIds:ids.slice(0,1)}]})}]}}]}));
+  });
+  gateway.listen(0,'127.0.0.1');await once(gateway,'listening');
+  t.after(()=>new Promise(done=>gateway.close(done)));
+  const hub=await openFictionHub({model:async input=>{memberCalls.push(input.question);return {paragraphs:[{text:'会员示例',sourceIds:[]}]};}});
+  t.after(()=>hub.close());
+  const base=hub.origin+'/api/v1/day-assistant';
+  const request=(path,method,body)=>fetch(base+path,{method,headers:{origin:hub.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const original=await (await fetch(base+'/models')).json();
+  assert.equal(calls.length,0);
+  const configured=await request('/models','PUT',{id:'gemini',revision:original.revision,provider:'gemini',baseUrl:'http://127.0.0.1:'+gateway.address().port,model:'gemini-fiction',label:'虚构测试',apiKey:'fiction-only'});
+  assert.equal(configured.status,200);const state=await configured.json();
+  assert.equal(calls.length,0); assert.ok(!JSON.stringify(state).includes('fiction-only'));
+  assert.equal((await request('/models/test','POST',{revision:state.revision,id:'gemini'})).status,200);
+  assert.equal(calls[0].url,'/v1beta/models/gemini-fiction:generateContent');assert.equal(calls[0].authorized,true);
+  assert.ok(calls[0].prompt.includes('connection-test'));assert.ok(!calls[0].prompt.includes(fiction.date));
+  const question={date:fiction.date,question:'合成回顾',history:[]};
+  assert.equal((await request('','POST',{...question,modelRevision:original.revision})).status,409);
+  assert.equal(calls.length,1);
+  const answer=await request('','POST',{...question,modelRevision:state.revision});assert.equal(answer.status,200);
+  const result=await answer.json();assert.equal(result.paragraphs[0].sourceIds[0],result.sources[0].id);
+  assert.ok(calls[1].prompt.includes(fiction.date));assert.equal(memberCalls.length,0);
+  assert.equal((await request('','POST',question)).status,200);
+  assert.equal(calls.length,2);assert.deepEqual(memberCalls,['合成回顾']);
+  const hostile=await fetch(base+'/models',{headers:{origin:'https://fiction.example'}});
+  assert.equal(hostile.status,403);
+});
