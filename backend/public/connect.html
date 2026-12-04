@@ -5,8 +5,8 @@
   <title>FocusDesk · Device Setup</title>
   <style>
 :root {
-      --page:#f7f6f2; --surface:#fff; --ink:#111; --muted:#605e58; --line:#d5d3ce;
-      --red:#e3262e; --red-ink:#ab1c24; --yellow:#f5c518; --quiet:#efeee9;
+      --page:#fafbff; --surface:#fff; --ink:#202738; --muted:#566173; --line:#dce3ed;
+      --red:#e3262e; --red-ink:#ab1c24; --accent:#2456ae; --quiet:#f0f4fa;
       font-family:Inter,'Noto Sans SC','Segoe UI','Microsoft YaHei',sans-serif;
       color:var(--ink); background:var(--page); font-synthesis:none;
     }
@@ -15,36 +15,36 @@
     a { color:var(--ink); text-decoration:none; }
     button,input { font:inherit; }
     button,summary { cursor:pointer; }
-    button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid var(--red-ink); outline-offset:3px; }
-    .topbar { min-height:60px; padding:0 max(24px,calc((100vw - 1190px) / 2)); display:flex; align-items:center; gap:28px; border-bottom:1px solid var(--ink); background:var(--surface); }
-    .brand { display:inline-flex; align-items:center; gap:8px; font-size:24px; font-weight:800; letter-spacing:-.06em; white-space:nowrap; }
-    .brand::before { content:''; width:16px; height:16px; background:var(--red); }
+    button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .topbar { min-height:60px; padding:0 max(24px,calc((100vw - 1190px) / 2)); display:flex; align-items:center; gap:28px; border-bottom:1px solid var(--line); background:#f0f4f9; }
+    .brand { display:inline-flex; align-items:center; gap:8px; color:#25344f; font-size:24px; font-weight:600; letter-spacing:-.06em; white-space:nowrap; }
+
     .topbar nav { display:flex; align-items:stretch; gap:20px; min-height:59px; font-size:13px; }
-    .topbar nav a { display:flex; align-items:center; }
-    .topbar .nav-current { font-weight:700; box-shadow:inset 0 -3px var(--yellow); }
+    .topbar nav a { display:flex; align-items:center; align-self:center; padding:6px 12px; min-height:38px; }
+    .topbar .nav-current { font-weight:650; color:#193e73; background:#d3e3fd; border-radius:22px; }
     .source-badge { margin-left:auto; font-size:12px; font-weight:650; white-space:nowrap; }
     main,footer { width:min(1190px,calc(100% - 48px)); margin:0 auto; }
     main { padding:28px 0 22px; }
-    .connection-heading { border-bottom:2px solid var(--ink); margin-bottom:20px; padding-bottom:15px; }
-    h1 { margin:0; font-size:clamp(30px,4vw,46px); line-height:1.2; font-weight:800; letter-spacing:-.045em; }
-    h2 { margin:0 0 11px; font-size:19px; font-weight:750; }
-    h2::before { content:''; display:inline-block; width:4px; height:.95em; margin-right:8px; background:var(--red); vertical-align:-.08em; }
+    .connection-heading { border-bottom:1px solid var(--line); margin-bottom:20px; padding-bottom:15px; }
+    h1 { margin:0; font-size:clamp(31px,3.05vw,44px); line-height:1.2; font-weight:550; letter-spacing:-.045em; }
+    h2 { margin:0 0 11px; font-size:18px; font-weight:650; }
+
     p { margin:8px 0; }
     .muted { color:var(--muted); font-size:13px; }
     .page-intro { margin-bottom:0; }
     .connection-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr); gap:18px; align-items:start; }
     .management-column,.guide-column { display:grid; gap:14px; min-width:0; }
-    .card { min-width:0; padding:20px; background:var(--surface); border:1px solid var(--line); border-radius:2px; }
+    .card { min-width:0; padding:20px; background:var(--surface); border:1px solid var(--line); border-radius:8px; }
     code { font-family:'Cascadia Mono',Consolas,monospace; overflow-wrap:anywhere; }
     #local { display:block; margin:6px 0; padding:8px 10px; border:1px solid var(--line); background:var(--quiet); font-size:13px; }
     .address { border-top:1px solid var(--line); padding:12px 0; }
     .address strong { font-size:13px; overflow-wrap:anywhere; }
     .address a { font-size:12px; text-decoration:underline; text-underline-offset:4px; }
     .row { display:flex; gap:8px; margin:8px 0; }
-    input { width:100%; min-width:0; padding:8px 10px; background:var(--surface); border:1px solid var(--line); border-radius:2px; color:var(--ink); font:12px/1.5 'Cascadia Mono',Consolas,monospace; }
-    button { min-height:38px; padding:7px 12px; border:1px solid var(--ink); border-radius:2px; background:var(--surface); color:var(--ink); font-size:13px; font-weight:650; white-space:nowrap; }
+    input { width:100%; min-width:0; padding:8px 10px; background:var(--surface); border:1px solid var(--line); border-radius:8px; color:var(--ink); font:13px/1.5 'Cascadia Mono',Consolas,monospace; }
+    button { min-height:38px; padding:7px 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font-size:13px; font-weight:650; white-space:nowrap; }
     button:enabled:hover { background:var(--quiet); }
-    #refresh { margin-top:4px; background:var(--yellow); }
+    #refresh { margin-top:4px; background:var(--accent); color:white; border-color:var(--accent); }
     button:disabled,#refresh:disabled { cursor:default; opacity:.6; }
     #status,.device-validation { padding:8px 10px; border-left:3px solid var(--line); background:var(--quiet); }
     #error { color:var(--red-ink); border-left:3px solid var(--red); padding-left:9px; font-size:13px; }
@@ -67,7 +67,11 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="FocusDesk 首页">FocusDesk</a>
+    <a class="brand" href="/" aria-label="FocusDesk 首页"><svg aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="ribbon" x1="8" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#3378F5"/><stop offset=".58" stop-color="#6455DA"/><stop offset="1" stop-color="#9275E4"/></linearGradient></defs>
+  <rect width="64" height="64" rx="14" fill="#F5F7FE"/>
+  <path d="M 10 34 C 8 23 15 13 27 13 C 37 13 45 18 49 26 L 38 26 C 35 22 31 21 27 22 C 21 23 18 29 21 34 Z M 54 30 C 56 41 49 51 37 51 C 27 51 19 46 15 38 L 26 38 C 29 42 33 43 37 42 C 43 41 46 35 43 30 Z" fill="url(#ribbon)" transform="rotate(-32 32 32)"/>
+</svg>FocusDesk</a>
     <nav aria-label="Main navigation" lang="en"><a href="/">Workspace</a><a href="/connect" class="nav-current" aria-current="page">Devices</a></nav>
     <span class="source-badge">本机 Hub</span>
   </header>

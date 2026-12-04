@@ -92,14 +92,14 @@
 .dashboard .calendar-days button[aria-pressed=true] { background: var(--accent-soft); box-shadow: inset 0 -3px var(--accent); color: var(--ink); }
 .dashboard .calendar-days button[aria-pressed=false]:hover { background: var(--quiet); }
 .dashboard .calendar-days small { color: var(--ink); font-weight: 650; }
-.dashboard :is(.calendar-mail, .calendar-toolbar button, .calendar-agenda button) { min-height: 34px; border-color: var(--ink); border-radius: var(--radius); color: var(--ink); }
+.dashboard :is(.calendar-mail, .calendar-toolbar button, .calendar-agenda button) { min-height: 34px; border-color: var(--line-strong); border-radius: var(--radius); color: var(--ink); }
 .dashboard .calendar-agenda button.calendar-add { background: var(--accent); color: white; border-color: var(--accent); }
 .dashboard .calendar-actions { flex-wrap: wrap; }
 .dashboard .calendar-agenda [role=alert] { color: var(--red-ink); }
 
 .dashboard .daily-review { padding: clamp(16px, 2vw, 28px); }
-.dashboard .review-heading { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 2px solid var(--ink); }
-.dashboard .daily-review h1 { font-size: clamp(31px, 3vw, 44px); font-weight: 800; }
+.dashboard .review-heading { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.dashboard .daily-review h1, .dashboard .task-calendar .desk-masthead h1 { font: 550 clamp(31px, 3.05vw, 44px)/1.2 var(--display-font); letter-spacing: -.045em; }
 .dashboard .review-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--grid-gap); }
 .dashboard .review-metrics > div { padding: 12px; border: 1px solid var(--line); background: var(--page); }
 .dashboard .review-metrics > div:first-child { border-left: 3px solid var(--accent); }
@@ -111,14 +111,14 @@
 
 .simulator-shell .topbar {
   min-height: 60px;
-  border-bottom: 1px solid var(--ink);
-  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  background: #f0f4f9;
 }
 .simulator-shell .brand { display: inline-flex; align-items: center; gap: 9px; }
 .simulator-shell .topbar nav { min-height: 59px; }
-.simulator-shell .topbar nav .nav-current { border-bottom: 3px solid var(--accent); }
+.simulator-shell .topbar nav .nav-current { align-self: center; padding: 7px 12px; min-height: 38px; border: 0; border-radius: 22px; background: var(--accent-soft); color: var(--ink); }
 .simulator-main .page-heading { padding-bottom: 16px; border-bottom: 2px solid var(--ink); margin-bottom: 18px; }
-.simulator-main .page-heading h1 { font-size: clamp(31px, 3vw, 46px); }
+.simulator-main .page-heading h1 { color: var(--ink); font: 550 clamp(31px, 3.05vw, 44px)/1.2 var(--display-font); letter-spacing: -.045em; }
 .simulator-main .simulator-screen-card { border-radius: var(--radius); border-color: var(--line); }
 .simulator-main .simulator-segmented { border-radius: var(--radius); }
 .simulator-main .simulator-segmented button[aria-pressed=true] { background: var(--accent-soft); color: var(--ink); }
@@ -126,7 +126,7 @@
 .simulator-main .simulator-canvas-scroll { background: var(--quiet); border: 1px solid var(--line); border-radius: var(--radius); }
 .simulator-main .simulator-canvas-frame { outline: 1px solid var(--line-strong); }
 .simulator-main .simulator-wait { background: var(--accent-soft); }
-.simulator-main .simulator-status-dot { border-radius: 0; }
+.simulator-main .simulator-status-dot { border-radius: 50%; }
 .simulator-main .simulator-status-dot.is-paused { background: var(--red); }
 
 @media (max-width: 1030px) {

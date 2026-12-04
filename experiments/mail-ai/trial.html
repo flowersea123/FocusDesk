@@ -2,8 +2,8 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail &amp; To-Dos · FocusDesk</title>
 <style nonce="{{NONCE}}">
 :root {
-  --page:#f7f6f2; --surface:#fff; --ink:#111; --muted:#605e58; --line:#d5d3ce;
-  --red:#e3262e; --red-ink:#ab1c24; --yellow:#f5c518; --yellow-soft:#fff4c7; --quiet:#efeee9;
+  --page:#fafbff; --surface:#fff; --ink:#202738; --muted:#566173; --line:#dce3ed;
+  --red:#e3262e; --red-ink:#ab1c24; --accent:#2456ae; --accent-soft:#dce9ff; --quiet:#f0f4fa;
   color-scheme:light; font-family:Inter,'Noto Sans SC','Segoe UI','Microsoft YaHei',sans-serif;
   color:var(--ink); background:var(--page);
 }
@@ -11,36 +11,36 @@
 body { margin:0; font-size:14px; line-height:1.6; }
 body > header {
   min-height:60px; padding:0 max(24px,calc((100vw - 1120px) / 2)); display:flex;
-  align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--ink); background:var(--surface);
+  align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); background:#f0f4f9;
 }
-body > header strong { display:inline-flex; align-items:center; gap:8px; font-size:24px; font-weight:800; letter-spacing:-.06em; }
-body > header strong::before { content:''; width:16px; height:16px; background:var(--red); }
+body > header strong { display:inline-flex; align-items:center; gap:8px; color:#25344f; font-size:24px; font-weight:600; letter-spacing:-.06em; }
+
 a { color:inherit; text-underline-offset:3px; }
 main {
   width:min(1120px,calc(100% - 48px)); margin:28px auto 42px; display:grid;
   grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:start; gap:16px;
 }
 main > h1, main > .intro, #result { grid-column:1 / -1; }
-h1 { margin:0; font-size:clamp(31px,4vw,46px); font-weight:800; letter-spacing:-.045em; line-height:1.15; }
-.intro { margin:-4px 0 2px; padding-bottom:15px; border-bottom:2px solid var(--ink); color:var(--muted); }
-.card { padding:clamp(16px,2.1vw,25px); border:1px solid var(--line); border-radius:2px; background:var(--surface); min-width:0; }
-h2 { margin:0 0 12px; font-size:19px; font-weight:750; }
-h2::before { content:''; display:inline-block; width:4px; height:.95em; margin-right:8px; background:var(--red); vertical-align:-.08em; }
+h1 { margin:0; font-size:clamp(31px,3.05vw,44px); line-height:1.2; font-weight:550; letter-spacing:-.045em;  }
+.intro { margin:-4px 0 2px; padding-bottom:15px; border-bottom:1px solid var(--line); color:var(--muted); }
+.card { padding:clamp(16px,2.1vw,25px); border:1px solid var(--line); border-radius:8px; background:var(--surface); min-width:0; }
+h2 { margin:0 0 12px; font-size:18px; font-weight:650; }
+
 h3 { font-size:16px; margin:0 0 7px; overflow-wrap:anywhere; }
 label { font-weight:650; }
-button { min-height:38px; font:inherit; font-size:13px; font-weight:650; padding:7px 12px; border:1px solid var(--ink); border-radius:2px; background:var(--surface); color:var(--ink); cursor:pointer; }
-button.primary { background:var(--yellow); }
+button { min-height:38px; font:inherit; font-size:13px; font-weight:650; padding:7px 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); cursor:pointer; }
+button.primary { background:var(--accent); color:white; border-color:var(--accent); }
 button:enabled:hover { background:var(--quiet); }
-button.primary:enabled:hover { background:var(--yellow-soft); }
+button.primary:enabled:hover { background:#193e73; }
 button:disabled { opacity:.55; cursor:default; }
-:where(button,input,a,summary):focus-visible { outline:2px solid var(--red-ink); outline-offset:3px; }
-input { accent-color:var(--ink); }
+:where(button,input,a,summary):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+input { accent-color:var(--accent); }
 .upload, .field input, .plan-fields input {
-  width:100%; min-width:0; padding:8px; border:1px solid var(--line); border-radius:2px;
+  width:100%; min-width:0; padding:8px; border:1px solid var(--line); border-radius:8px;
   background:var(--surface); color:inherit; font:inherit; font-weight:400;
 }
 .upload { display:block; margin:8px 0; }
-.upload::file-selector-button { padding:7px 9px; border:1px solid var(--ink); background:var(--surface); font:inherit; cursor:pointer; }
+.upload::file-selector-button { padding:7px 9px; border:1px solid var(--line); background:var(--surface); font:inherit; cursor:pointer; }
 .actions,.plan-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .hint { color:var(--muted); font-size:13px; }
 #status,#error { margin:9px 0 0; font-size:13px; }
@@ -48,8 +48,8 @@ input { accent-color:var(--ink); }
 #status:empty,#error:empty,#outlook-notice:empty,.mail-action .hint:empty { display:none; }
 .summary,blockquote { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
 .item { padding:14px 0; border-top:1px solid var(--line); }
-.time { color:var(--red-ink); font-variant-numeric:tabular-nums; }
-blockquote { margin:6px 0; padding:7px 10px; background:var(--quiet); border-left:3px solid var(--yellow); }
+.time { color:var(--accent); font-variant-numeric:tabular-nums; }
+blockquote { margin:6px 0; padding:7px 10px; background:var(--quiet); border-left:3px solid var(--accent); }
 details img { max-width:100%; height:auto; display:block; margin:10px auto; }
 summary { cursor:pointer; }
 .subject,.hint,.item,code { overflow-wrap:anywhere; }
@@ -67,8 +67,8 @@ summary { cursor:pointer; }
 .account-types { border:0; margin:12px 0; padding:0; min-width:0; }
 .account-types legend { font-weight:650; margin-bottom:6px; }
 .account-options { display:flex; gap:6px; flex-wrap:wrap; }
-.account-options label { display:flex; align-items:center; gap:6px; min-height:38px; padding:6px 9px; border:1px solid var(--line); border-radius:2px; font-weight:500; cursor:pointer; }
-.account-options label:has(:checked) { border-color:var(--ink); background:var(--yellow-soft); font-weight:650; }
+.account-options label { display:flex; align-items:center; gap:6px; min-height:38px; padding:6px 9px; border:1px solid var(--line); border-radius:8px; font-weight:500; cursor:pointer; }
+.account-options label:has(:checked) { border-color:var(--accent); background:var(--accent-soft); font-weight:650; }
 .account-options input { margin:0; }
 .mail-plan { margin:9px 0 13px; }
 .plan-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px 12px; }
@@ -87,7 +87,11 @@ body[data-mail-mode="preview"] [data-full-only], body[data-mail-mode="preview"] 
 body[data-mail-mode="preview"] #mail-trial { grid-column:1 / -1; }
 #retry-analysis:not([hidden]) + h2 { margin-top:16px; }
 </style></head>
-<body data-mail-mode="{{MAIL_MODE}}"><header><strong>FocusDesk</strong><a id="hub-link" href="{{HUB}}" target="_blank" rel="noreferrer" lang="en">Workspace ↗</a></header><main>
+<body data-mail-mode="{{MAIL_MODE}}"><header><strong><svg aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="ribbon" x1="8" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#3378F5"/><stop offset=".58" stop-color="#6455DA"/><stop offset="1" stop-color="#9275E4"/></linearGradient></defs>
+  <rect width="64" height="64" rx="14" fill="#F5F7FE"/>
+  <path d="M 10 34 C 8 23 15 13 27 13 C 37 13 45 18 49 26 L 38 26 C 35 22 31 21 27 22 C 21 23 18 29 21 34 Z M 54 30 C 56 41 49 51 37 51 C 27 51 19 46 15 38 L 26 38 C 29 42 33 43 37 42 C 43 41 46 35 43 30 Z" fill="url(#ribbon)" transform="rotate(-32 32 32)"/>
+</svg>FocusDesk</strong><a id="hub-link" href="{{HUB}}" target="_blank" rel="noreferrer" lang="en">Workspace ↗</a></header><main>
 <h1 lang="en" data-full-only>Mail &amp; To-Dos</h1><h1 data-preview-only>邮件试读</h1><p class="intro" data-full-only>新邮件由本机模型总结。有明确截止日的事项自动加入日历，也可以提前选择计划日。</p>
 <p class="intro" data-preview-only>单封邮件在本机试读，无需连接邮箱或 Microsoft 应用 ID。<a href="{{HUB}}/mail/connect" rel="noreferrer">打开 Outlook 邮箱 ↗</a></p>
 <section class="card" id="outlook" aria-labelledby="outlook-title">

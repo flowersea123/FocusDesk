@@ -1,9 +1,9 @@
 .paper-reader-start { width: min(620px, calc(100% - 36px)); max-width: none; margin: 0 auto; padding: clamp(32px, 8vh, 78px) 0 60px; color: #202738; }
-.paper-reader-brand { display: inline-flex; align-items: center; gap: 9px; color: #2456ae; font-size: 22px; font-weight: 650; letter-spacing: -.6px; text-decoration: none; }
+.paper-reader-brand { display: inline-flex; align-items: center; gap: 9px; color: #25344f; font-size: 24px; font-weight: 600; letter-spacing: -.6px; text-decoration: none; }
 .paper-reader-brand img { width: 30px; height: 30px; }
 .paper-back { display: block; width: fit-content; margin: 32px 0 48px; font-size: 13px; color: #647188; }
 .paper-eyebrow { margin-bottom: 12px; font-size: 12px; letter-spacing: 1px; color: #647188; }
-.paper-reader-start h1 { color: #2456ae; margin: 0 0 32px; font: 500 40px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif; letter-spacing: -.5px; }
+.paper-reader-start h1 { color: var(--ink); margin: 0 0 32px; font: 550 clamp(31px, 3.05vw, 44px)/1.2 var(--display-font); letter-spacing: -.5px; }
 .paper-reader-start form { display: grid; gap: 12px; padding: 28px; border: 1px solid #e0e6f1; border-radius: 13px; background: #ffffff; }
 .paper-reader-start label { color: #49617f; font-size: 13px; }
 .paper-reader-start input { width: 100%; padding: 13px 14px; border: 1px solid #d3def0; border-radius: 8px; background: #f8faff; color: #202738; font: inherit; font-size: 14px; }
