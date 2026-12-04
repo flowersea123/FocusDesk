@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>邮件与待办 · FocusDesk</title>
+<title>Mail & To-Dos · FocusDesk</title>
 <style>
 :root{color-scheme:light;font:15px/1.9 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#202738;background:#fafbff}*{box-sizing:border-box}body{margin:0;min-width:320px}
 header{background:#f0f4f9;height:60px;border-bottom:1px solid #e0e6f1;display:flex;justify-content:space-between;align-items:center;padding:0 max(calc((100vw - 960px)/2),22px)}header strong{display:inline-flex;align-items:center;gap:10px;font-size:24px;letter-spacing:-.8px;font-weight:600;color:#25344f}header a{font-size:13px;text-decoration:none}
@@ -12,10 +12,10 @@ main{max-width:680px;margin:clamp(40px,9vh,90px) auto;padding:0 22px 60px}h1{col
   <defs><linearGradient id="ribbon" x1="8" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#3378F5"/><stop offset=".58" stop-color="#6455DA"/><stop offset="1" stop-color="#9275E4"/></linearGradient></defs>
   <rect width="64" height="64" rx="14" fill="#F5F7FE"/>
   <path d="M 10 34 C 8 23 15 13 27 13 C 37 13 45 18 49 26 L 38 26 C 35 22 31 21 27 22 C 21 23 18 29 21 34 Z M 54 30 C 56 41 49 51 37 51 C 27 51 19 46 15 38 L 26 38 C 29 42 33 43 37 42 C 43 41 46 35 43 30 Z" fill="url(#ribbon)" transform="rotate(-32 32 32)"/>
-</svg>FocusDesk</strong><a href="/">返回工作台</a></header><main><p class="eyebrow">邮件与待办</p><h1>Outlook 连接组件尚未就绪</h1>
+</svg>FocusDesk</strong><a href="/">Back to workspace</a></header><main><p class="eyebrow">Mail & To-Dos</p><h1>Outlook connection unavailable</h1>
 <p>先打开一封 EML 或试读示例，核对后就可以安排到日历。连接 Outlook 可自动处理之后收到的邮件。</p>
-<p><a class="action" href="/mail/preview">先试读一封邮件</a><a href="/mail/connect">重新检查 Outlook 连接</a></p>
-<p><a href="/">返回工作台</a></p>
-<details><summary>如何启动开发版邮件组件</summary><p>使用 FocusDesk 源码版时，在项目目录运行以下命令。首次使用需要安装邮件组件的依赖。</p>
+<p><a class="action" href="/mail/preview">Preview an email</a><a href="/mail/connect">Check Outlook connection</a></p>
+<p><a href="/">Back to workspace</a></p>
+<details><summary>How to start the email component</summary><p>使用 FocusDesk 源码版时，在项目目录运行以下命令。首次使用需要安装邮件组件的依赖。</p>
 <p><code>npm --prefix experiments/mail-ai ci</code></p><p><code>node experiments/mail-ai/trial.mjs</code></p>
 <p>保持该服务运行，再点「重新检查」。自动提取邮件事项还需要运行本机模型。</p></details></main></html>

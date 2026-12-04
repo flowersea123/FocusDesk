@@ -40,7 +40,7 @@ async function serverError(response:Response,fallback:string) {
 function trialText(result:ToolLookupResult,check?:string,checkIsOld=false) {
   if (result.status !== 'found' || !result.name || !result.steps) return '';
   let text = result.name + '：\n' + (result.trial || result.steps.join('\n'));
-  if (check) text += '\n' + (checkIsOld ? '原记录的核对点（请先确认是否适用）：' : '这次还要核对：') + check;
+  if (check) text += '\n' + (checkIsOld ? "Original checks:" : "Items to verify:") + check;
   const source = result.sources[0]?.url;
   if (source && (text + '\n来源：' + source).length <= 240) text += '\n来源：' + source;
   return text;
@@ -50,25 +50,25 @@ function LookupAnswer({result,date,localCheck,checkIsOld,onUseAdvice}:Pick<Looku
   const [plan,setPlan] = useState(initial);
   const [editing,setEditing] = useState(initial.length > 240);
   const usable = result.status === 'found' && !!result.name && !!result.steps && result.sources.length > 0;
-  return <article className="tool-lookup-answer" aria-label="公开查工具结果">
-    <h5>{result.status === 'found' ? result.name : '暂时不能确认适用工具'}</h5>
+  return <article className="tool-lookup-answer" aria-label="Public tool search results">
+    <h5>{result.status === 'found' ? result.name : "Suitability unconfirmed"}</h5>
     <p>{result.summary}</p>
     {usable && <>
-      {result.conditions && <p><strong>需要准备：</strong>{result.conditions}</p>}
+      {result.conditions && <p><strong>Requirements:</strong>{result.conditions}</p>}
       {result.trial && <p className="tool-lookup-trial">{result.trial}</p>}
-      <details open={result.trial ? undefined : true}><summary>查看完整两步</summary>
-        <ol aria-label="查到的两步试法">{result.steps!.map((step,index)=><li key={index}>{step}</li>)}</ol>
+      <details open={result.trial ? undefined : true}><summary>View both steps</summary>
+        <ol aria-label="Two-step trial">{result.steps!.map((step,index)=><li key={index}>{step}</li>)}</ol>
       </details>
     </>}
-    {result.sources.length > 0 && <ul className="tool-lookup-sources" aria-label="查到的来源">
+    {result.sources.length > 0 && <ul className="tool-lookup-sources" aria-label="Sources found">
       {result.sources.map(source=><li key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{source.title} ↗</a></li>)}
     </ul>}
     {usable && onUseAdvice && <>
-      {localCheck && <p className="review-tool-local-check">{checkIsOld ? '原记录的核对点（请先确认是否适用）：' : '这次还要核对：'}{localCheck}</p>}
-      <button type="button" className="review-link" onClick={()=>setEditing(value=>!value)}>{editing ? '收起试法编辑' : '先编辑这段试法'}</button>
-      {editing && <label>放进计划的文字<textarea value={plan} rows={4} onChange={event=>setPlan(event.target.value)}/></label>}
-      {plan.length > 240 && <p role="alert">试法已完整保留（{plan.length} 字）。请先精简到 240 字以内，再放进计划。</p>}
-      <button type="button" disabled={!plan.trim() || plan.length > 240} onClick={()=>onUseAdvice(date,plan)}>把查到的试法放进计划</button>
+      {localCheck && <p className="review-tool-local-check">{checkIsOld ? "Original checks:" : "Items to verify:"}{localCheck}</p>}
+      <button type="button" className="review-link" onClick={()=>setEditing(value=>!value)}>{editing ? "Hide editor" : "Edit trial steps"}</button>
+      {editing && <label>Text for plan<textarea value={plan} rows={4} onChange={event=>setPlan(event.target.value)}/></label>}
+      {plan.length > 240 && <p role="alert">Full instructions retained ({plan.length} 字）。请先精简到 240 字以内，再放进计划。</p>}
+      <button type="button" disabled={!plan.trim() || plan.length > 240} onClick={()=>onUseAdvice(date,plan)}>Add instructions to plan</button>
       <small>只填写可编辑草稿，点击“保存实验”后才保存。</small>
     </>}
   </article>;
@@ -169,28 +169,28 @@ function LookupSession({binding,date,query,localCheck,checkIsOld,onRestoreQuery,
     catch(error){if(!controller.signal.aborted)setIssue(error instanceof Error?error.message:'没能撤销查询，请重试。');}
     finally{mutation.current=null;if(!controller.signal.aborted)setWorking(false);}
   }
-  return <div className="tool-lookup" aria-label="在 Codex 查工具并带回本页">
+  return <div className="tool-lookup" aria-label="Look up in Codex and return here">
     {!ticket && !keptResult && <>
-      <button type="button" disabled={!validQuery || working} onClick={()=>void prepare()}>{working?'正在准备查询…':'用 Codex 查工具并带回本页'}</button>
+      <button type="button" disabled={!validQuery || working} onClick={()=>void prepare()}>{working?"Preparing query…":"Look up with Codex"}</button>
       <small>只准备上方搜索词。打开新对话后，先确认内容，再点击发送。</small>
     </>}
-    {!ticket && keptResult && <button type="button" className="review-link" disabled={!validQuery || working} onClick={()=>void prepare()}>重新查这组词</button>}
+    {!ticket && keptResult && <button type="button" className="review-link" disabled={!validQuery || working} onClick={()=>void prepare()}>Search these terms again</button>}
     {ticket && !matches && <>
       <p>搜索词已改，旧查询“{ticket.query}”的结果不会用于当前搜索词。</p>
-      <button type="button" disabled={!validQuery || working} onClick={()=>void prepare()}>用当前词重新准备</button>
-      <button type="button" className="review-link" disabled={working} onClick={()=>onRestoreQuery(ticket.query)}>恢复上次查询词</button>
+      <button type="button" disabled={!validQuery || working} onClick={()=>void prepare()}>Prepare with current terms</button>
+      <button type="button" className="review-link" disabled={working} onClick={()=>onRestoreQuery(ticket.query)}>Restore last query</button>
       <small>重新准备会撤销旧查询，再只使用当前框内的词。</small>
     </>}
     {ticket && matches && <>
       {ticket.url && <a href={ticket.url} rel="noopener noreferrer" referrerPolicy="no-referrer">打开 Codex，确认后发送 ↗</a>}
       {!result && <p>在新对话里点击发送。回到本页会自动读取结果和来源。</p>}
-      {!result && <button type="button" className="review-link" disabled={working} onClick={()=>setRefresh(value=>value+1)}>重新读取查询结果</button>}
+      {!result && <button type="button" className="review-link" disabled={working} onClick={()=>setRefresh(value=>value+1)}>Reload results</button>}
     </>}
     {answer && <>
       <LookupAnswer key={answerKey} result={answer} date={date} localCheck={localCheck} checkIsOld={checkIsOld} onUseAdvice={onUseAdvice}/>
-      {alreadyKept ? <small role="status">已留在这份总结</small> : onKeepLookup && <button type="button" className="review-link" onClick={()=>onKeepLookup(query,answer)}>把查询结果留在这份总结</button>}
+      {alreadyKept ? <small role="status">Saved in this summary</small> : onKeepLookup && <button type="button" className="review-link" onClick={()=>onKeepLookup(query,answer)}>Save results in summary</button>}
     </>}
-    {ticket && <button type="button" className="review-link" disabled={working} onClick={()=>void revoke()}>{keptResult ? '清除临时查询文件' : '撤销这次查询'}</button>}
+    {ticket && <button type="button" className="review-link" disabled={working} onClick={()=>void revoke()}>{keptResult ? "Clear temporary query files" : "Undo this query"}</button>}
     {issue && <p role="status">{issue}</p>}
   </div>;
 }

@@ -143,46 +143,46 @@ export function useForegroundRecorder(enabled: boolean, onRecordsChanged: () => 
 export type RecorderControls = ReturnType<typeof useForegroundRecorder>;
 
 const stateLabel = {
-  idle: '待机', starting: '正在启动', recording: '记录中', stopping: '正在停止', error: '记录异常', unavailable: '当前不可用',
+  idle: "Idle", starting: "Starting", recording: "Recording", stopping: "Stopping", error: "Recording error", unavailable: "Unavailable",
 };
 
 export function captureStateLabel(status: RecorderStatus) {
-  if (status.mode === 'ai') return '仅记录 AI 状态';
+  if (status.mode === 'ai') return "Track AI only";
   const health = status.captureHealth;
-  if (health?.kind === 'app-only') return health.reason === 'policy' ? '仅记前台时长' : '前台可见，正文暂不可读';
+  if (health?.kind === 'app-only') return health.reason === 'policy' ? "Foreground time only" : '前台可见，正文暂不可读';
   if (health?.kind === 'unavailable') {
     if (health.reason === 'window-timeout') return '刚才的窗口读取超时，正在重试';
-    if (health.reason === 'screen-locked') return '录制已开启 · 屏幕已锁定';
-    return health.reason === 'secure-input' ? '安全输入期间暂停读取屏幕' : '录制已开启 · 等待可记录的窗口';
+    if (health.reason === 'screen-locked') return "Recording · screen locked";
+    return health.reason === 'secure-input' ? "Paused for secure input" : "Recording · waiting for window";
   }
-  return '记录中';
+  return "Recording";
 }
 
 /** The recorder can be running while screen content is inaccessible. */
 export function RecorderIndicator({ recorder, onInspect }: {recorder: RecorderControls; onInspect: () => void}) {
   const {status, readError} = recorder;
   const state = status?.state;
-  let label = state ? stateLabel[state] : '正在读取记录状态';
-  let compact = state ? stateLabel[state] : '读取中';
+  let label = state ? stateLabel[state] : "Reading status";
+  let compact = state ? stateLabel[state] : "Loading";
   let tone = 'neutral';
   if (readError) {
-    label = '记录状态待确认'; compact = '状态待确认'; tone = 'warning';
+    label = "Status unconfirmed"; compact = "Awaiting confirmation"; tone = 'warning';
   } else if (status && state === 'recording') {
     const health = status.captureHealth?.kind;
     if (status.mode === 'ai') {
-      label = '仅记录 AI 状态'; compact = '仅记 AI'; tone = 'live';
+      label = "Track AI only"; compact = "AI only"; tone = 'live';
     } else if (health === 'content') {
-      label = '屏幕记录中'; compact = '屏幕记录中'; tone = 'live';
+      label = "Recording screen"; compact = "Recording screen"; tone = 'live';
     } else {
       label = health ? captureStateLabel(status) : '已开启，等待画面状态';
-      compact = health === 'app-only' ? '仅记窗口' : '等待画面';
-      if (status.captureHealth?.reason === 'screen-locked') compact = '已锁屏';
-      if (status.captureHealth?.reason === 'secure-input') compact = '安全输入';
+      compact = health === 'app-only' ? "Windows only" : "Waiting for screen";
+      if (status.captureHealth?.reason === 'screen-locked') compact = "Locked";
+      if (status.captureHealth?.reason === 'secure-input') compact = "Secure input";
       tone = health ? 'warning' : 'neutral';
     }
-  } else if (state === 'idle') { label = '未在记录'; compact = '未记录'; }
+  } else if (state === 'idle') { label = "Not recording"; compact = "No records"; }
   else if (state === 'error' || state === 'unavailable') {
-    label = state === 'unavailable' ? '屏幕记录不可用' : '记录异常'; tone = 'warning';
+    label = state === 'unavailable' ? "Screen recording unavailable" : "Recording error"; tone = 'warning';
   }
   return <button type="button" className="desk-source" data-tone={tone} data-compact={compact} title={label + '，查看记录控制'}
     aria-label={label + '，查看记录控制'} onClick={onInspect}><i aria-hidden="true"/><span>{label}</span></button>;
@@ -201,10 +201,10 @@ export function RecorderButton({ recorder, taskId }: { recorder: RecorderControl
   const retryRead = !!readError && state !== 'recording' && state !== 'starting';
   const stop = state === 'recording' || state === 'starting' || state === 'stopping';
   const disabled = !!pending || (!retryRead && (state === 'stopping' || (!stop && (!status?.supported || state === 'unavailable'))));
-  const button = pending === 'start' ? '正在启动…' : pending === 'stop' ? '正在停止…' :
-    retryRead ? '重新读取状态' : state === 'stopping' ? '正在停止…' : stop ? '停止记录' : '开始记录';
+  const button = pending === 'start' ? "Starting…" : pending === 'stop' ? "Stopping…" :
+    retryRead ? "Refresh status" : state === 'stopping' ? "Stopping…" : stop ? "Stop recording" : "Start recording";
   return <button type="button" className={'recorder-toggle' + (stop ? ' is-active' : '')} disabled={disabled}
-        title={stop ? '停止前台画面和 AI 活动记录' : '记录前台画面和已接入的 AI 轮次，更新任务活动和已完成事项'}
+        title={stop ? "Stop screen and AI recording" : '记录前台画面和已接入的 AI 轮次，更新任务活动和已完成事项'}
         onClick={() => retryRead ? void recorder.refresh() : void recorder.change(stop ? 'stop' : 'start', stop ? undefined : taskId)}>
         <span className="recorder-button-mark" aria-hidden="true" />{button}
     </button>;
@@ -255,7 +255,7 @@ export function RecorderStatusLine({ recorder, timezone }: { recorder: RecorderC
   const { status, readError } = recorder;
   const state = status?.state;
   const stop = state === 'recording' || state === 'starting' || state === 'stopping';
-  const label = readError ? '状态待确认' : status?.state === 'recording' ? captureStateLabel(status) : state ? stateLabel[state] : '正在读取状态…';
+  const label = readError ? "Awaiting confirmation" : status?.state === 'recording' ? captureStateLabel(status) : state ? stateLabel[state] : "Loading status…";
   const health = !readError && status?.state === 'recording' && status.mode !== 'ai' ? status.captureHealth : undefined;
   const time = (value: string) => workspaceClock(timezone).format(new Date(value));
 
@@ -263,11 +263,11 @@ export function RecorderStatusLine({ recorder, timezone }: { recorder: RecorderC
       <span className={'recorder-state' + (state === 'recording' && !readError ? health && health.kind !== 'content' ? ' is-limited' : ' is-live' : '')}>
         <i aria-hidden="true" />{label}
       </span>
-      {health && <span>{health.app && <>{health.app} · </>}<time dateTime={health.since}>{time(health.since)}</time> 起</span>}
+      {health && <span>{health.app && <>{health.app} · </>}<time dateTime={health.since}>{time(health.since)}</time> since</span>}
       {health?.reason === 'screen-locked' && <span>解锁后会自动尝试读取画面</span>}
-      {health?.lastContentAt && health.kind !== 'content' && <span>上次读到画面 <time dateTime={health.lastContentAt}>{time(health.lastContentAt)}</time></span>}
-      {status?.sessionStartedAt && stop && <span>开始于 <time dateTime={status.sessionStartedAt}>{time(status.sessionStartedAt)}</time></span>}
-      {status && status.mode !== 'ai' && (stop || status.savedCount > 0) && <span>本次已存画面/阅读记录 {status.savedCount} 条</span>}
-      {status?.lastSavedAt && <span>上次保存画面/阅读记录 <time dateTime={status.lastSavedAt}>{time(status.lastSavedAt)}</time></span>}
+      {health?.lastContentAt && health.kind !== 'content' && <span>Last screen read <time dateTime={health.lastContentAt}>{time(health.lastContentAt)}</time></span>}
+      {status?.sessionStartedAt && stop && <span>Started at <time dateTime={status.sessionStartedAt}>{time(status.sessionStartedAt)}</time></span>}
+      {status && status.mode !== 'ai' && (stop || status.savedCount > 0) && <span>Screen / reading records saved {status.savedCount} records</span>}
+      {status?.lastSavedAt && <span>Last saved record <time dateTime={status.lastSavedAt}>{time(status.lastSavedAt)}</time></span>}
     </div>;
 }

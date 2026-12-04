@@ -129,51 +129,51 @@ export function ScreenObservation({ tasks, onSave }: Props) {
     } finally { if (mounted.current) setSaving(false); }
   }
 
-  return <section className="screen-observation" aria-label="手动补记">
+  return <section className="screen-observation" aria-label="Manual note">
     <p>上传已有截图，核对识别出的文字后保存。</p>
-    <label className="so-field">关联任务（选填）
+    <label className="so-field">Linked task (optional)
       <select value={validTask} disabled={working || !!draft} onChange={event => setTaskId(event.target.value)}>
-        <option value="">不关联任务</option>
+        <option value="">No linked task</option>
         {tasks.map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
       </select>
     </label>
     <div className="so-actions">
-      <button type="button" disabled={working || !!draft} onClick={() => upload.current?.click()}>上传截图</button>
-      <input hidden ref={upload} type="file" accept="image/png,image/jpeg" aria-label="选择截图文件"
+      <button type="button" disabled={working || !!draft} onClick={() => upload.current?.click()}>Upload screenshot</button>
+      <input hidden ref={upload} type="file" accept="image/png,image/jpeg" aria-label="Choose screenshot"
         onChange={event => {
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void readFile(file);
         }} />
     </div>
-    {working && <p className="so-note" role="status">正在识别截图…</p>}
+    {working && <p className="so-note" role="status">Analyzing screenshot…</p>}
     {draft && <div className="so-draft">
-      <div className="so-draft-head"><h4>审阅检查点</h4><time dateTime={draft.capturedAt}>{new Date(draft.capturedAt).toLocaleTimeString('zh-CN')}</time></div>
-      <details><summary>对照本次截图</summary><img alt="本次截图，请核对模型读出的进度与完成部分" src={draft.jpg} /></details>
-      <label className="so-field">工作摘要<textarea value={draft.result.summary} maxLength={500} disabled={saving}
+      <div className="so-draft-head"><h4>Review checkpoint</h4><time dateTime={draft.capturedAt}>{new Date(draft.capturedAt).toLocaleTimeString('zh-CN')}</time></div>
+      <details><summary>Compare screenshot</summary><img alt="本次截图，请核对模型读出的进度与完成部分" src={draft.jpg} /></details>
+      <label className="so-field">Work summary<textarea value={draft.result.summary} maxLength={500} disabled={saving}
         onChange={event => change({ result: { ...draft.result, summary: event.target.value } })} /></label>
-      <label className="so-field">下一步 <small>如需在英文电子屏上显示，可填写「中文 | 英文短句」</small>
+      <label className="so-field">Next step <small>如需在英文电子屏上显示，可填写「中文 | 英文短句」</small>
         <textarea value={draft.result.nextStep} maxLength={350} disabled={saving}
         onChange={event => change({ result: { ...draft.result, nextStep: event.target.value } })} /></label>
-      {draft.taskId && <label className="so-field">阅读书签 <small>当前打开的论文章节，可留空</small>
+      {draft.taskId && <label className="so-field">Reading bookmark <small>当前打开的论文章节，可留空</small>
         <input value={draft.result.readingSection ?? ''} maxLength={64} disabled={saving}
           onChange={event => change({ result: { ...draft.result, readingSection: event.target.value } })} /></label>}
-      {draft.taskId && draft.result.readingPosition && <p>画面中的阅读位置 · 第 {draft.result.readingPosition.page} / {draft.result.readingPosition.total} 页
-        <button type="button" disabled={saving} onClick={() => change({result:{...draft.result,readingPosition:undefined}})}>忽略页码</button></p>}
-      {draft.taskId && (draft.result.readingSection?.trim() || draft.result.readingPosition) && <label className="so-field">文档标题 <small>用于将同名论文关联到此任务</small>
+      {draft.taskId && draft.result.readingPosition && <p>Reading position · page {draft.result.readingPosition.page} / {draft.result.readingPosition.total} page
+        <button type="button" disabled={saving} onClick={() => change({result:{...draft.result,readingPosition:undefined}})}>Ignore page number</button></p>}
+      {draft.taskId && (draft.result.readingSection?.trim() || draft.result.readingPosition) && <label className="so-field">Document title <small>用于将同名论文关联到此任务</small>
         <input value={draft.result.readingDocument ?? ''} maxLength={180} disabled={saving}
           onChange={event => change({ result: { ...draft.result, readingDocument: event.target.value } })} /></label>}
-      <label className="so-field">已完成的具体部分 <small>每行一项，最多 8 项</small>
+      <label className="so-field">Completed work <small>每行一项，最多 8 项</small>
         <textarea value={draft.parts} disabled={saving} placeholder="例如 Introduction、Method，分别填写"
           onChange={event => change({ parts: event.target.value })} /></label>
       {draft.result.progress ? <div className="so-progress">
         <label><input type="checkbox" checked={draft.keepPercent} disabled={saving} onChange={event => change({ keepPercent: event.target.checked })} />
-          保存画面中可核对的进度 · {draft.result.progress.percent}%</label>
+          Save verifiable progress · {draft.result.progress.percent}%</label>
         <p>{draft.result.progress.evidence}</p></div> :
         <p className="so-note">{draft.taskId ? '画面中没有可核对的任务完成比例。' : '关联任务且画面中有明确完成比例时，可记录进度。'}</p>}
       <div className="so-actions"><button className="so-primary" type="button" disabled={saving || !draft.result.summary.trim()} onClick={() => void confirm()}>
-        {saving ? '正在保存…' : '确认并保存'}</button>
-        <button type="button" disabled={saving} onClick={dismiss}>放弃草稿</button></div>
+        {saving ? "Saving…" : "Confirm and save"}</button>
+        <button type="button" disabled={saving} onClick={dismiss}>Discard draft</button></div>
     </div>}
     {message && <p className="so-note" role="status">{message}</p>}
     {error && <p className="so-error" role="alert">{error}</p>}

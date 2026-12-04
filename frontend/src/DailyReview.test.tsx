@@ -35,12 +35,12 @@ describe('DailyReview', () => {
     expect(screen.getByText('00:00–00:15')).toBeInTheDocument();
     expect(screen.getByText('完成两页草稿')).toBeInTheDocument();
     expect(screen.getByText('手动确认')).toBeInTheDocument();
-    expect(screen.getByText('自动记录')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '采用本机回顾的建议' }));
-    fireEvent.change(screen.getByLabelText(/复查结果/), { target: { value: '第二页已完成。' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存实验' }));
+    expect(screen.getByText("Automatic record")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: "Use local review suggestion" }));
+    fireEvent.change(screen.getByLabelText(/Review outcome/), { target: { value: '第二页已完成。' } });
+    fireEvent.click(screen.getByRole('button', { name: "Save experiment" }));
     await screen.findByText('实验已保存。');
-    await waitFor(() => expect(screen.getByLabelText('下一次尝试')).toHaveValue(suggestion.action));
+    await waitFor(() => expect(screen.getByLabelText("Next experiment")).toHaveValue(suggestion.action));
   });
 
   it('preserves unsaved text on conflicting edits and asks which version to use', async () => {
@@ -53,13 +53,13 @@ describe('DailyReview', () => {
       return Response.json(model);
     });
     render(<DailyReview/>);
-    const plan = await screen.findByLabelText('下一次尝试');
+    const plan = await screen.findByLabelText("Next experiment");
     fireEvent.change(plan, { target: { value: '我的草稿' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存实验' }));
+    fireEvent.click(screen.getByRole('button', { name: "Save experiment" }));
     await screen.findByText(/另一窗口的新版本/);
     expect(plan).toHaveValue('我的草稿');
-    expect(screen.getByRole('button', { name: '保存实验' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '读取最新记录' }));
+    expect(screen.getByRole('button', { name: "Save experiment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: "Load latest" }));
     expect(plan).toHaveValue('另一窗口的新版本');
   });
 
@@ -74,12 +74,12 @@ describe('DailyReview', () => {
     });
     render(<DailyReview/>);
     expect(await screen.findByRole('alert')).toHaveTextContent('local test failure');
-    expect(screen.queryByRole('button', { name: '保存实验' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Save experiment" })).not.toBeInTheDocument();
     fail = false;
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    fireEvent.click(screen.getByRole('button', { name: "Retry" }));
     fireEvent.click(await screen.findByRole('button', { name: /复查 2026-11-16/ }));
     await screen.findByText('较早一天的回顾。');
-    expect(screen.getByLabelText('回顾日期')).toHaveValue('2026-11-16');
+    expect(screen.getByLabelText("Review date")).toHaveValue('2026-11-16');
   });
 });
 
@@ -102,12 +102,12 @@ it('keeps the dated explicit next action after the daily AI summary arrives and 
     digest(review,'当天打开了实验资料。') : review));
   render(<DailyReview/>);
   expect(await screen.findByText('当天打开了实验资料。')).toBeVisible();
-  const resume = screen.getByRole('heading',{name:'接着上次做'}).closest('aside')!;
+  const resume = screen.getByRole('heading',{name:"Resume previous work"}).closest('aside')!;
   expect(within(resume).getByText('对照透镜的两幅图')).toBeVisible();
   expect(within(resume).getByText(/2026-11-29/)).toBeVisible();
   expect(screen.queryByText('复核引用')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'采用本机回顾的建议'}));
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('对照透镜的两幅图');
+  fireEvent.click(screen.getByRole('button',{name:"Use local review suggestion"}));
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('对照透镜的两幅图');
 });
 
 describe('automatic daily synthesis', () => {
@@ -181,7 +181,7 @@ describe('automatic daily synthesis', () => {
     view.rerender(<DailySynthesis review={review}/>);
     await act(async () => {});
     expect(screen.getByText('暂用当日记录小结，稍后自动重试。')).toBeVisible();
-    fireEvent.click(screen.getByText('查看当日记录摘录'));
+    fireEvent.click(screen.getByText("View daily excerpts"));
     expect(screen.getByText('“校对方法章节”')).toBeVisible();
     expect(screen.getByText('09:00')).toBeVisible();
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
@@ -226,7 +226,7 @@ describe('automatic daily synthesis', () => {
     await finish(third, '已整理方法、表格和脚注。');
     expect(screen.getByText('已整理方法、表格和脚注。')).toBeVisible();
     expect(screen.getByText(/3 \/ 3 条记录参与生成/)).toBeInTheDocument();
-    expect(screen.queryByText(/截至/)).toBeNull();
+    expect(screen.queryByText(/As of/)).toBeNull();
   });
 
   it.each([['edit', '2026-12-02'], ['delete', '2026-12-03'], ['other date', '2026-12-04']])(
@@ -249,7 +249,7 @@ describe('automatic daily synthesis', () => {
       view.rerender(<DailySynthesis review={changed} onSuggestion={callback}/>);
       expect(screen.queryByText(old.summary)).toBeNull();
       expect(screen.getByText(changed.summary)).toBeVisible();
-      expect(screen.queryByText(/截至/)).toBeNull();
+      expect(screen.queryByText(/As of/)).toBeNull();
       expect(callback.mock.lastCall?.[0]).toBeNull();
       const next = { ...changed, observations: [...changed.observations, { id: 'four', at: changed.date + 'T04:00:00Z', summary: '检查摘要' }] };
       view.rerender(<DailySynthesis review={next} onSuggestion={callback}/>);
@@ -273,18 +273,18 @@ describe('automatic daily synthesis', () => {
 it('restores an unsaved experiment in the same tab and isolates it from another date', async () => {
   vi.stubGlobal('fetch',async (url:string) => Response.json(result(new URL(url,'http://local').searchParams.get('date') ?? today)));
   const first = render(<DailyReview/>);
-  fireEvent.change(await screen.findByLabelText('下一次尝试'),{target:{value:'复核实验'}});
-  fireEvent.change(screen.getByLabelText(/复查结果/),{target:{value:'已复核第一组'}});
+  fireEvent.change(await screen.findByLabelText("Next experiment"),{target:{value:'复核实验'}});
+  fireEvent.change(screen.getByLabelText(/Review outcome/),{target:{value:'已复核第一组'}});
   first.unmount();
   render(<DailyReview/>);
-  expect(await screen.findByLabelText('下一次尝试')).toHaveValue('复核实验');
-  expect(screen.getByLabelText(/复查结果/)).toHaveValue('已复核第一组');
-  fireEvent.change(screen.getByLabelText('回顾日期'),{target:{value:'2026-11-16'}});
-  await waitFor(() => expect(screen.getByLabelText('下一次尝试')).toHaveValue(''));
-  fireEvent.click(screen.getByRole('button',{name:'今天'}));
-  await waitFor(() => expect(screen.getByLabelText('下一次尝试')).toHaveValue('复核实验'));
-  fireEvent.click(screen.getByRole('button',{name:'放弃草稿'}));
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('');
+  expect(await screen.findByLabelText("Next experiment")).toHaveValue('复核实验');
+  expect(screen.getByLabelText(/Review outcome/)).toHaveValue('已复核第一组');
+  fireEvent.change(screen.getByLabelText("Review date"),{target:{value:'2026-11-16'}});
+  await waitFor(() => expect(screen.getByLabelText("Next experiment")).toHaveValue(''));
+  fireEvent.click(screen.getByRole('button',{name:"Today"}));
+  await waitFor(() => expect(screen.getByLabelText("Next experiment")).toHaveValue('复核实验'));
+  fireEvent.click(screen.getByRole('button',{name:"Discard draft"}));
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('');
 });
 
 it('lists unplanned work, counts identified exercises by document and shows the source of each step', async () => {
@@ -353,9 +353,9 @@ it('lists visible answers independently and updates the same exercise when a com
   const view = render(<DailySynthesis active={false} review={model}/>);
   const math = within(screen.getByRole('article',{name:'数学作业'}));
   const answers = within(math.getByRole('group',{name:'有作答记录 2 道题'}));
-  expect(answers.getByText('未见完成标记')).toBeVisible();
+  expect(answers.getByText("No completion recorded")).toBeVisible();
   expect(answers.getAllByText('第 1 题')).toHaveLength(2);
-  expect(math.queryByText(/屏幕显示已完成/)).toBeNull();
+  expect(math.queryByText(/Shown as complete/)).toBeNull();
 
   const updated = {...model,workActivities:[{title:'数学作业',completedItems:[first],answeredItems:[another],events:[]}]};
   view.rerender(<DailySynthesis active={false} review={updated}/>);
@@ -388,7 +388,7 @@ it('keeps long chat histories compact and expands them in complete chronological
   fireEvent.click(math.getByRole('button',{name:'查看全部 101 条时间记录'}));
   expect(order.getAllByRole('listitem')).toHaveLength(101);
   expect(order.getAllByRole('listitem')[46]).toHaveTextContent('Chapter One.pptx');
-  fireEvent.click(math.getByRole('button',{name:'收起时间记录'}));
+  fireEvent.click(math.getByRole('button',{name:"Hide timestamps"}));
   expect(order.queryByText('提问 77')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'查看全部 9 项活动'}));
   expect(screen.getAllByRole('article')).toHaveLength(9);
@@ -404,11 +404,11 @@ it('labels a summary assembled from recorded items and retains its visible count
     total:evidence.length, evidence,
   })));
   render(<DailySynthesis review={review}/>);
-  expect(await screen.findByText('按记录汇总')).toBeVisible();
+  expect(await screen.findByText("Record summary")).toBeVisible();
   expect(screen.getByRole('heading',{name:'Work Summary'})).toBeVisible();
   expect(screen.getByText('练习册中第 2 题显示已完成。')).toBeVisible();
   expect(screen.getByText('屏幕显示已完成 1 道题')).toBeVisible();
-  expect(screen.queryByText('本机 AI 总结')).toBeNull();
+  expect(screen.queryByText("Local AI summary")).toBeNull();
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.getByText('查看依据 · 1 / 1 条记录参与生成')).toBeVisible();
 });
@@ -425,10 +425,10 @@ it('shows the day map summary and keeps incidental screen text in closed work de
   vi.stubGlobal('fetch',fetcher);
   render(<DailySynthesis review={review}/>);
   expect(screen.getByText(review.summary)).toBeVisible();
-  const details=screen.getByText('查看工作明细').closest('details')!;
+  const details=screen.getByText("View work details").closest('details')!;
   expect(details.open).toBe(false);
   expect(details).toHaveTextContent('不相关的窗口');
-  expect(screen.queryByText('查看当日记录摘录')).toBeNull();
+  expect(screen.queryByText("View daily excerpts")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -455,35 +455,35 @@ it('uses saved GPT advice as a focused editable draft and only saves after an ex
   storedGptAdvice(today);
   const model=result();const fetcher=experimentFetcher(model);vi.stubGlobal('fetch',fetcher);
   const view=render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'用这条建议填写实验'}));
-  const plan=screen.getByLabelText('下一次尝试');
+  fireEvent.click(await screen.findByRole('button',{name:"Use suggestion in experiment"}));
+  const plan=screen.getByLabelText("Next experiment");
   expect(plan).toHaveValue('下次改时间时把中英文并排核对。');expect(plan).toHaveFocus();
-  expect(screen.getByText('草稿未保存')).toBeVisible();
+  expect(screen.getByText("Unsaved draft")).toBeVisible();
   expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0);
   fireEvent.change(plan,{target:{value:'改时间时先对照双语校样。'}});
-  fireEvent.click(screen.getByRole('button',{name:'保存实验'}));
+  fireEvent.click(screen.getByRole('button',{name:"Save experiment"}));
   await screen.findByText('实验已保存。');
   const puts=fetcher.mock.calls.filter(([,init])=>init?.method==='PUT');expect(puts).toHaveLength(1);
   expect(JSON.parse(String(puts[0][1]?.body))).toEqual({date:today,plan:'改时间时先对照双语校样。',outcome:'',revision:'none'});
   view.unmount();render(<DailyReview/>);
   expect(await screen.findByText('计划已保存，待复查')).toBeVisible();
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('改时间时先对照双语校样。');
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('改时间时先对照双语校样。');
 });
 
 it.each(['saved plan','unsaved plan','unsaved empty draft'])('protects %s until the user explicitly replaces it with GPT advice',async variant=> {
   storedGptAdvice(today);const model=result();
   model.experiment={date:today,plan:'已有计划',outcome:'',revision:'initial'};
   const fetcher=experimentFetcher(model);vi.stubGlobal('fetch',fetcher);render(<DailyReview/>);
-  const plan=await screen.findByLabelText('下一次尝试');
+  const plan=await screen.findByLabelText("Next experiment");
   if(variant!=='saved plan') fireEvent.change(plan,{target:{value:variant==='unsaved plan'?'我还没保存的计划':''}});
   const before=(plan as HTMLTextAreaElement).value;
-  fireEvent.click(screen.getByRole('button',{name:'用这条建议填写实验'}));
+  fireEvent.click(screen.getByRole('button',{name:"Use suggestion in experiment"}));
   expect(plan).toHaveValue(before);
-  expect(screen.getByRole('region',{name:'确认如何采用 GPT 建议'})).toBeVisible();
+  expect(screen.getByRole('region',{name:"Confirm GPT suggestion"})).toBeVisible();
   expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0);
-  fireEvent.click(screen.getByRole('button',{name:'用这条建议替换计划'}));
+  fireEvent.click(screen.getByRole('button',{name:"Replace plan with suggestion"}));
   expect(plan).toHaveValue('下次改时间时把中英文并排核对。');expect(plan).toHaveFocus();
-  expect(screen.getByText('草稿未保存')).toBeVisible();
+  expect(screen.getByText("Unsaved draft")).toBeVisible();
   expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0);
 });
 
@@ -491,24 +491,24 @@ it.each(['saved result','draft result'])('shows GPT advice beside a %s without a
   storedGptAdvice(today);const model=result();
   model.experiment={date:today,plan:'原来的尝试计划',outcome:variant==='saved result'?'试过之后感觉一般':'',revision:'original'};
   vi.stubGlobal('fetch',experimentFetcher(model));render(<DailyReview/>);
-  const plan=await screen.findByLabelText('下一次尝试');const outcome=screen.getByLabelText(/复查结果/);
+  const plan=await screen.findByLabelText("Next experiment");const outcome=screen.getByLabelText(/Review outcome/);
   if(variant==='draft result')fireEvent.change(outcome,{target:{value:'未保存的个人感受'}});
-  fireEvent.click(screen.getByRole('button',{name:'用这条建议填写实验'}));
+  fireEvent.click(screen.getByRole('button',{name:"Use suggestion in experiment"}));
   expect(plan).toHaveValue('原来的尝试计划');expect(outcome).toHaveValue(variant==='saved result'?'试过之后感觉一般':'未保存的个人感受');
-  expect(screen.queryByRole('button',{name:'用这条建议替换计划'})).toBeNull();
+  expect(screen.queryByRole('button',{name:"Replace plan with suggestion"})).toBeNull();
   expect(screen.getByText(/已有复查结果，原计划和结果都保留/)).toBeVisible();
 });
 
 it('preserves a long GPT suggestion in full and requires explicit shortening before saving',async()=> {
   const advice='先核对中英文时间。'.repeat(40);storedGptAdvice(today,advice);
   const fetcher=experimentFetcher(result());vi.stubGlobal('fetch',fetcher);render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'用这条建议填写实验'}));
-  const plan=screen.getByLabelText('下一次尝试');expect(plan).toHaveValue(advice);
+  fireEvent.click(await screen.findByRole('button',{name:"Use suggestion in experiment"}));
+  const plan=screen.getByLabelText("Next experiment");expect(plan).toHaveValue(advice);
   expect(screen.getByText(/建议已完整保留，请先自行精简到 240 字以内再保存/)).toBeVisible();
-  expect(screen.getByRole('button',{name:'保存实验'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:"Save experiment"})).toBeDisabled();
   expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0);
   fireEvent.change(plan,{target:{value:'下次只核对变更过的双语时间。'}});
-  expect(screen.getByRole('button',{name:'保存实验'})).toBeEnabled();
+  expect(screen.getByRole('button',{name:"Save experiment"})).toBeEnabled();
 });
 
 it('opens the actual pending plan from the top list, focuses its result and keeps another date’s GPT draft separate',async()=> {
@@ -522,17 +522,17 @@ it('opens the actual pending plan from the top list, focuses its result and keep
     return Response.json(url.endsWith('/synthesis')?digest(model,model.summary):model);
   });
   render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'用这条建议填写实验'}));
+  fireEvent.click(await screen.findByRole('button',{name:"Use suggestion in experiment"}));
   const top=screen.getByRole('navigation',{name:'改进实验入口'});
   expect(within(top).getByText('先写三条结论再开工')).toBeVisible();
   expect(top.textContent!.indexOf('先写三条结论再开工')).toBeLessThan(top.textContent!.indexOf('今天新建一个实验'));
   fireEvent.click(within(top).getByText('还有 1 个待复查实验'));
   fireEvent.click(within(top).getByRole('button',{name:'复查 2026-11-15 的实验 ↗'}));
-  await waitFor(()=>expect(screen.getByLabelText('下一次尝试')).toHaveValue('发出前核对双语时间'));
-  expect(screen.getByLabelText(/复查结果/)).toHaveFocus();
+  await waitFor(()=>expect(screen.getByLabelText("Next experiment")).toHaveValue('发出前核对双语时间'));
+  expect(screen.getByLabelText(/Review outcome/)).toHaveFocus();
   expect(screen.getByText('还没试过，可以先留空，之后仍可复查。')).toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:'今天'}));
-  await waitFor(()=>expect(screen.getByLabelText('下一次尝试')).toHaveValue('下次改时间时把中英文并排核对。'));
+  fireEvent.click(screen.getByRole('button',{name:"Today"}));
+  await waitFor(()=>expect(screen.getByLabelText("Next experiment")).toHaveValue('下次改时间时把中英文并排核对。'));
 });
 
 it('shows a saved result as a recorded feeling with its review date, without declaring it effective or completed',async()=> {
@@ -540,9 +540,9 @@ it('shows a saved result as a recorded feeling with its review date, without dec
   vi.stubGlobal('fetch',experimentFetcher(model));const view=render(<DailyReview/>);
   expect(await screen.findByText('已在 2026-11-18 记录感受')).toBeVisible();
   expect(screen.queryByText('计划已保存，待复查')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'查看这一天的复查结果'}));expect(screen.getByLabelText(/复查结果/)).toHaveFocus();
+  fireEvent.click(screen.getByRole('button',{name:"View outcome for this day"}));expect(screen.getByLabelText(/Review outcome/)).toHaveFocus();
   view.unmount();render(<DailyReview/>);
-  expect(await screen.findByLabelText(/复查结果/)).toHaveValue('试过之后仍会分心');
+  expect(await screen.findByLabelText(/Review outcome/)).toHaveValue('试过之后仍会分心');
   expect(screen.getByText('已在 2026-11-18 记录感受')).toBeVisible();
 });
 
@@ -555,10 +555,10 @@ it('moves GPT advice from a closed historical creation window to today without o
     const date=new URL(url,'http://local').searchParams.get('date')??today;
     return Response.json({...result(date),earliestNewExperimentDate:'2026-08-20'});
   });vi.stubGlobal('fetch',fetcher);render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'带到今天的计划'}));
-  await waitFor(()=>expect(screen.getByLabelText('回顾日期')).toHaveValue(today));
-  const plan=await screen.findByLabelText('下一次尝试');expect(plan).toHaveValue('今天正在编辑的计划');
-  expect(plan).toHaveFocus();expect(screen.getByRole('region',{name:'确认如何采用 GPT 建议'})).toBeVisible();
+  fireEvent.click(await screen.findByRole('button',{name:"Plans for today"}));
+  await waitFor(()=>expect(screen.getByLabelText("Review date")).toHaveValue(today));
+  const plan=await screen.findByLabelText("Next experiment");expect(plan).toHaveValue('今天正在编辑的计划');
+  expect(plan).toHaveFocus();expect(screen.getByRole('region',{name:"Confirm GPT suggestion"})).toBeVisible();
   expect(fetcher.mock.calls.every(([,init])=>(init as RequestInit|undefined)?.method!=='PUT')).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'不采用，保留现有内容'}));expect(plan).toHaveValue('今天正在编辑的计划');
 });
@@ -567,9 +567,9 @@ it('still edits a saved old experiment beyond the new-plan date window and focus
   const historical='2026-01-01';sessionStorage.setItem('focusdesk.review.selected-date',historical);
   const model={...result(historical),earliestNewExperimentDate:'2026-08-20',experiment:{date:historical,plan:'老计划仍未试过',outcome:'',revision:'old'}};
   vi.stubGlobal('fetch',experimentFetcher(model));render(<DailyReview/>);
-  const plan=await screen.findByLabelText('下一次尝试');expect(plan).toHaveValue('老计划仍未试过');
+  const plan=await screen.findByLabelText("Next experiment");expect(plan).toHaveValue('老计划仍未试过');
   expect(screen.queryByText(/这一天已超出新建实验的日期范围/)).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'填写这一天的复查结果'}));expect(screen.getByLabelText(/复查结果/)).toHaveFocus();
+  fireEvent.click(screen.getByRole('button',{name:"Add outcome for this day"}));expect(screen.getByLabelText(/Review outcome/)).toHaveFocus();
 });
 
 
@@ -583,13 +583,13 @@ it('keeps the GPT draft through a revision conflict and requires an explicit cho
     }
     return Response.json(url.endsWith('/synthesis')?digest(model,model.summary):model);
   });render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'用这条建议填写实验'}));
-  fireEvent.click(screen.getByRole('button',{name:'保存实验'}));
+  fireEvent.click(await screen.findByRole('button',{name:"Use suggestion in experiment"}));
+  fireEvent.click(screen.getByRole('button',{name:"Save experiment"}));
   await screen.findByText(/最新计划为“另一窗口刚保存的计划”/);
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('下次改时间时把中英文并排核对。');
-  expect(screen.getByRole('button',{name:'保存实验'})).toBeDisabled();
-  fireEvent.click(screen.getByRole('button',{name:'读取最新记录'}));
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('另一窗口刚保存的计划');
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('下次改时间时把中英文并排核对。');
+  expect(screen.getByRole('button',{name:"Save experiment"})).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:"Load latest"}));
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('另一窗口刚保存的计划');
 });
 
 it('aborts a saving GPT draft on date change and ignores a late save response on the new date',async()=> {
@@ -599,15 +599,15 @@ it('aborts a saving GPT draft on date change and ignores a late save response on
     const date=new URL(url,'http://local').searchParams.get('date')??today;const model=result(date);
     return Response.json(url.endsWith('/synthesis')?digest(model,model.summary):model);
   });render(<DailyReview/>);
-  fireEvent.click(await screen.findByRole('button',{name:'用这条建议填写实验'}));
-  fireEvent.click(screen.getByRole('button',{name:'保存实验'}));
+  fireEvent.click(await screen.findByRole('button',{name:"Use suggestion in experiment"}));
+  fireEvent.click(screen.getByRole('button',{name:"Save experiment"}));
   expect(saveSignal?.aborted).toBe(false);
-  fireEvent.change(screen.getByLabelText('回顾日期'),{target:{value:'2026-11-16'}});
-  await waitFor(()=>expect(screen.getByLabelText('下一次尝试')).toHaveValue(''));
+  fireEvent.change(screen.getByLabelText("Review date"),{target:{value:'2026-11-16'}});
+  await waitFor(()=>expect(screen.getByLabelText("Next experiment")).toHaveValue(''));
   expect(saveSignal?.aborted).toBe(true);
   await act(async()=>resolveSave(Response.json({saved:true})));
-  expect(screen.getByLabelText('下一次尝试')).toHaveValue('');
+  expect(screen.getByLabelText("Next experiment")).toHaveValue('');
   expect(screen.queryByText('实验已保存。')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'今天'}));
-  await waitFor(()=>expect(screen.getByLabelText('下一次尝试')).toHaveValue('下次改时间时把中英文并排核对。'));
+  fireEvent.click(screen.getByRole('button',{name:"Today"}));
+  await waitFor(()=>expect(screen.getByLabelText("Next experiment")).toHaveValue('下次改时间时把中英文并排核对。'));
 });

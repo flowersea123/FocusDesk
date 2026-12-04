@@ -12,11 +12,11 @@ afterEach(()=>vi.unstubAllGlobals());
 it('saves another connection with no id and supports a localhost endpoint with no API key',async()=>{
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>response(initial));vi.stubGlobal('fetch',fetch);
   const refresh=vi.fn(async()=>{});render(<DayModelSettings settings={initial} onRefresh={refresh} onFailure={()=>{}} onBack={()=>{}}/>);
-  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'添加模型连接'}));
-  fireEvent.change(screen.getByRole('textbox',{name:'连接名称'}),{target:{value:'本机'}});
-  fireEvent.change(screen.getByRole('textbox',{name:'模型名称'}),{target:{value:'local-model'}});
-  fireEvent.change(screen.getByRole('textbox',{name:'服务地址'}),{target:{value:'http://localhost:1234/v1'}});
-  await user.click(screen.getByRole('button',{name:'保存并选用'}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
+  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:"Add model connection"}));
+  fireEvent.change(screen.getByRole('textbox',{name:"Connection name"}),{target:{value:'本机'}});
+  fireEvent.change(screen.getByRole('textbox',{name:"Model name"}),{target:{value:'local-model'}});
+  fireEvent.change(screen.getByRole('textbox',{name:"Service URL"}),{target:{value:'http://localhost:1234/v1'}});
+  await user.click(screen.getByRole('button',{name:"Save and select"}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
   expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({revision:'r1',provider:'openai-compatible',label:'本机',model:'local-model',baseUrl:'http://localhost:1234/v1'});
 });
 
@@ -25,9 +25,9 @@ it('uses a password field and discards a typed key after saving without browser 
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>response(cfg));vi.stubGlobal('fetch',fetch);
   const storage=vi.spyOn(Storage.prototype,'setItem');
   const refresh=vi.fn(async()=>{});render(<DayModelSettings settings={cfg} onRefresh={refresh} onFailure={()=>{}} onBack={()=>{}}/>);
-  const field=screen.getByLabelText('API 密钥');expect(field).toHaveAttribute('type','password');expect(field).toHaveValue('');expect(field).toHaveAttribute('placeholder','••••••••（已保存，留空保留）');
+  const field=screen.getByLabelText("API key");expect(field).toHaveAttribute('type','password');expect(field).toHaveValue('');expect(field).toHaveAttribute('placeholder','••••••••（已保存，留空保留）');
   fireEvent.change(field,{target:{value:'SYNTHETIC_SECRET_ONLY'}});
-  await userEvent.setup().click(screen.getByRole('button',{name:'保存并选用'}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
+  await userEvent.setup().click(screen.getByRole('button',{name:"Save and select"}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
   expect(JSON.parse(fetch.mock.calls[0][1].body as string).apiKey).toBe('SYNTHETIC_SECRET_ONLY');expect(field).toHaveValue('');expect(storage).not.toHaveBeenCalled();
 });
 
@@ -35,29 +35,29 @@ it('keeps a saved key on a blank save, and only clears it through the explicit c
   const cfg=structuredClone(initial);cfg.selected='anthropic';cfg.profiles[2].hasApiKey=true;
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>response(cfg));vi.stubGlobal('fetch',fetch);
   const refresh=vi.fn(async()=>{});render(<DayModelSettings settings={cfg} onRefresh={refresh} onFailure={()=>{}} onBack={()=>{}}/>);
-  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'保存并选用'}));await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(1));
+  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:"Save and select"}));await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(1));
   expect(JSON.parse(fetch.mock.calls[0][1].body as string)).not.toHaveProperty('apiKey');expect(JSON.parse(fetch.mock.calls[0][1].body as string)).not.toHaveProperty('clearKey');
-  await user.click(screen.getByRole('checkbox',{name:'清除已保存的密钥'}));await user.click(screen.getByRole('button',{name:'保存并选用'}));await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(2));
-  expect(JSON.parse(fetch.mock.calls[1][1].body as string).clearKey).toBe(true);expect(screen.getByLabelText('API 密钥')).toBeDisabled();
+  await user.click(screen.getByRole('checkbox',{name:"Clear saved key"}));await user.click(screen.getByRole('button',{name:"Save and select"}));await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(fetch.mock.calls[1][1].body as string).clearKey).toBe(true);expect(screen.getByLabelText("API key")).toBeDisabled();
 });
 
 it('tests and deletes the saved connection using only its id and revision',async()=>{
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>response({ok:true}));vi.stubGlobal('fetch',fetch);
   const cfg={...initial,selected:'gemini'};const refresh=vi.fn(async()=>{});
   render(<DayModelSettings settings={cfg} onRefresh={refresh} onFailure={()=>{}} onBack={()=>{}}/>);
-  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'测试已保存连接'}));
+  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:"Test saved connection"}));
   expect(await screen.findByRole('status')).toHaveTextContent('Gemini 连接测试通过');
   expect(fetch.mock.calls[0][0]).toBe('/api/v1/day-assistant/models/test');expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({revision:'r1',id:'gemini'});
   expect(refresh).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button',{name:'删除 / 重置连接'}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole('button',{name:"Delete / reset connection"}));await waitFor(()=>expect(refresh).toHaveBeenCalledOnce());
   expect(fetch.mock.calls[1][1].method).toBe('DELETE');expect(JSON.parse(fetch.mock.calls[1][1].body as string)).toEqual({revision:'r1',id:'gemini'});
 });
 
 it('activates the membership connection without passing API configuration fields',async()=>{
   const fetch=vi.fn(async(_url:string,_init:RequestInit)=>response(initial));vi.stubGlobal('fetch',fetch);
   render(<DayModelSettings settings={initial} onRefresh={async()=>{}} onFailure={()=>{}} onBack={()=>{}}/>);
-  expect(screen.queryByRole('button',{name:'重置默认连接'})).not.toBeInTheDocument();expect(screen.queryByLabelText('API 密钥')).not.toBeInTheDocument();expect(screen.getByRole('textbox',{name:'模型名称'})).toBeDisabled();
-  await userEvent.setup().click(screen.getByRole('button',{name:'保存并选用'}));
+  expect(screen.queryByRole('button',{name:'重置默认连接'})).not.toBeInTheDocument();expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();expect(screen.getByRole('textbox',{name:"Model name"})).toBeDisabled();
+  await userEvent.setup().click(screen.getByRole('button',{name:"Save and select"}));
   await waitFor(()=>expect(fetch).toHaveBeenCalledOnce());expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual({revision:'r1',id:'codex'});
 });
 
@@ -65,10 +65,10 @@ it('blocks day sends after a settings error until the user reloads configuration
   vi.stubGlobal('fetch',vi.fn(async(_url:string,init?:RequestInit)=>init?.method==='PUT'?response({error:'设置失败'},500):response(initial)));
   const user=userEvent.setup();render(<DayAssistant date="2026-12-01" open onClose={()=>{}}/>);
   await waitFor(()=>expect(screen.getByText(/接收者：GPT/)).toBeVisible());
-  await user.click(screen.getByRole('button',{name:'模型'}));await user.click(screen.getByRole('button',{name:'保存并选用'}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('设置失败');await user.click(screen.getByRole('button',{name:'返回对话'}));
-  fireEvent.change(screen.getByRole('textbox',{name:'问题'}),{target:{value:'Do not send'}});expect(screen.getByRole('button',{name:'发送给 GPT'})).toBeDisabled();
-  await user.click(screen.getByRole('button',{name:'重新读取连接'}));await waitFor(()=>expect(screen.getByRole('button',{name:'发送给 GPT'})).toBeEnabled());
+  await user.click(screen.getByRole('button',{name:"Model"}));await user.click(screen.getByRole('button',{name:"Save and select"}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('设置失败');await user.click(screen.getByRole('button',{name:"Back to chat"}));
+  fireEvent.change(screen.getByRole('textbox',{name:"Question"}),{target:{value:'Do not send'}});expect(screen.getByRole('button',{name:"Send to GPT"})).toBeDisabled();
+  await user.click(screen.getByRole('button',{name:"Reload connections"}));await waitFor(()=>expect(screen.getByRole('button',{name:"Send to GPT"})).toBeEnabled());
 });
 
 it('isolates history keys by date, provider, connection, endpoint and model',()=>{

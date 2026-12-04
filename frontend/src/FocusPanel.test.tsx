@@ -17,9 +17,9 @@ describe('Focus Mode', () => {
   it('offers only unfinished tasks and submits the selected saved task with revision', async () => {
     const user = userEvent.setup(); const data = idle(); const save = vi.fn().mockResolvedValue(active());
     render(<FocusPanel durationMinutes={25} onDurationChange={vi.fn()} overview={data} saving={false} onSave={save} />);
-    expect(within(screen.getByLabelText('选择专注任务')).getAllByRole('option').map(option => option.textContent)).toEqual([raw.tasks[0].title, raw.tasks[2].title]);
-    await user.selectOptions(screen.getByLabelText('选择专注任务'), raw.tasks[2].id);
-    await user.click(screen.getByRole('button', { name: '开始专注 · 25 分钟' }));
+    expect(within(screen.getByLabelText("Choose focus task")).getAllByRole('option').map(option => option.textContent)).toEqual([raw.tasks[0].title, raw.tasks[2].title]);
+    await user.selectOptions(screen.getByLabelText("Choose focus task"), raw.tasks[2].id);
+    await user.click(screen.getByRole('button', { name: "Start focus · 25 min" }));
     expect(save).toHaveBeenCalledExactlyOnceWith({ revision: data.revision, action: 'start', task_id: raw.tasks[2].id });
   });
 
@@ -32,21 +32,21 @@ describe('Focus Mode', () => {
     const panel = (overview: DailyOverview, preferredTaskId: string) => <FocusPanel durationMinutes={25} onDurationChange={vi.fn()} overview={overview} saving={false}
       preferredTaskId={preferredTaskId} onTaskSelect={select} onSave={save} />;
     const view = render(panel(data, second.id));
-    expect(screen.getByRole('combobox', {name:'选择专注任务'})).toHaveValue(second.id);
-    await user.selectOptions(screen.getByLabelText('选择专注任务'), first.id);
+    expect(screen.getByRole('combobox', {name:"Choose focus task"})).toHaveValue(second.id);
+    await user.selectOptions(screen.getByLabelText("Choose focus task"), first.id);
     expect(select).toHaveBeenCalledExactlyOnceWith(first.id);
     view.rerender(panel(data, first.id));
-    expect(screen.getByLabelText('选择专注任务')).toHaveValue(first.id);
+    expect(screen.getByLabelText("Choose focus task")).toHaveValue(first.id);
     view.rerender(panel(active(), second.id));
     expect(screen.getByRole('timer')).toBeVisible();
     expect(screen.getByText(first.title)).toBeVisible();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
     view.rerender(panel(data, second.id));
-    await user.click(screen.getByRole('button', { name:'开始专注 · 25 分钟' }));
+    await user.click(screen.getByRole('button', { name:"Start focus · 25 min" }));
     expect(save).toHaveBeenCalledExactlyOnceWith({revision:data.revision, action:'start', task_id:second.id});
     view.rerender(panel(data, done.id));
-    expect(screen.getByLabelText('选择专注任务')).toHaveValue(first.id);
+    expect(screen.getByLabelText("Choose focus task")).toHaveValue(first.id);
   });
 
   it('counts down from the confirmed end time, without focus write controls on a read-only source', async () => {
@@ -66,16 +66,16 @@ describe('Focus Mode', () => {
     view.rerender(<FocusPanel durationMinutes={25} onDurationChange={vi.fn()} overview={{ ...data, tasks: data.tasks.map(task => ({ ...task, status: 'done' })) }} saving={false} onSave={save} />);
     expect(screen.getByRole('button')).toBeDisabled();
     view.rerender(<FocusPanel durationMinutes={25} onDurationChange={vi.fn()} overview={data} saving onSave={save} />);
-    expect(screen.getByRole('button')).toBeDisabled(); expect(screen.getByLabelText('选择专注任务')).toBeDisabled();
+    expect(screen.getByRole('button')).toBeDisabled(); expect(screen.getByLabelText("Choose focus task")).toBeDisabled();
   });
 
   it('preserves a failed selection and releases controls without optimistic state changes', async () => {
     const user = userEvent.setup(); const save = vi.fn().mockRejectedValue(new Error('Service unavailable'));
     render(<FocusPanel durationMinutes={25} onDurationChange={vi.fn()} overview={idle()} saving={false} onSave={save} />);
-    await user.selectOptions(screen.getByLabelText('选择专注任务'), raw.tasks[2].id);
+    await user.selectOptions(screen.getByLabelText("Choose focus task"), raw.tasks[2].id);
     await user.click(screen.getByRole('button'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
-    expect(screen.getByLabelText('选择专注任务')).toHaveValue(raw.tasks[2].id);
+    expect(screen.getByLabelText("Choose focus task")).toHaveValue(raw.tasks[2].id);
     expect(screen.getByRole('button')).toBeEnabled(); expect(save).toHaveBeenCalledOnce();
   });
 
@@ -84,7 +84,7 @@ describe('Focus Mode', () => {
     const save = vi.fn<NonNullable<OverviewSource['updateFocus']>>()
       .mockResolvedValueOnce(active()).mockResolvedValueOnce({ ...data, revision: 'stopped' });
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(data), updateFocus: save }} />);
-    await user.click(await screen.findByRole('button', { name: '开始专注 · 25 分钟' }));
+    await user.click(await screen.findByRole('button', { name: "Start focus · 25 min" }));
     expect(await screen.findByRole('heading', { name: 'Focusing' })).toBeInTheDocument();
     const preview = document.getElementById('preview-transcript')!;
     expect(preview).toHaveTextContent('FOCUS - UNTIL 00:15');
@@ -94,8 +94,8 @@ describe('Focus Mode', () => {
     const design = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
     expect(design).toHaveAttribute('data-source-revision', 'focus-active');
     expect(design.querySelector('.paper-task.is-current .preview-task-title')).toHaveTextContent(raw.tasks[0].title);
-    await user.click(screen.getByRole('button', { name: '结束专注' }));
-    expect(await screen.findByRole('button', { name: '开始专注 · 25 分钟' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: "End focus" }));
+    expect(await screen.findByRole('button', { name: "Start focus · 25 min" })).toBeEnabled();
     expect(save.mock.calls[1][0]).toEqual({ revision: 'focus-active', action: 'stop' });
   });
 
@@ -107,16 +107,16 @@ describe('Focus Mode', () => {
       ...focused, focus: { ...focused.focus!, ends_at: '2026-11-03T16:27:00.000Z' },
     });
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(data), updateFocus: save }} />);
-    const choice = await screen.findByLabelText('专注时长');
+    const choice = await screen.findByLabelText("Focus duration");
     await user.selectOptions(choice, '45');
-    expect(screen.getByRole('button', { name: '开始专注 · 45 分钟' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: "Start focus · 45 min" })).toBeEnabled();
     await user.selectOptions(choice, 'custom');
-    const minutes = screen.getByRole('spinbutton', { name: '自定义分钟数' });
+    const minutes = screen.getByRole('spinbutton', { name: "Custom minutes" });
     fireEvent.change(minutes, { target: { value: '3.5' } });
     expect(minutes).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: '开始专注' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: "Start focus" })).toBeDisabled();
     fireEvent.change(minutes, { target: { value: '37' } });
-    await user.click(screen.getByRole('button', { name: '开始专注 · 37 分钟' }));
+    await user.click(screen.getByRole('button', { name: "Start focus · 37 min" }));
     expect(save.mock.calls[0][0]).toEqual({
       revision: data.revision, action: 'start', task_id: raw.tasks[0].id, duration_minutes: 37,
     });
@@ -128,7 +128,7 @@ describe('Focus Mode', () => {
     const user = userEvent.setup(); const read = vi.fn().mockResolvedValueOnce(idle()).mockResolvedValue(active());
     const save = vi.fn().mockRejectedValue(new OverviewRequestError('Changed elsewhere', 409, 'REVISION_CONFLICT'));
     render(<App source={{ kind: 'http', read, updateFocus: save }} />);
-    await user.click(await screen.findByRole('button', { name: '开始专注 · 25 分钟' }));
+    await user.click(await screen.findByRole('button', { name: "Start focus · 25 min" }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Changed elsewhere');
     expect(screen.getByRole('heading', { name: 'Focusing' })).toBeInTheDocument();
     expect(save).toHaveBeenCalledOnce();
@@ -141,7 +141,7 @@ describe('Focus Mode', () => {
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole('heading', { name: 'Focusing' })).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(screen.getByRole('button', { name: '开始专注 · 25 分钟' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Start focus · 25 min" })).toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -153,8 +153,8 @@ describe('Focus Mode', () => {
     render(<App source={{ kind: 'http', read, updateFocus: save }} />);
     await act(async () => { await Promise.resolve(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    fireEvent.click(screen.getByRole('button', { name: '开始专注 · 25 分钟' }));
-    expect(screen.getByRole('button', { name: '正在更新专注…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: "Start focus · 25 min" }));
+    expect(screen.getByRole('button', { name: "Updating focus…" })).toBeDisabled();
     expect(read.mock.calls[1][1].aborted).toBe(true);
     await act(async () => { resolveWrite(active()); });
     await act(async () => { resolveRead(idle()); });

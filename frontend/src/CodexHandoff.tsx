@@ -48,9 +48,9 @@ export default function CodexHandoff({ date, packet, onReady, onPending }: {
     }
     const reasons:string[] = [];
     if (packet.scope.selected > MAX_CODEX_HANDOFF_RECORDS)
-      reasons.push('已选 ' + packet.scope.selected + ' 条，单次最多 ' + MAX_CODEX_HANDOFF_RECORDS + ' 条');
+      reasons.push("Selected " + packet.scope.selected + ' 条，单次最多 ' + MAX_CODEX_HANDOFF_RECORDS + " records");
     if (bytes > MAX_CODEX_HANDOFF_BODY_BYTES)
-      reasons.push('所选材料约 ' + Math.ceil(bytes / 1024) + ' KB，单次最多 ' + (MAX_CODEX_HANDOFF_BODY_BYTES / 1024) + ' KB');
+      reasons.push("Selected material size " + Math.ceil(bytes / 1024) + ' KB，单次最多 ' + (MAX_CODEX_HANDOFF_BODY_BYTES / 1024) + ' KB');
     return {body, reason:reasons.length ? reasons.join('；') + '。请取消部分记录，或在下方“下载材料与插件”下载完整所选材料，再自行添加到 Codex。' : ''};
   }, [packet]);
   useEffect(() => () => preparing.current?.abort(), []);
@@ -125,13 +125,13 @@ export default function CodexHandoff({ date, packet, onReady, onPending }: {
     {!ticket && packet && <div className="gpt-submit">
       <p>先在本机备好材料。你在 Codex 确认发送后，GPT 才会生成总结，使用当前账号的 Codex 额度。</p>
       <button type="button" className="export-primary" disabled={working || !packet.scope.selected || !!prepared?.reason} aria-describedby={prepared?.reason ? limitId : undefined} onClick={() => void prepare()}>
-        {working ? '正在准备材料…' : '为所选 ' + packet.scope.selected + ' 条准备 Codex 对话'}</button>
+        {working ? "Preparing materials…" : "Prepare " + packet.scope.selected + " records for Codex"}</button>
       {prepared?.reason && <p id={limitId} role="alert">{prepared.reason}</p>}</div>}
     {ticket && <>
-      {!done && <p>{ticket.url && <a href={ticket.url}>打开已填好的 Codex 对话</a>}{ticket.url ? '，在输入框点发送。' : '正在恢复本机交接。'}回到此页即可查看总结。{ticket.expiresAt && '交接文件有效至 ' + new Date(ticket.expiresAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) + '。'}</p>}
+      {!done && <p>{ticket.url && <a href={ticket.url}>Open prepared Codex chat</a>}{ticket.url ? '，在输入框点发送。' : '正在恢复本机交接。'}回到此页即可查看总结。{ticket.expiresAt && "Handoff expires at " + new Date(ticket.expiresAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) + '。'}</p>}
       {done && <p role="status">已从 Codex 取回总结。</p>}
-      {!done && <button type="button" className="review-link" onClick={() => setRefresh(n => n + 1)}>查看生成结果</button>}
-      <button type="button" className="review-link" disabled={working} onClick={() => void revoke()}>清除本机交接文件</button>
+      {!done && <button type="button" className="review-link" onClick={() => setRefresh(n => n + 1)}>View result</button>}
+      <button type="button" className="review-link" disabled={working} onClick={() => void revoke()}>Clear local handoff</button>
     </>}
     {error && <p role="alert">{error}</p>}
   </div>;

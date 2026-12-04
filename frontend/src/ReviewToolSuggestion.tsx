@@ -45,29 +45,29 @@ function ToolSearch({initialQuery,binding,date,localCheck,checkIsOld,onUseAdvice
     window.open(url.href,'_blank','noopener,noreferrer');
   }
   return <div className="review-tool-search">
-    {lookupDraft && <details ref={draftPanel} className="review-tool-draft"><summary>先看一条本机拟好的问题</summary>
+    {lookupDraft && <details ref={draftPanel} className="review-tool-draft"><summary>Preview suggested query</summary>
       <p>请先删掉不想公开的文字。</p>
-      <label>待确认的问题<textarea value={draft} rows={3} onChange={event=>setDraft(event.target.value)}/></label>
+      <label>Question to confirm<textarea value={draft} rows={3} onChange={event=>setDraft(event.target.value)}/></label>
       {draft.length > 100 && <p role="alert">这句话超过 100 字，请先精简后再使用。</p>}
       <button type="button" disabled={!draft.trim() || draft.length > 100} onClick={()=>{
         setQuery(draft);setDraftMessage('已放到搜索框。请在下方另行准备查询。');if(draftPanel.current)draftPanel.current.open=false;
-      }}>用这句话作为公开搜索词</button>
+      }}>Use as public search query</button>
       <button type="button" className="review-link" onClick={()=>{
         setDraft(lookupDraft);setDraftMessage('未使用这句拟问，搜索词没有改变。');if(draftPanel.current)draftPanel.current.open=false;
-      }}>暂不使用这句话</button>
+      }}>Skip suggestion</button>
     </details>}
     {draftMessage && <p role="status">{draftMessage}</p>}
-    <label htmlFor={id}>搜索词（只发送这里的文字）</label>
+    <label htmlFor={id}>Search terms</label>
     <div><input id={id} type="search" value={query} maxLength={100} autoComplete="off" onChange={event => {setQuery(event.target.value);setDraftMessage('');}}/>
     </div>
     {query.length > 100 && <p role="alert">检索词超过 100 字，请先精简。文字仍保留在框内，尚未发送。</p>}
     <small>{query.length} / 100 字</small>
     <ToolLookup binding={binding} date={date} query={query} localCheck={localCheck} checkIsOld={checkIsOld} onRestoreQuery={setQuery} onUseAdvice={onUseAdvice} onKeepLookup={onKeepLookup} keptLookup={keptLookup}/>
-    <details className="review-tool-backup"><summary>其他查法</summary>
-      <button type="button" disabled={!validQuery} onClick={search}>用 Bing 搜索</button>
+    <details className="review-tool-backup"><summary>Other methods</summary>
+      <button type="button" disabled={!validQuery} onClick={search}>Search Bing</button>
       <div className="review-tool-codex-search">
-      {validQuery ? <a href={publicToolChatUrl(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">在 Codex 新对话查 ↗</a>
-        : <span aria-disabled="true">在 Codex 新对话查 ↗</span>}
+      {validQuery ? <a href={publicToolChatUrl(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open new Codex chat ↗</a>
+        : <span aria-disabled="true">Open new Codex chat ↗</span>}
       <small>这条备选链接只打开新对话，需确认发送，结果在那里看。只有点击 Bing 搜索，才会把框内关键词发送到 Bing。</small>
       </div>
     </details>
@@ -109,51 +109,51 @@ function ToolSuggestionCard({need,sources,timezone,date,reportKey,onUseAdvice,on
     else if (platform === 'unknown') unavailable = '请选择要操作的电脑系统，再看对应的方法。';
     else unavailable = '还没有核实到能完成这项具体操作的方法。可以先用下方公开检索查找，不保证能按当前顺序重编，也不预设编号位数。';
   }
-  const checkLabel = operationChanged ? '原记录的核对点（操作已改，请先确认是否适用）：' : '这次还要核对：';
+  const checkLabel = operationChanged ? '原记录的核对点（操作已改，请先确认是否适用）：' : "Items to verify:";
   const trialPlan = tool ? tool.name + '：\n' + tool.trial.join('\n') + (need.check ? '\n' + checkLabel + need.check : '') : '';
   const controls = <div className="review-tool-controls">
       <div className="review-tool-platform">
-        <label htmlFor={operationId}>文件名要怎样改</label>
+        <label htmlFor={operationId}>Rename files</label>
         <select id={operationId} value={operation ?? ''} onChange={event => setOperation(event.target.value ? event.target.value as FileOperation : undefined)}>
-          <option value="">先确认具体操作</option><option value="add-prefix">统一添加前缀</option>
-          <option value="pad-existing-number">给已有编号补零</option>
+          <option value="">Confirm operation</option><option value="add-prefix">Add a common prefix</option>
+          <option value="pad-existing-number">Pad existing numbers</option>
         </select>
       </div>
       <div className="review-tool-platform">
-      <label htmlFor={platformId}>要处理文件的电脑系统</label>
+      <label htmlFor={platformId}>Operating system</label>
       <select id={platformId} value={platform} onChange={event => setPlatform(event.target.value as ToolPlatform)}>
-        <option value="unknown">请选择电脑系统</option><option value="mac">Mac</option>
+        <option value="unknown">Select an operating system</option><option value="mac">Mac</option>
         <option value="windows">Windows</option><option value="linux">Linux</option>
       </select>
       </div>
 </div>;
-  return <section className="review-tool-suggestion" aria-label="可试的工具">
-    <header><h4>可试的工具</h4>{tool && <strong>{tool.name}</strong>}</header>
+  return <section className="review-tool-suggestion" aria-label="Suggested tools">
+    <header><h4>Suggested tools</h4>{tool && <strong>{tool.name}</strong>}</header>
     <p className="review-tool-reason">{need.text}</p>
-    <details className="review-tool-evidence"><summary>查看这条工具需求的 {matched.length} 条依据</summary>
+    <details className="review-tool-evidence"><summary>View tool request {matched.length} sources</summary>
       <ul>{matched.map(row => <li key={row.id}>
         <small>{reviewEvidenceTime(row, timezone)} · {row.source}</small>
         <p>{row.text}</p>
       </li>)}</ul>
     </details>
-    {need.check && <details className="review-tool-check"><summary>{operationChanged ? '原记录的核对点（请重新核对）' : '这次还要核对什么'}</summary>
+    {need.check && <details className="review-tool-check"><summary>{operationChanged ? "Original checks" : "What else needs checking?"}</summary>
       <p>{need.check}</p><small>{operationChanged ? '操作已改，这条旧记录仅供对照，请先确认是否适用。' : '这是记录里的核对点，请按实际结果检查。'}</small>
     </details>}
     {need.category === 'batch-file-names' && (operation && platform !== 'unknown'
-      ? <details className="review-tool-settings"><summary>调整操作或系统</summary>{controls}</details>
+      ? <details className="review-tool-settings"><summary>Change operation or system</summary>{controls}</details>
       : controls)}
     {tool ? <div className="review-tool-guide">
-      <p>{tool.action} <a href={tool.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">官方功能介绍 ↗</a></p>
-      <details className="review-tool-fit"><summary>需要准备什么</summary>
+      <p>{tool.action} <a href={tool.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Official feature guide ↗</a></p>
+      <details className="review-tool-fit"><summary>Requirements</summary>
         <p>{tool.setup}</p>{tool.limitation && <p className="review-tool-limit">{tool.limitation}</p>}
       </details>
-      <details className="review-tool-trial"><summary>先看两步试法</summary><ol aria-label="工具试用步骤">{tool.trial.map((step,index) => <li key={index}>{step}</li>)}</ol>
+      <details className="review-tool-trial"><summary>Preview instructions</summary><ol aria-label="Tool trial steps">{tool.trial.map((step,index) => <li key={index}>{step}</li>)}</ol>
       {onUseAdvice && <button type="button" className="review-link" onClick={() => onUseAdvice(date,trialPlan)}>
-        把这个试法放进计划</button>}
+        Add steps to plan</button>}
       </details>
       <small>{tool.publisher} 官方资料 · {tool.checkedOn} 核对</small>
     </div> : !savedLookup && <p>{unavailable}</p>}
-    {tool ? <details className="review-tool-more"><summary>自己找找其他工具</summary>
+    {tool ? <details className="review-tool-more"><summary>Find another tool</summary>
       <ToolSearch key={searchContext} initialQuery={query} binding={lookupBinding} date={date} localCheck={need.check} checkIsOld={operationChanged} onUseAdvice={onUseAdvice} onKeepLookup={onKeepLookup} keptLookup={savedLookup} lookupDraft={need.category==='other' && !need.searchFacets?.length ? need.lookupDraft : undefined}/></details>
       : <ToolSearch key={searchContext} initialQuery={query} binding={lookupBinding} date={date} localCheck={need.check} checkIsOld={operationChanged} onUseAdvice={onUseAdvice} onKeepLookup={onKeepLookup} keptLookup={savedLookup} lookupDraft={need.category==='other' && !need.searchFacets?.length ? need.lookupDraft : undefined}/>}
 

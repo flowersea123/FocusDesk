@@ -50,7 +50,7 @@ function buildLanes(rows:Track[], captions:Map<string,string>) {
         const next = chat.turns[turnIndex+1];
         const multipleTurns = next && next.from <= end;
         const label = (!multipleTurns && turn?.turnSummary?.title) || chat.sourceTitle ||
-          (multipleTurns ? '多轮 AI 对话' : turn?.userExcerpt || turn?.assistantExcerpt ? 'AI 对话待总结' : '仅记录到 AI 运行');
+          (multipleTurns ? "Multi-turn AI conversation" : turn?.userExcerpt || turn?.assistantExcerpt ? "Summary pending" : "AI runtime only");
         add('app:'+chat.appName, chat.appName, {row,entries:matching,start,end,kind:'ai',label});
       }
       continue;
@@ -114,7 +114,7 @@ function buildLanes(rows:Track[], captions:Map<string,string>) {
   return [...lanes.values()].sort((a,b)=>rank(a)-rank(b) || elapsed(b.blocks)-elapsed(a.blocks) || b.blocks.at(-1)!.end-a.blocks.at(-1)!.end);
 }
 
-const kindName = {app:'前台',site:'站点观察',ai:'AI 运行',focus:'任务计时',sample:'观察'};
+const kindName = {app:"Foreground",site:"Site visit",ai:"AI runtime",focus:"Task timer",sample:"Observation"};
 const keyOf = (b:Block) => [b.row.id,b.entries[0].id,b.start,b.end].join(':');
 function groupsFor(blocks:Block[], start:number, end:number, width:number) {
   type Mark = { b:Block; left:number; right:number };
@@ -212,18 +212,18 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
     setCursor(item.at);
     const chat = item.row.conversation;
     const turn = chat?.turns.find(t => t.id === item.turnId);
-    const heading = chat ? chat.appName + ' · ' + (turn?.turnSummary?.title || chat.sourceTitle || 'AI 对话') : item.title;
+    const heading = chat ? chat.appName + ' · ' + (turn?.turnSummary?.title || chat.sourceTitle || "AI conversation") : item.title;
     select(button,item.row.id,item.entry ? [item.entry] : undefined,true,undefined,heading,item.turnId);
   }
   const all=terms?results:choices;
   return <>
     <div className="overview-tools">
-      <span>最近记录 <time>{time(latest,false)}</time></span>
-      <button type="button" className="overview-search-button" aria-expanded={searching} onClick={()=>{setSearching(!searching);setQuery('');setChoices([]);setContentLimit(3);}}>查找活动</button>
+      <span>Latest record <time>{time(latest,false)}</time></span>
+      <button type="button" className="overview-search-button" aria-expanded={searching} onClick={()=>{setSearching(!searching);setQuery('');setChoices([]);setContentLimit(3);}}>Find activity</button>
     </div>
-    {searching && <input autoFocus className="overview-search" type="search" placeholder="搜索任务、文档、问题或回复" aria-label="搜索活动" value={query} onChange={e=>setQuery(e.target.value)}/>}
-    {(terms || showRecent) && (matchingContent.length > 0 ? <section className="overview-content" aria-label={terms ? '匹配的活动内容' : '最近活动内容'}>
-      <h3>{terms ? '匹配的活动内容' : '最近活动内容'}</h3>
+    {searching && <input autoFocus className="overview-search" type="search" placeholder="Search tasks, documents, questions or replies" aria-label="Search activity" value={query} onChange={e=>setQuery(e.target.value)}/>}
+    {(terms || showRecent) && (matchingContent.length > 0 ? <section className="overview-content" aria-label={terms ? "Matching activity" : "Recent activity"}>
+      <h3>{terms ? "Matching activity" : "Recent activity"}</h3>
       {preview.map(item => {
         const translation = terms && matchActivityText(item.keywords,terms);
         return <button type="button" className="overview-content-item" key={item.row.id + ':' + (item.entry?.id || item.turnId)}
@@ -231,43 +231,43 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
           <time dateTime={new Date(item.at).toISOString()}>{time(item.at,false)}</time>
           <span><strong>{item.title}</strong>
             {item.detail && <span className="overview-content-excerpt">{item.detail}</span>}
-            {translation && <span className="overview-content-excerpt">命中术语 · {translation}</span>}
-            <small>{[item.task && '任务 · ' + item.task, item.source, item.row.kind === 'ai' && 'AI 对话记录'].filter(Boolean).join('　·　')}</small>
+            {translation && <span className="overview-content-excerpt">Matched term · {translation}</span>}
+            <small>{[item.task && "Task · " + item.task, item.source, item.row.kind === 'ai' && "AI conversation"].filter(Boolean).join('　·　')}</small>
           </span>
         </button>;
       })}
-      {matchingContent.length > contentLimit && <button className="activity-more" onClick={()=>setContentLimit(n=>n+10)}>更多活动内容</button>}
+      {matchingContent.length > contentLimit && <button className="activity-more" onClick={()=>setContentLimit(n=>n+10)}>More activity</button>}
     </section> : !terms && <p className="activity-range-note overview-content-empty">这段时间仅记录了活动时段，暂无页面或对话内容可回看。</p>)}
     <div className="activity-grid overview-grid">
-      <span className="activity-axis-heading">活动</span>
-      <div className="activity-axis overview-axis" ref={ruler} aria-label="时间刻度">{ticks.map(t=><span key={t} style={{left:100*(t-start)/span+'%'}}>{time(t)}</span>)}
-        <input type="range" aria-label="浏览时间轴时刻" aria-valuetext={time(position,true)} min={start} max={end} step={Math.min(1000,span/1000)} value={position}
-          onChange={e=>setCursor(Number(e.target.value))} title="拖动浏览这个时刻"/>
+      <span className="activity-axis-heading">Activity</span>
+      <div className="activity-axis overview-axis" ref={ruler} aria-label="Time scale">{ticks.map(t=><span key={t} style={{left:100*(t-start)/span+'%'}}>{time(t)}</span>)}
+        <input type="range" aria-label="Browse timeline" aria-valuetext={time(position,true)} min={start} max={end} step={Math.min(1000,span/1000)} value={position}
+          onChange={e=>setCursor(Number(e.target.value))} title="Drag to explore"/>
       </div>
       {visible.map(lane=>{
         const foreground=lane.blocks.filter(b=>b.kind==='app'), ai=lane.blocks.filter(b=>b.kind==='ai');
         const mixed=foreground.length>0 && ai.length>0;
         const total=elapsed(lane.blocks);
-        const metric=mixed ? '前台 '+duration(elapsed(foreground))+' · AI 运行 '+duration(elapsed(ai)) : total ? (lane.key.startsWith('site:') ? '观察跨度 ' : ai.length ? 'AI 运行 ' : foreground.length ? '前台 ' : '')+duration(total) : '仅有采样时刻';
-        const sourceMetric=lane.key==='site:alphaxiv.org' ? '论文站 · '+metric : metric;
+        const metric=mixed ? "Foreground "+duration(elapsed(foreground))+" · AI runtime "+duration(elapsed(ai)) : total ? (lane.key.startsWith('site:') ? "Observation span " : ai.length ? "AI runtime " : foreground.length ? "Foreground " : '')+duration(total) : '仅有采样时刻';
+        const sourceMetric=lane.key==='site:alphaxiv.org' ? "Paper site · "+metric : metric;
         const bands=mixed ? [lane.blocks.filter(b=>b.kind!=='ai'),ai] : [lane.blocks];
         const visibleBlocks=lane.blocks.filter(b=>b.end>=start && b.start<=end);
         const longestWidth=visibleBlocks.reduce((n,b)=>Math.max(n,intervalPixels(b.start,b.end,start,end,plotWidth)),0);
         const drawBars=longestWidth>=minimumBarWidth;
-        const example=longestWidth<62 ? [...visibleBlocks].reverse().find(b=>b.label!==lane.title && !b.label.startsWith('仅记录到')) : undefined;
+        const example=longestWidth<62 ? [...visibleBlocks].reverse().find(b=>b.label!==lane.title && !b.label.startsWith("Recorded only")) : undefined;
         const last=visibleBlocks.at(-1);
         return <div className="activity-row overview-row" key={lane.key} style={{'--activity-color':lane.color} as CSSProperties}>
-          <button type="button" className="activity-name" title={lane.title+' · '+sourceMetric} aria-label={'浏览 '+lane.title+' 活动'} onClick={e=>openLane(e.currentTarget,lane)}>
+          <button type="button" className="activity-name" title={lane.title+' · '+sourceMetric} aria-label={"Browse "+lane.title+" Activity"} onClick={e=>openLane(e.currentTarget,lane)}>
             <strong>{lane.title}</strong><small>{sourceMetric}</small>
           </button>
-          <div className={'overview-track'+(mixed?' overview-mixed':'')} role="group" aria-label={lane.title+' 活动'}>
+          <div className={'overview-track'+(mixed?' overview-mixed':'')} role="group" aria-label={lane.title+" Activity"}>
             {drawBars && <i aria-hidden="true" className="activity-latest-line" style={{left:100*(position-start)/span+'%'}}/>}
             {drawBars && bands.map((band,i)=><div className="overview-band" key={i}>{groupsFor(band,start,end,plotWidth).map(g=>{
               const items=g.marks.map(m=>m.b), first=items[0], longest=g.marks.reduce((a,b)=>b.right-b.left>a.right-a.left?b:a);
               const title=longest.b.label;
               const last=Math.max(...items.map(b=>b.end));
               const range=time(first.start,true)+(first.start===last?'':'–'+time(last,true));
-              const label=range+' · '+lane.title+' · '+title+(items.length>1?' · '+items.length+' 段':'');
+              const label=range+' · '+lane.title+' · '+title+(items.length>1?' · '+items.length+" sessions":'');
               return <button type="button" key={keyOf(first)} className="overview-block" title={label} aria-label={label} aria-controls={detailsId}
                 style={{left:100*g.left/plotWidth+'%',width:100*(g.right-g.left)/plotWidth+'%'}}
                 onClick={e=>{if(items.length===1) open(e.currentTarget,first); else {setChoices(items);setQuery('');}}}>
@@ -278,7 +278,7 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
             {example && <button type="button" className="overview-caption" onClick={e=>open(e.currentTarget,example)} title={example.label}>
               <time>{time(example.start,false)}</time> {example.label}
             </button>}
-            {!drawBars && !example && last && <small className="activity-short-label">{last.start===last.end ? '采样' : '最近时段'} <time>{time(last.start,true)}{last.start!==last.end && '–'+time(last.end,true)}</time></small>}
+            {!drawBars && !example && last && <small className="activity-short-label">{last.start===last.end ? "samples" : "Recent sessions"} <time>{time(last.start,true)}{last.start!==last.end && '–'+time(last.end,true)}</time></small>}
           </div>
         </div>;
       })}
@@ -288,25 +288,25 @@ export default function ActivityOverview({rows,tasks,start,end,latest,plotWidth,
       <time>{time(position,true)}</time>
       {current ? <button type="button" className="overview-moment-title" title={current.b.label}
         onClick={e=>{if(active.length>1){setChoices(active.map(x=>x.b));setQuery('');}else open(e.currentTarget,current.b);}}>
-        {current.b.kind==='ai' ? '仅记录到 AI 运行 · ' : current.b.kind==='app' ? '前台 · ' : ''}{current.name}{current.b.label!==current.name && ' · '+current.b.label}{active.length>1 && <small> +{active.length-1}</small>}
-      </button> : <span>这段时间没有记录</span>}
-      <nav aria-label="按时间浏览活动">
-        <button type="button" aria-label="上一时段" disabled={previous===undefined} onClick={()=>setCursor(previous!)}>‹</button>
-        <button type="button" aria-label="下一时段" disabled={next===undefined} onClick={()=>setCursor(next!)}>›</button>
+        {current.b.kind==='ai' ? "AI runtime only · " : current.b.kind==='app' ? "Foreground · " : ''}{current.name}{current.b.label!==current.name && ' · '+current.b.label}{active.length>1 && <small> +{active.length-1}</small>}
+      </button> : <span>No records in this period</span>}
+      <nav aria-label="Browse activity by time">
+        <button type="button" aria-label="Previous session" disabled={previous===undefined} onClick={()=>setCursor(previous!)}>‹</button>
+        <button type="button" aria-label="Next session" disabled={next===undefined} onClick={()=>setCursor(next!)}>›</button>
       </nav>
     </div>
-    {lanes.length>5 && <button type="button" className="activity-more" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'收起活动':'显示另外 '+(lanes.length-5)+' 项活动'}</button>}
+    {lanes.length>5 && <button type="button" className="activity-more" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"Collapse activity":"Show another "+(lanes.length-5)+" activities"}</button>}
     {((terms && !matchingContent.length) || (!terms && choices.length>0)) && <BlockResults key={terms || choices.map(keyOf).join(',')} items={all} time={time} open={open} close={()=>{setChoices([]);setQuery('');}} search={!!terms}/>}
   </>;
 }
 
 function BlockResults({items,time,open,close,search}:{items:Block[];time:Props['time'];open:(b:HTMLButtonElement,item:Block)=>void;close:()=>void;search:boolean}) {
   const [limit,setLimit]=useState(12);
-  return <div className="overview-results"><header><b>{search?'搜索结果':'活动时段'} · {items.length}</b><button className="activity-more" onClick={close}>关闭</button></header>
+  return <div className="overview-results"><header><b>{search?"Search results":"Activity sessions"} · {items.length}</b><button className="activity-more" onClick={close}>Close</button></header>
     {items.length===0 && <p>没有找到匹配的活动。</p>}
     {items.slice(0,limit).map(b=><button className="overview-result" key={keyOf(b)} onClick={e=>open(e.currentTarget,b)}>
       <time>{time(b.start,true)}{b.end!==b.start && '–'+time(b.end,true)}</time><strong>{b.label}</strong><small>{kindName[b.kind]} · {b.row.conversation?.appName || b.row.name}</small>
     </button>)}
-    {items.length>limit && <button className="activity-more" onClick={()=>setLimit(limit+24)}>显示更多时段</button>}
+    {items.length>limit && <button className="activity-more" onClick={()=>setLimit(limit+24)}>Show more sessions</button>}
   </div>;
 }

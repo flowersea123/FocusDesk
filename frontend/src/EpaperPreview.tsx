@@ -13,9 +13,9 @@ import './epaper-preview.css';
 const appearancePreferenceKey = 'focusdesk.preview.showAppearance';
 const mascotPreferenceKey = 'focusdesk.preview.mascot';
 const mascots = [
-  { id: 'whale', label: '大肥鱼', url: whaleMascotUrl, width: 1536, height: 1024 },
-  { id: 'whale-portrait', label: '大肥鱼2', url: whalePortraitUrl, width: 53, height: 57 },
-  { id: 'thinking', label: '思考小黄', url: thinkingMascotUrl, width: 1293, height: 1216 },
+  { id: 'whale', label: "Big Fish", url: whaleMascotUrl, width: 1536, height: 1024 },
+  { id: 'whale-portrait', label: "Big Fish 2", url: whalePortraitUrl, width: 53, height: 57 },
+  { id: 'thinking', label: "Thinking Yellow", url: thinkingMascotUrl, width: 1293, height: 1216 },
 ] as const;
 
 function readPreviewPreference(key: string) {
@@ -122,25 +122,25 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
   return <section className="preview-card" aria-labelledby="preview-title">
     <div className="section-heading"><h2 id="preview-title" lang="en">E-Paper Preview</h2><span className="dimension-label">400 × 300</span></div>
     <div className="preview-controls">
-      <div className="preview-source-options" role="group" aria-label="预览内容">
-        <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>当前任务</button>
-        <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>多任务示例</button>
+      <div className="preview-source-options" role="group" aria-label="Preview content">
+        <button type="button" aria-pressed={!sample} onClick={() => setSample(false)}>Current tasks</button>
+        <button type="button" aria-pressed={sample} onClick={() => setSample(true)}>Multi-task example</button>
       </div>
-      <div className="preview-appearance-controls" role="group" aria-label="预览外观">
+      <div className="preview-appearance-controls" role="group" aria-label="Preview appearance">
         <button type="button" className="preview-appearance-toggle" aria-pressed={showAppearance}
-          disabled={Boolean(snapshot)} onClick={toggleAppearance}>显示外观</button>
-        <select className="preview-mascot-picker" aria-label="选择形象" value={mascot.id}
+          disabled={Boolean(snapshot)} onClick={toggleAppearance}>Display appearance</button>
+        <select className="preview-mascot-picker" aria-label="Choose appearance" value={mascot.id}
           disabled={Boolean(snapshot) || !showAppearance} onChange={event => changeMascot(event.currentTarget.value)}>
           {mascots.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
         {onApplyAppearance && <button type="button" className="preview-appearance-toggle"
           disabled={sample || Boolean(snapshot) || applyingAppearance} onClick={() => void applyAppearance()}>
-          {applyingAppearance ? '正在应用…' : '应用到电子纸'}
+          {applyingAppearance ? "Applying…" : "Apply to e-paper"}
         </button>}
       </div>
     </div>
     <a className="device-stage" href="/simulator" target="_blank" rel="noreferrer"
-      aria-label="打开模拟屏查看设备已保存的画面（新标签页）" title="打开设备模拟屏">
+      aria-label="Open the saved device image in a new tab" title="Open device simulator">
       <div className="device-frame">
       <div className="paper-design" role="img" aria-label="400 × 300 e-paper preview" aria-describedby="preview-transcript"
         data-width="400" data-height="300" data-source-revision={overview?.revision ?? ''} data-preview-mode={sample ? 'sample' : 'workspace'}>
@@ -160,14 +160,14 @@ export default function EpaperPreview({ overview, displayDate, draft, project, o
     </a>
     {appearanceResult && <p className="preview-note" role="status">{appearanceResult}</p>}
     <div id="preview-transcript" className="sr-only">{transcript}</div>
-    <div className="preview-status"><span className={draft ? 'draft-dot' : 'saved-dot'} /><strong>{pinned ? '电子屏已固定「' + pinned.title + '」' : draft ? '未保存草稿' : sample ? '示例预览' : '当前任务预览'}</strong></div>
+    <div className="preview-status"><span className={draft ? 'draft-dot' : 'saved-dot'} /><strong>{pinned ? "Pinned to display:" + pinned.title + '」' : draft ? "Unsaved draft" : sample ? "Sample preview" : "Current task preview"}</strong></div>
     {project && onUnpin && <div className="preview-pin-actions">
-      {sample && <span>电子屏已固定「{project.title}」</span>}
-      <button type="button" disabled={restoring} onClick={() => void unpin()}>{restoring ? '正在恢复…' : '恢复电子屏总览'}</button>
+      {sample && <span>Pinned to display:{project.title}」</span>}
+      <button type="button" disabled={restoring} onClick={() => void unpin()}>{restoring ? "Restoring…" : "Restore overview"}</button>
     </div>}
     {error && project && <p role="alert">{error}</p>}
     <p className="preview-note">{pinned ? '模拟屏与设备读取同一份任务进度。' : sample ? '合成任务仅用于查看排版。' : '浏览器内随编辑更新，设备下次读取时使用已保存的任务内容。'}</p>
-    <div className="display-colors" aria-label="电子纸四色"><span><i className="color-black" />黑</span><span><i className="color-white" />白</span><span><i className="color-yellow" />黄</span><span><i className="color-red" />红</span></div>
+    <div className="display-colors" aria-label="E-paper colors"><span><i className="color-black" />Black</span><span><i className="color-white" />White</span><span><i className="color-yellow" />Yellow</span><span><i className="color-red" />Red</span></div>
     <a className="connection-link" href="/connect"><span lang="en">Devices</span> <span aria-hidden="true">↗</span></a>
   </section>;
 }

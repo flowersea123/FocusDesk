@@ -21,24 +21,24 @@ export function nextAction(overview: DailyOverview, review: FocusReview | null, 
     const last = status.latestObservation;
     const activity = status.studyActivities?.[0];
     return [
-      ...(last ? [{id:status.taskId, at:last.capturedAt, kind:'活动', observation:undefined}] : []),
-      ...(activity ? [{id:status.taskId, at:activity.at, kind:'活动', observation:undefined}] : []),
+      ...(last ? [{id:status.taskId, at:last.capturedAt, kind:"Activity", observation:undefined}] : []),
+      ...(activity ? [{id:status.taskId, at:activity.at, kind:"Activity", observation:undefined}] : []),
     ];
   });
   const recent = [
     ...observations.filter(o => o.taskId || o.nextStep?.trim()).map(o => ({
-      id: o.taskId, at: o.at, kind: '记录', observation: o,
+      id: o.taskId, at: o.at, kind: "Record", observation: o,
     })),
-    ...(review?.sessions ?? []).map(s => ({ id: s.taskId, at: s.to, kind: '计时', observation: undefined })),
+    ...(review?.sessions ?? []).map(s => ({ id: s.taskId, at: s.to, kind: "Timer", observation: undefined })),
     ...(review?.aiSessions ?? []).filter(s => s.taskId && (s.userExcerpt || s.assistantExcerpt))
-      .map(s => ({id:s.taskId,at:s.to,kind:'对话',observation:undefined})),
+      .map(s => ({id:s.taskId,at:s.to,kind:"Conversation",observation:undefined})),
     ...taskHistory,
   ].filter(item => item.id ? pending.some(task => task.id === item.id) : pending.length === 0)
     .sort((left, right) => Date.parse(right.at) - Date.parse(left.at))[0];
   const active = pending.find(task => task.id === overview.focus?.task_id);
   if (!pending.length && recent && !recent.id && recent.observation?.nextStep) {
     const latest = recent.observation;
-    return { action: latest.nextStep!, reason: time(latest.at) + ' ' + (latest.appName ?? '屏幕记录') + ' · ' + latest.summary };
+    return { action: latest.nextStep!, reason: time(latest.at) + ' ' + (latest.appName ?? "Screen record") + ' · ' + latest.summary };
   }
   if (!pending.length && !recent && review) {
     const latestSpan = review.appSessions?.at(-1);
@@ -48,7 +48,7 @@ export function nextAction(overview: DailyOverview, review: FocusReview | null, 
     const last = useSpan ? latestSpan.to : latestShot?.at;
     const appEvidence = appName && observations.filter(o => o.appName === appName).at(-1);
     if (appName && last && (!appEvidence || !appEvidence.taskId)) {
-      return { appName, action: '回看 ' + appName + ' 的最近活动',
+      return { appName, action: "Review " + appName + " recent activity",
         reason: time(last) + (useSpan ? ' 记录到该应用在前台。' : ' · ' + latestShot!.summary) };
     }
   }
@@ -65,9 +65,9 @@ export function nextAction(overview: DailyOverview, review: FocusReview | null, 
   const latest = lastStudy && (!lastObservation || lastStudy.at >= lastObservation.capturedAt) ?
     lastStudy.text : lastObservation?.summary ?? checkpoint?.summary;
   const deadline = task.due_at && workspaceClock(overview.timezone, true).format(new Date(task.due_at));
-  const reason = active ? '正在专注' : previous ? workspaceClock(overview.timezone,true).format(new Date(recent.at)) +
-    (recent.kind === '计时' ? ' 专注过这项任务' : recent.kind === '对话' ? ' 讨论过这项任务' : ' 有这项任务的记录') :
-    deadline ? deadline + ' 截止 · 待办中最早' : '清单中排在最前的待办';
+  const reason = active ? "Focusing" : previous ? workspaceClock(overview.timezone,true).format(new Date(recent.at)) +
+    (recent.kind === "Timer" ? " Previously focused" : recent.kind === "Conversation" ? " Previously discussed" : " Activity recorded") :
+    deadline ? deadline + " Earliest due task" : "First task in list";
   return { task, reason, action: next?.trim() || latest || '', actionKind:next?.trim() ? 'next' : 'last' };
 }
 
@@ -89,13 +89,13 @@ export default function NextTask({ overview, next, saving, durationMinutes, onSt
     <h2 id="next-task-title" lang="en"><DeskIcon name="clock" size={16}/>Up Next</h2>
     {next ? <>
       <strong className="next-task-name">{task?.title ?? next.action}</strong>
-      {task && next.action && <p className="next-task-description"><span>{next.actionKind === 'next' ? '下一步 · ' : '上次活动 · '}</span>{next.action}</p>}
+      {task && next.action && <p className="next-task-description"><span>{next.actionKind === 'next' ? "Next step · " : "Last activity · "}</span>{next.action}</p>}
       <small className="next-task-reason">{next.reason}</small>
       {task ? <button type="button" className="next-task-action" disabled={saving || (canStart && !validDuration)}
         onClick={() => canStart ? void start() : onInspect(task)}><DeskIcon name={canStart ? 'play' : 'chevron-right'} size={13}/>{canStart
-          ? validDuration ? `专注这项任务 · ${durationMinutes} 分钟` : '专注这项任务'
-          : '查看任务详情'}</button> :
-        <button type="button" className="next-task-action" onClick={() => next.appName ? onApp(next.appName) : onHistory()}>{next.appName ? '查看应用活动' : '打开记录时间线'}</button>}
+          ? validDuration ? `Focus on task · ${durationMinutes} min` : "Focus on task"
+          : "View task details"}</button> :
+        <button type="button" className="next-task-action" onClick={() => next.appName ? onApp(next.appName) : onHistory()}>{next.appName ? "View app activity" : "Open timeline"}</button>}
     </> : <p className="next-task-description">{overview.tasks.length ? '清单里的任务都已完成。' : '可以在下方的「今日任务」添加第一项待办。'}</p>}
     {failure && <p role="alert">{failure}</p>}
   </section>;

@@ -135,7 +135,7 @@ export default function DailySynthesis({ active = true, review, onSuggestion }: 
   const earlier = !exact && date && minimum < count ? latestPrefix(date, observations, minimum) : undefined;
   const digest = (exact ?? earlier)?.digest;
   const clock = workspaceClock(review?.timezone);
-  const cutoff = earlier ? '截至 ' + clock.format(new Date(earlier.through)) : '';
+  const cutoff = earlier ? "As of " + clock.format(new Date(earlier.through)) : '';
 
   useLayoutEffect(() => {
     if (active && date) remember(observed, date, { key, count, minimum });
@@ -190,12 +190,12 @@ export default function DailySynthesis({ active = true, review, onSuggestion }: 
   return <section className="daily-synthesis" aria-labelledby={heading}>
     <header>
       <h2 id={heading} lang="en">Work Summary</h2>
-      {digest && !review.storylines && <small>{digest.method === 'recorded' ? '按记录汇总' : '本机 AI 总结'}</small>}
+      {digest && !review.storylines && <small>{digest.method === 'recorded' ? "Record summary" : "Local AI summary"}</small>}
     </header>
     {mainSummary && <p>{mainSummary}</p>}
-    {work && (review.storylines ? <details key={review.date}><summary>查看工作明细</summary>{work}</details> : work)}
+    {work && (review.storylines ? <details key={review.date}><summary>View work details</summary>{work}</details> : work)}
     {cited.length > 0 && <details>
-      <summary>{digest ? '查看依据 · ' + digest.used + ' / ' + digest.total + ' 条记录参与生成' : '查看当日记录摘录'}</summary>
+      <summary>{digest ? "View evidence · " + digest.used + ' / ' + digest.total + " source records" : "View daily excerpts"}</summary>
       {review.storylines && digest && <p>{digest.summary}</p>}
       <ul>{cited.map((item, index) => <li key={index}>
         <small><time dateTime={item.at}>{clock.format(new Date(item.at))}</time> · {originLabel(item)}</small>
@@ -229,12 +229,12 @@ function WorkActivities({ groups, clock }: { groups: WorkGroup[]; clock: Intl.Da
     }
     visible = groups.filter(group => preview.has(group));
   }
-  return <div className="review-work-activities" role="group" aria-label="当天做了什么">
+  return <div className="review-work-activities" role="group" aria-label="Day in review">
     <div id={list}>{visible.map(group =>
       <WorkActivity key={JSON.stringify([group.title, group.events[0]?.at, group.events[0]?.source])} activity={group} clock={clock}/>
     )}</div>
     {groups.length > 6 && <button type="button" className="work-expand" aria-expanded={expanded} aria-controls={list}
-      onClick={() => setExpanded(!expanded)}>{expanded ? '收起活动' : '查看全部 ' + groups.length + ' 项活动'}</button>}
+      onClick={() => setExpanded(!expanded)}>{expanded ? "Collapse activity" : "View all " + groups.length + " activities"}</button>}
   </div>;
 }
 
@@ -261,11 +261,11 @@ function WorkItems({ rows, answered = false }: { rows: WorkGroup['completedItems
     items.set(document, list);
   }
   const labels = Array.from(items.values()).flatMap(group => [...group]);
-  const unit = labels.every(label => questionLabel.test(label)) ? '道题' : '项';
-  const heading = (answered ? '有作答记录 ' : '屏幕显示已完成 ') + labels.length + ' ' + unit;
+  const unit = labels.every(label => questionLabel.test(label)) ? "questions" : "items";
+  const heading = (answered ? "Answers recorded " : "Shown as complete ") + labels.length + ' ' + unit;
   return <div className="work-items" role="group" aria-label={heading}>
     <span className="work-completion-count">{heading}</span>
-    {answered && <small>未见完成标记</small>}
+    {answered && <small>No completion recorded</small>}
     <dl className="work-completed-items">
       {Array.from(items, ([document, group]) => <div key={document}>
         <dt>{document}</dt><dd>{Array.from(group).join('、')}</dd>
@@ -284,7 +284,7 @@ function WorkActivity({ activity, clock }: { activity: WorkGroup; clock: Intl.Da
     <h3 id={heading}>{activity.title}</h3>
     <WorkItems rows={activity.completedItems}/>
     {activity.answeredItems && <WorkItems rows={activity.answeredItems} answered/>}
-    {events.length > 0 && <ol id={history} className="work-history" aria-label={activity.title + '的活动顺序'}>
+    {events.length > 0 && <ol id={history} className="work-history" aria-label={activity.title + "activity order"}>
       {visible.map((event, i) => <li key={event.at + '-' + i}>
         <details><summary>
           <time dateTime={event.at}>{clock.format(new Date(event.at))}</time>
@@ -296,6 +296,6 @@ function WorkActivity({ activity, clock }: { activity: WorkGroup; clock: Intl.Da
       </li>)}
     </ol>}
     {events.length > 4 && <button type="button" className="work-expand" aria-expanded={expanded} aria-controls={history}
-      onClick={() => setExpanded(!expanded)}>{expanded ? '收起时间记录' : '查看全部 ' + events.length + ' 条时间记录'}</button>}
+      onClick={() => setExpanded(!expanded)}>{expanded ? "Hide timestamps" : "View all " + events.length + " timestamps"}</button>}
   </article>;
 }

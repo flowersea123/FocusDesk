@@ -30,16 +30,16 @@ export default function ActivityAttribution({target,taskId,attribution,tasks,onC
   }
   return <div className="activity-attribution">
     {draft ? <>
-      <label>归入待办 <select value={draft.taskId} disabled={busy} onChange={e=>setDraft({...draft,taskId:e.target.value})}>
-        <option value="">不关联任务</option>
+      <label>Assign to task <select value={draft.taskId} disabled={busy} onChange={e=>setDraft({...draft,taskId:e.target.value})}>
+        <option value="">No linked task</option>
         {tasks.map(task=><option key={task.id} value={task.id}>{task.title}</option>)}
       </select></label>
-      <button type="button" disabled={busy} onClick={()=>void save('assign')}>保存归属</button>
-      <button type="button" disabled={busy} onClick={()=>{setDraft(null);setError('');}}>取消</button>
+      <button type="button" disabled={busy} onClick={()=>void save('assign')}>Save assignment</button>
+      <button type="button" disabled={busy} onClick={()=>{setDraft(null);setError('');}}>Cancel</button>
     </> : <>
-      {attribution?.manual && <small>{taskId ? '手动归属' : '已手动取消归属'}</small>}
-      <button type="button" disabled={busy} onClick={()=>{setError('');setDraft({taskId:tasks.some(t=>t.id===taskId) ? taskId! : '',revision});}}>更正归属</button>
-      {attribution?.canUndo && <button type="button" disabled={busy} onClick={()=>void save('undo')}>撤销归属修改</button>}
+      {attribution?.manual && <small>{taskId ? "Assigned manually" : "Assignment removed"}</small>}
+      <button type="button" disabled={busy} onClick={()=>{setError('');setDraft({taskId:tasks.some(t=>t.id===taskId) ? taskId! : '',revision});}}>Edit assignment</button>
+      {attribution?.canUndo && <button type="button" disabled={busy} onClick={()=>void save('undo')}>Undo assignment</button>}
     </>}
     {error && <small role="alert">{error}</small>}
   </div>;

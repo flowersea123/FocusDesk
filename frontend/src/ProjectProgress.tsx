@@ -90,67 +90,67 @@ export default function ProjectProgress({ overview, selected, manual, onFollow, 
 
   return <section className="project-progress" id="project-progress" tabIndex={-1} aria-labelledby="project-progress-title">
     <header><h3 id="project-progress-title"><span lang="en">Task Details</span>{selected && <span> · {selected.title}</span>}</h3>
-      {manual && <button type="button" className="project-follow" onClick={onFollow}>跟随识别结果</button>}
+      {manual && <button type="button" className="project-follow" onClick={onFollow}>Follow detected task</button>}
     </header>
     {(canTarget || (active && target)) && <div className="project-selection">
       {canTarget && <button type="button" disabled={!!recorder.pending}
-        onClick={() => void recorder.change('target', current)}>用当前录制核对这项任务</button>}
-      {active && target && <div className="project-target"><small>关注待办 · {target.title}</small>
-        <button type="button" disabled={!!recorder.pending} onClick={() => void recorder.change('target', null)}>恢复自动识别</button></div>}
+        onClick={() => void recorder.change('target', current)}>Verify against current recording</button>}
+      {active && target && <div className="project-target"><small>Tracked task · {target.title}</small>
+        <button type="button" disabled={!!recorder.pending} onClick={() => void recorder.change('target', null)}>Resume detection</button></div>}
     </div>}
     {!current && tasks.length > 0 && <p>点击上方任务名称可查看任务详情。</p>}
-    {current && !status && !error && <p role="status">正在读取任务记录…</p>}
+    {current && !status && !error && <p role="status">Loading task records…</p>}
     {status && <>
       {(documentTitle || position || section) && <div className="project-reading">
         <h3 lang="en">Reading Position</h3>
         {position ? <>
-          <strong>第 {position.page} / {position.total} 页</strong>
-          {section && <p>{pageSection ? '读到 ' : '最近章节书签　'}<strong>{section}</strong></p>}
-        </> : section && <div className="project-reading-section">读到 <strong>{section}</strong></div>}
+          <strong>No. {position.page} / {position.total} page</strong>
+          {section && <p>{pageSection ? "Read through " : "Latest chapter bookmark　"}<strong>{section}</strong></p>}
+        </> : section && <div className="project-reading-section">Read through <strong>{section}</strong></div>}
         {documentTitle && <p className="project-document">{documentTitle}</p>}
-        {confirm && <button type="button" disabled={busy} onClick={() => void confirmRead(confirm)}>确认已读 {confirm.section}</button>}
+        {confirm && <button type="button" disabled={busy} onClick={() => void confirmRead(confirm)}>Mark as read {confirm.section}</button>}
       </div>}
       {status.paperVisits && <details className="project-paper-visits">
-        <summary>论文访问记录 · {status.paperVisits.documents} 篇</summary>
-        <p>{status.paperVisits.date} · {status.paperVisits.count} 次窗口记录{!position && ' · 未记录页码'}</p>
-        <ul aria-label="最近访问的论文">{status.paperVisits.recent.map(visit => <li key={visit.title}>
+        <summary>Paper visits · {status.paperVisits.documents} papers</summary>
+        <p>{status.paperVisits.date} · {status.paperVisits.count} 次窗口记录{!position && " · No page recorded"}</p>
+        <ul aria-label="Most recent paper">{status.paperVisits.recent.map(visit => <li key={visit.title}>
           <time dateTime={visit.at}>{workspaceClock(timezone).format(new Date(visit.at))}</time>
           <span>{visit.title}</span>
         </li>)}</ul>
       </details>}
       {status.nextStep && <div className="project-observation">
-        <strong>下一步</strong><p>{status.nextStep.text}</p>
+        <strong>Next step</strong><p>{status.nextStep.text}</p>
         <small>{time(status.nextStep.capturedAt)} · {checkpointSourceLabel(status.nextStep.source)}</small>
       </div>}
       {!!status.studyActivities?.length && <div className="project-observation">
-        <strong>任务活动记录</strong>
+        <strong>Task activity</strong>
         <ul className="project-study-events">{status.studyActivities.slice(0,3).map(renderActivity)}</ul>
-        {status.studyActivities.length > 3 && <details><summary>查看其余 {status.studyActivities.length - 3} 条</summary>
+        {status.studyActivities.length > 3 && <details><summary>View more {status.studyActivities.length - 3} records</summary>
           <ul className="project-study-events">{status.studyActivities.slice(3).map(renderActivity)}</ul></details>}
       </div>}
-      {latest && <div className="project-observation"><small>{latest.via === 'paper-reader' ? '最近阅读器记录' : '最近截图依据'} · <time dateTime={latest.capturedAt}>{time(latest.capturedAt)}</time> · {checkpointSourceLabel(latest.source)}</small>
+      {latest && <div className="project-observation"><small>{latest.via === 'paper-reader' ? "Latest reader record" : "Latest screenshot evidence"} · <time dateTime={latest.capturedAt}>{time(latest.capturedAt)}</time> · {checkpointSourceLabel(latest.source)}</small>
         <p>{latest.summary}</p></div>}
       {plan.length > 0 && <><p className="project-step-count"><strong lang="en">Checklist</strong>
         <span>{plan.filter(part => status.completed.includes(part)).length} / {plan.length}</span>
-      </p><ol className="project-steps" aria-label="完成步骤">{plan.map(part => {
+      </p><ol className="project-steps" aria-label="Completion steps">{plan.map(part => {
         const done = status.completed.includes(part);
         const next = part === status.remaining[0];
         const edited = currentPlan?.stepEdits?.find(edit => edit.section === part);
         return <li key={part} data-state={done ? 'done' : next ? 'next' : 'later'}>
           <label><input type="checkbox" checked={done} disabled={busy || draft?.id === current}
             onChange={event => void change('set-step', {section:part,done:event.target.checked})}/>{part.split('|')[0].trim()}</label>
-          <small>{edited?.done ? '已完成 · 手动勾选' : done ? '已完成 · ' + checkpointSourceLabel(status.automaticParts?.includes(part) ? 'automatic' : 'manual') : next ? '下一步' : '待完成'}</small>
+          <small>{edited?.done ? "Done · marked manually" : done ? "Completed · " + checkpointSourceLabel(status.automaticParts?.includes(part) ? 'automatic' : 'manual') : next ? "Next step" : "Pending"}</small>
         </li>;
       })}</ol></>}
-      <div className="project-actions"><button type="button" disabled={busy} onClick={()=>change(pinned?'unpin':'pin')}>{pinned?'恢复电子屏总览':'在电子屏显示此任务'}</button>
-        <button type="button" disabled={busy} onClick={()=>setDraft({id:current,revision:data!.config.revision,text:plan.join('\n')})}>{plan.length?'编辑步骤清单':'定义完成步骤'}</button></div>
-      {pinned && <small>已选为电子屏内容 · <a href="/simulator" target="_blank" rel="noreferrer">查看模拟屏 ↗</a></small>}
-      {draft?.id===current && <div className="project-plan"><label htmlFor="project-plan-list">完成这个任务需要哪些步骤？</label>
+      <div className="project-actions"><button type="button" disabled={busy} onClick={()=>change(pinned?'unpin':'pin')}>{pinned?"Restore overview":"Show task on e-paper"}</button>
+        <button type="button" disabled={busy} onClick={()=>setDraft({id:current,revision:data!.config.revision,text:plan.join('\n')})}>{plan.length?"Edit checklist":"Define steps"}</button></div>
+      {pinned && <small>Pinned to display · <a href="/simulator" target="_blank" rel="noreferrer">View simulator ↗</a></small>}
+      {draft?.id===current && <div className="project-plan"><label htmlFor="project-plan-list">What steps will complete this task?</label>
         <p>每行一个步骤，最多 24 个。中文可加设备短名，例如「实验设计 | Experiment design」。</p>
         <textarea id="project-plan-list" rows={5} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/>
-        <div className="project-actions"><button type="button" onClick={()=>setDraft({...draft,text:paper.join('\n')})}>使用论文章节示例</button>
-          <button type="button" onClick={()=>change('plan')} disabled={busy}>保存步骤</button><button type="button" onClick={()=>setDraft(null)}>取消</button></div></div>}
+        <div className="project-actions"><button type="button" onClick={()=>setDraft({...draft,text:paper.join('\n')})}>Use paper chapter example</button>
+          <button type="button" onClick={()=>change('plan')} disabled={busy}>Save steps</button><button type="button" onClick={()=>setDraft(null)}>Cancel</button></div></div>}
     </>}
-    {error && <p role="alert">{error} <button type="button" onClick={()=>{setDraft(null);void load();}}>重新载入</button></p>}
+    {error && <p role="alert">{error} <button type="button" onClick={()=>{setDraft(null);void load();}}>Reload</button></p>}
   </section>;
 }

@@ -7,11 +7,11 @@ import './task-calendar.css';
 
 const endpoint = '/api/v1/calendar';
 const dayMs = 86_400_000;
-const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-const statusLabels = { scheduled: '已安排', waiting: '等待今日清单腾出位置', published: '已加入今日任务', done: '已完成', removed: '已移除' };
-const sourceLabels = { mail: '邮件', canvas: 'Canvas', manual: '手动安排' };
-const fullDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
-const weekdayLabel = new Intl.DateTimeFormat('zh-CN', { weekday: 'long', timeZone: 'UTC' });
+const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const statusLabels = { scheduled: "Scheduled", waiting: "Waiting for space", published: "Added to today's tasks", done: "Completed", removed: "Removed" };
+const sourceLabels = { mail: "Email", canvas: 'Canvas', manual: "Manual" };
+const fullDate = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const weekdayLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 const dateOf = (value: string) => new Date(value + 'T00:00:00Z');
 const dayOf = (value: Date | number) => {
   const iso = new Date(value).toISOString();
@@ -33,10 +33,10 @@ function adjacentMonth(day: string, step: number) {
   return dayOf(date);
 }
 function deadline(entry: CalendarEntry, timezone: string) {
-  if (entry.dueAt) return new Intl.DateTimeFormat('zh-CN', {
+  if (entry.dueAt) return new Intl.DateTimeFormat('en-US', {
     timeZone: timezone, year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(new Date(entry.dueAt));
-  return entry.dueDate ? fullDate.format(dateOf(entry.dueDate)) : '未指定';
+  return entry.dueDate ? fullDate.format(dateOf(entry.dueDate)) : "Unspecified";
 }
 
 interface Props { active: boolean; date: string; onDate: (day: string) => void; onChange: () => void }
@@ -144,7 +144,7 @@ export default function TaskCalendar({ active, date, onDate, onChange }: Props) 
     });
   }
   const titleField = edit && (edit.mode === 'create' || edit.mode === 'rename') && <label>
-    {edit.mode === 'create' ? '新待办名称' : '待办名称'}
+    {edit.mode === 'create' ? "New task name" : "Task name"}
     <input autoFocus value={edit.entry.title} disabled={saving}
       aria-invalid={!!edit.entry.title && !isTaskTitle(edit.entry.title)}
       aria-describedby={edit.entry.title && !isTaskTitle(edit.entry.title) ? 'calendar-title-error' : undefined}
@@ -162,34 +162,34 @@ export default function TaskCalendar({ active, date, onDate, onChange }: Props) 
         <p className="desk-date">待办按计划日期同步至今日任务和电子屏。</p>
       </div>
       <a className="calendar-mail" href="/mail/preview" target="_blank" rel="noreferrer">
-        <DeskIcon name="mail" size={16}/>从邮件安排<DeskIcon name="arrow-up-right" size={14}/>
+        <DeskIcon name="mail" size={16}/>Schedule from email<DeskIcon name="arrow-up-right" size={14}/>
       </a>
     </header>
-    {readError && <p className="calendar-feedback" role="alert">{readError} <button type="button" onClick={refresh}>重试</button></p>}
-    {!snapshot && !readError && <p className="calendar-feedback" role="status">正在读取日历…</p>}
+    {readError && <p className="calendar-feedback" role="alert">{readError} <button type="button" onClick={refresh}>Retry</button></p>}
+    {!snapshot && !readError && <p className="calendar-feedback" role="status">Loading calendar…</p>}
     {snapshot && selected && <div className="calendar-layout">
-      <section className="calendar-month" aria-label="按月查看">
+      <section className="calendar-month" aria-label="Month view">
         <header className="calendar-toolbar">
           <div>
-            <h2 aria-label={selected.slice(0, 4) + '年' + Number(selected.slice(5, 7)) + '月'}>
-              <span className="calendar-month-name">{Number(selected.slice(5, 7))}月</span>
-              <span className="calendar-year">{selected.slice(0, 4)}年</span>
+            <h2 aria-label={new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(selected + 'T12:00:00Z'))}>
+              <span className="calendar-month-name">{new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(selected + 'T12:00:00Z'))}</span>
+              <span className="calendar-year">{selected.slice(0, 4)}</span>
             </h2>
-            <p>本月 {monthCount} 项待办</p>
+            <p>This month {monthCount} tasks</p>
           </div>
           <div className="calendar-paging">
-            <button className="calendar-today" type="button" disabled={saving} onClick={() => choose(snapshot.today)}>今天</button>
-            <button type="button" aria-label="上个月" disabled={saving || !adjacentMonth(selected, -1)}
+            <button className="calendar-today" type="button" disabled={saving} onClick={() => choose(snapshot.today)}>Today</button>
+            <button type="button" aria-label="Previous month" disabled={saving || !adjacentMonth(selected, -1)}
               onClick={() => choose(adjacentMonth(selected, -1))}><DeskIcon name="chevron-left" size={16}/></button>
-            <button type="button" aria-label="下个月" disabled={saving || !adjacentMonth(selected, 1)}
+            <button type="button" aria-label="Next month" disabled={saving || !adjacentMonth(selected, 1)}
               onClick={() => choose(adjacentMonth(selected, 1))}><DeskIcon name="chevron-right" size={16}/></button>
           </div>
         </header>
-        <div className="calendar-week" aria-hidden="true">{weekdays.map(label => <span key={label}>周{label}</span>)}</div>
-        <div className="calendar-days" ref={grid} role="group" aria-label="选择计划日期">{dates.map((day, index) => {
+        <div className="calendar-week" aria-hidden="true">{weekdays.map(label => <span key={label}>{label}</span>)}</div>
+        <div className="calendar-days" ref={grid} role="group" aria-label="Select scheduled date">{dates.map((day, index) => {
           if (!day) return <span className="calendar-blank-day" aria-hidden="true" key={'outside-' + index}/>;
           const items = byDate.get(day) ?? [];
-          return <button type="button" key={day} data-date={day} aria-label={fullDate.format(dateOf(day)) + '，' + items.length + ' 项待办'}
+          return <button type="button" key={day} data-date={day} aria-label={fullDate.format(dateOf(day)) + ', ' + items.length + " tasks"}
             aria-pressed={selected === day} aria-current={day === snapshot.today ? 'date' : undefined}
             data-adjacent={!day.startsWith(selectedMonth)} tabIndex={selected === day ? 0 : -1} disabled={saving}
             onClick={() => choose(day)} onKeyDown={event => {
@@ -198,35 +198,35 @@ export default function TaskCalendar({ active, date, onDate, onChange }: Props) 
             }}>
             <span className="calendar-day-top">
               <span className="calendar-day-number">{Number(day.slice(-2))}</span>
-              {day === snapshot.today && <span className="calendar-today-label" aria-hidden="true">今天</span>}
+              {day === snapshot.today && <span className="calendar-today-label" aria-hidden="true">Today</span>}
             </span>
             {items.length > 0 && <span className="calendar-events" aria-hidden="true" title={items[0].title}>
               <span className="calendar-first">{items[0].title}</span>
               {items.length > 1 && <span className="calendar-more">+{items.length - 1}</span>}
-              <span className="calendar-count">{items.length} 项</span>
+              <span className="calendar-count">{items.length} items</span>
             </span>}
           </button>;
         })}</div>
       </section>
-      <section className="calendar-agenda" aria-label="当日安排" ref={agenda}>
+      <section className="calendar-agenda" aria-label="Day agenda" ref={agenda}>
         <header className="calendar-agenda-header">
-          <div className="calendar-agenda-caption"><DeskIcon name="list" size={15}/>当日安排</div>
+          <div className="calendar-agenda-caption"><DeskIcon name="list" size={15}/>Day agenda</div>
           <div className="calendar-agenda-date">
-            <h2 aria-label={dateLabel}>{Number(selected.slice(5, 7))}月{Number(selected.slice(-2))}日</h2>
-            <span>{selected === snapshot.today ? '今天 · ' : ''}{weekdayLabel.format(dateOf(selected))}</span>
+            <h2 aria-label={dateLabel}>{new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(selected + 'T12:00:00Z'))}{Number(selected.slice(-2))}Sun</h2>
+            <span>{selected === snapshot.today ? "Today · " : ''}{weekdayLabel.format(dateOf(selected))}</span>
           </div>
           <div className="calendar-agenda-controls">
-            <span>{entries.length} 项待办</span>
+            <span>{entries.length} tasks</span>
             {edit?.mode !== 'create' && <button className="calendar-primary calendar-add" type="button"
-              disabled={saving} onClick={beginCreation}><DeskIcon name="plus" size={16}/>添加待办</button>}
+              disabled={saving} onClick={beginCreation}><DeskIcon name="plus" size={16}/>Add to-do</button>}
           </div>
         </header>
         {edit?.mode === 'create' && <form className="calendar-form calendar-create"
           onSubmit={event => { event.preventDefault(); void save(); }}>
           {titleField}
           <div className="calendar-form-actions">
-            <button className="calendar-primary" type="submit" disabled={saving || !isTaskTitle(edit.entry.title)}>保存待办</button>
-            <button type="button" disabled={saving} onClick={closeEditor}>取消</button>
+            <button className="calendar-primary" type="submit" disabled={saving || !isTaskTitle(edit.entry.title)}>Save to-do</button>
+            <button type="button" disabled={saving} onClick={closeEditor}>Cancel</button>
           </div>
         </form>}
         {!entries.length && edit?.mode !== 'create' && <div className="calendar-empty">
@@ -240,30 +240,30 @@ export default function TaskCalendar({ active, date, onDate, onChange }: Props) 
           </div>
           <h3>{entry.title}</h3>
           {(entry.dueDate || entry.dueAt) && <p className="calendar-due">
-            <span>原定截止</span> <span>{deadline(entry, snapshot.timezone)}</span>
+            <span>Original due date</span> <span>{deadline(entry, snapshot.timezone)}</span>
           </p>}
           <details className="calendar-entry-details">
-            <summary>详情</summary>
+            <summary>Details</summary>
             <dl>
-              {!entry.dueDate && !entry.dueAt && <><dt>原定截止</dt><dd>未指定</dd></>}
-              <dt>屏幕标题</dt><dd lang="en">{entry.deviceTitle}</dd>
-              {entry.sourceTitle && entry.sourceTitle !== entry.title && <><dt>来源标题</dt><dd>{entry.sourceTitle}</dd></>}
+              {!entry.dueDate && !entry.dueAt && <><dt>Original due date</dt><dd>Unspecified</dd></>}
+              <dt>Display title</dt><dd lang="en">{entry.deviceTitle}</dd>
+              {entry.sourceTitle && entry.sourceTitle !== entry.title && <><dt>Source title</dt><dd>{entry.sourceTitle}</dd></>}
             </dl>
           </details>
           {edit?.entry.id === entry.id ? <form className="calendar-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-            {edit.mode === 'remove' ? <p>从日历移除这项待办？</p> : edit.mode === 'rename' ? titleField :
-              <label>新的计划日期<input autoFocus type="date" required value={edit.day} disabled={saving}
+            {edit.mode === 'remove' ? <p>Remove this item from the calendar?</p> : edit.mode === 'rename' ? titleField :
+              <label>New scheduled date<input autoFocus type="date" required value={edit.day} disabled={saving}
                 onChange={event => setEdit({ ...edit, day: event.target.value })}/></label>}
             <div className="calendar-form-actions">
               <button className={edit.mode === 'remove' ? 'calendar-danger' : 'calendar-primary'} type="submit"
                 disabled={saving || (edit.mode === 'rename' && (!isTaskTitle(edit.entry.title) || edit.entry.title === entry.title)) ||
                   (edit.mode !== 'remove' && !validDay(edit.day))}>
-                {edit.mode === 'remove' ? '确认移除' : edit.mode === 'rename' ? '保存名称' : '保存日期'}
+                {edit.mode === 'remove' ? "Confirm removal" : edit.mode === 'rename' ? "Save name" : "Save date"}
               </button>
-              <button autoFocus={edit.mode === 'remove'} type="button" disabled={saving} onClick={closeEditor}>取消</button>
+              <button autoFocus={edit.mode === 'remove'} type="button" disabled={saving} onClick={closeEditor}>Cancel</button>
             </div>
           </form> : entry.status !== 'done' && <div className="calendar-actions">
-            {([{ mode: 'rename', label: '改名' }, { mode: 'move', label: '改期' }, { mode: 'remove', label: '移除' }] as const)
+            {([{ mode: 'rename', label: "Rename" }, { mode: 'move', label: "Reschedule" }, { mode: 'remove', label: "Remove" }] as const)
               .filter(action => entry.source === 'manual' || action.mode !== 'rename')
               .map(({ mode, label }) => <button type="button" key={mode} data-edit-mode={mode} disabled={saving} onClick={() => {
                 setNotice(''); setError('');

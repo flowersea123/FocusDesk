@@ -18,7 +18,7 @@ describe('Dashboard', () => {
     vi.stubEnv('VITE_MAIL_PAGE_URL', '');
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)), updateTasks: vi.fn() }} />);
     await screen.findAllByText(today.tasks[0].title);
-    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: '邮件与待办' });
+    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: "Mail & To-Dos" });
     expect(mail).toHaveAttribute('href', '/mail');
     expect(mail).toHaveAttribute('target', '_blank');
   });
@@ -27,7 +27,7 @@ describe('Dashboard', () => {
     vi.stubEnv('VITE_MAIL_PAGE_URL', 'http://127.0.0.1:5814/');
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)), updateTasks: vi.fn() }} />);
     await screen.findAllByText(today.tasks[0].title);
-    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: '邮件与待办' });
+    const mail = within(screen.getByRole('navigation')).getByRole('link', { name: "Mail & To-Dos" });
     expect(mail).toHaveAttribute('href', 'http://127.0.0.1:5814/');
     expect(mail).toHaveAttribute('target', '_blank');
   });
@@ -56,7 +56,7 @@ describe('Dashboard', () => {
     render(<App source={createMockSource(0)} />);
     const taskRegion = screen.getByRole('region', { name: 'Today’s Tasks' });
     await within(taskRegion).findByText(today.tasks[0].title);
-    expect(screen.getByText('本地演示')).toBeVisible();
+    expect(screen.getByText("Local demo")).toBeVisible();
     expect(screen.getByText(/固定演示日期/)).toBeVisible();
     expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime',today.date);
     expect(screen.getByText(/浏览器内随编辑更新/)).toBeVisible();
@@ -85,17 +85,17 @@ describe('Dashboard', () => {
     try {
       const view = render(<App source={source} />);
       const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
-      const toggle = screen.getByRole('button', { name: '显示外观' });
-      const picker = screen.getByRole('combobox', { name: '选择形象' });
+      const toggle = screen.getByRole('button', { name: "Display appearance" });
+      const picker = screen.getByRole('combobox', { name: "Choose appearance" });
       await waitFor(() => expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', whaleMascotUrl));
       expect(toggle).toHaveAttribute('aria-pressed', 'true');
-      expect(picker).toHaveDisplayValue('大肥鱼');
+      expect(picker).toHaveDisplayValue("Big Fish");
 
       await user.selectOptions(picker, '大肥鱼2');
       expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', whalePortraitUrl);
       await user.selectOptions(picker, '思考小黄');
       expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
-      await user.click(screen.getByRole('button', { name: '多任务示例' }));
+      await user.click(screen.getByRole('button', { name: "Multi-task example" }));
       expect(preview.querySelector('.paper-mascot')).toHaveAttribute('src', thinkingMascotUrl);
       await user.click(toggle);
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -106,10 +106,10 @@ describe('Dashboard', () => {
       render(<App source={source} />);
       const reopened = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
       await waitFor(() => expect(reopened).toHaveAttribute('data-source-revision', today.revision));
-      const reopenedToggle = screen.getByRole('button', { name: '显示外观' });
-      const reopenedPicker = screen.getByRole('combobox', { name: '选择形象' });
+      const reopenedToggle = screen.getByRole('button', { name: "Display appearance" });
+      const reopenedPicker = screen.getByRole('combobox', { name: "Choose appearance" });
       expect(reopenedToggle).toHaveAttribute('aria-pressed', 'false');
-      expect(reopenedPicker).toHaveDisplayValue('思考小黄');
+      expect(reopenedPicker).toHaveDisplayValue("Thinking Yellow");
       expect(reopened.querySelector('.paper-mascot')).not.toBeInTheDocument();
 
       await user.click(reopenedToggle);
@@ -126,10 +126,10 @@ describe('Dashboard', () => {
     const updateTasks = vi.fn(); const updateFocus = vi.fn(); const updateWorkState = vi.fn();
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(data), updateTasks, updateFocus, updateWorkState }} />);
     await within(screen.getByRole('region', { name: 'Today’s Tasks' })).findByText(data.tasks[0].title, { selector: '.task-title' });
-    await user.click(screen.getByRole('button', { name: '多任务示例' }));
+    await user.click(screen.getByRole('button', { name: "Multi-task example" }));
     const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
     expect(preview).toHaveAttribute('data-preview-mode', 'sample');
-    expect(screen.getByRole('button', { name: '多任务示例' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: "Multi-task example" })).toHaveAttribute('aria-pressed', 'true');
     expect(preview.querySelectorAll('.preview-task-title')).toHaveLength(4);
     expect(preview.querySelectorAll('.paper-task.is-current')).toHaveLength(1);
     expect(preview.querySelector('.paper-task.is-current .preview-task-title')).toHaveTextContent('Finish project proposal');
@@ -138,20 +138,20 @@ describe('Dashboard', () => {
     expect(document.getElementById('preview-transcript')).not.toHaveTextContent('Reply to project feedback');
     expect(updateTasks).not.toHaveBeenCalled(); expect(updateFocus).not.toHaveBeenCalled(); expect(updateWorkState).not.toHaveBeenCalled();
     expect(data).toEqual(original);
-    await user.click(screen.getByRole('button', { name: '当前任务' }));
+    await user.click(screen.getByRole('button', { name: "Current tasks" }));
     expect(preview).toHaveAttribute('data-preview-mode', 'workspace');
     expect(preview.querySelector('.paper-recommendation p')).toHaveTextContent('No suggestion yet.');
     expect([...preview.querySelectorAll('.preview-task-title')].map(item => item.textContent)).toEqual(deviceTitles);
-    expect(screen.getByRole('button', { name: '当前任务' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: "Current tasks" })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('replaces old tasks with a legitimate empty snapshot', async () => {
     const user = userEvent.setup();
     render(<App source={createMockSource(0)} />);
     await screen.findAllByText(today.tasks[0].title);
-    await user.click(screen.getByRole('button', { name: '空列表' }));
+    await user.click(screen.getByRole('button', { name: "Empty list" }));
     await waitFor(() => expect(screen.queryByText(today.tasks[0].title)).not.toBeInTheDocument());
-    expect(screen.getAllByText('今天没有安排的任务')).toHaveLength(1);
+    expect(screen.getAllByText("No tasks scheduled today")).toHaveLength(1);
     expect(screen.getByLabelText('0 项已完成，共 0 项')).toBeInTheDocument();
   });
 
@@ -159,11 +159,11 @@ describe('Dashboard', () => {
     const user = userEvent.setup();
     render(<App source={createMockSource(0)} />);
     await screen.findAllByText(today.tasks[0].title);
-    await user.click(screen.getByRole('button', { name: '读取失败' }));
+    await user.click(screen.getByRole('button', { name: "Load failed" }));
     expect(await screen.findByRole('alert')).toHaveTextContent('正在显示上次成功内容');
     expect(within(screen.getByRole('region', { name: 'Today’s Tasks' })).getByText(today.tasks[0].title)).toBeVisible();
     expect(screen.getByText(today.revision)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '全部完成' }));
+    await user.click(screen.getByRole('button', { name: "All complete" }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.getByLabelText('3 项已完成，共 3 项')).toBeInTheDocument();
   });
@@ -172,7 +172,7 @@ describe('Dashboard', () => {
     const user = userEvent.setup();
     render(<App source={createMockSource(0)} />);
     await screen.findAllByText(today.tasks[0].title);
-    await user.click(screen.getByRole('button', { name: '次日样例' }));
+    await user.click(screen.getByRole('button', { name: "Next-day sample" }));
     await waitFor(() => expect(screen.queryByText(today.revision)).not.toBeInTheDocument());
     expect(screen.getByText('2026-11-03', { selector: 'time' })).toHaveAttribute('datetime', '2026-11-03');
     expect(screen.getByText('星期二')).toBeVisible();
@@ -206,8 +206,8 @@ describe('Dashboard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('正在读取今日概览');
     await act(async () => { rejectRead(new Error('Network unavailable')); });
     expect(screen.getByRole('alert')).toHaveTextContent('暂无可显示内容');
-    expect(screen.queryByText('今天没有安排的任务')).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: '重试' }));
+    expect(screen.queryByText("No tasks scheduled today")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: "Retry" }));
     await screen.findAllByText(today.tasks[0].title);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
@@ -217,12 +217,12 @@ describe('Dashboard', () => {
     const source: OverviewSource = { kind: 'http', read: vi.fn().mockResolvedValue(parseDailyOverview(today)) };
     render(<App source={source} />);
     await screen.findAllByText(today.tasks[0].title);
-    expect(screen.getByText('只读 Hub')).toBeVisible();
+    expect(screen.getByText("Read-only Hub")).toBeVisible();
     expect(screen.getByText(/工作台日期按 Hub 时区显示/)).toBeInTheDocument();
     expect(screen.getByText(/请在本机打开 FocusDesk 编辑任务/)).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Mail' })).not.toBeInTheDocument();
     expect(screen.queryByText(/尚待成员 B/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '空列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Empty list" })).not.toBeInTheDocument();
   });
 
   it('polls HTTP serially, preserves content on consecutive failures, backs off, and recovers', async () => {

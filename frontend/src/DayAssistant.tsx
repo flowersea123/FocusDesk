@@ -8,18 +8,18 @@ import './day-assistant.css';
 
 type Exchange = {question:string; answer:DayAnswer};
 const kinds: Record<DayEvidenceKind,string> = {
-  'confirmed-note':'本人记录','confirmed-reading':'已确认的阅读位置','screen-observation':'画面记录','visible-draft':'可见草稿',
-  'visible-text':'画面文字','window-title':'窗口标题','foreground-only':'前台时段','ai-question':'用户提问',
-  'ai-reply':'AI 答复','ai-run':'后台运行','focus-timer':'专注计时','capture-gap':'采集中断',
-  'task-status':'待办状态','project-progress':'任务进度','calendar-item':'日历事项','coverage':'记录范围',
-  'experiment-plan':'实验计划','experiment-feedback':'本人反馈',
+  'confirmed-note':"Personal note",'confirmed-reading':"Confirmed reading position",'screen-observation':"Screen record",'visible-draft':"Visible draft",
+  'visible-text':"Screen text",'window-title':"Window title",'foreground-only':"Foreground session",'ai-question':"User question",
+  'ai-reply':"AI response",'ai-run':"Background activity",'focus-timer':"Focus time",'capture-gap':"Recording gap",
+  'task-status':"Task status",'project-progress':"Task progress",'calendar-item':"Calendar item",'coverage':"Coverage",
+  'experiment-plan':"Experiment plan",'experiment-feedback':"Personal feedback",
 };
 function SourceRow({item}: {item:DaySource}) {
   const {localTime,localEnd,source,kind,text,id}=item;
   const time=localTime && (localEnd && localEnd !== localTime ? localTime+'–'+localEnd : localTime);
   const origin = kind === 'confirmed-note' && source === '手动记录' ? kinds[kind] : source;
   return <li><strong>{[time,origin,kind && kinds[kind]!==origin ? kinds[kind] : ''].filter(Boolean).join(' · ')}</strong>
-    <p>{text}</p><details className="day-chat-source-id"><summary>记录编号</summary><code className="day-chat-id">{id}</code></details></li>;
+    <p>{text}</p><details className="day-chat-source-id"><summary>Record ID</summary><code className="day-chat-id">{id}</code></details></li>;
 }
 export function ChatIcon() {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -32,7 +32,7 @@ function CitationAnswer({answer}: {answer:DayAnswer}) {
   return <div className="day-chat-answer">{answer.paragraphs.map((p,i)=><div key={i}>
     <p>{p.text}</p>
     {p.sourceIds.length > 0 && <details className="day-chat-sources">
-      <summary>{p.sourceIds.length} 条依据</summary>
+      <summary>{p.sourceIds.length} sources</summary>
       <ul>{p.sourceIds.map(id=>{
         const s = sources.get(id);
         return s && <SourceRow key={id} item={s}/>;
@@ -61,27 +61,27 @@ function DayMaterials({date}: {date:string}) {
     void load();
     return ()=>controller.abort();
   },[date,attempt]);
-  if (error) return <p role="alert">{error} <button type="button" onClick={()=>retry(n=>n+1)}>重试</button></p>;
-  if (!data) return <p role="status">正在整理本机记录…</p>;
+  if (error) return <p role="alert">{error} <button type="button" onClick={()=>retry(n=>n+1)}>Retry</button></p>;
+  if (!data) return <p role="status">Preparing records…</p>;
   const topics = data.topics.filter(t=>t.support==='content');
   const hints = data.topics.filter(t=>t.support==='metadata-only');
   function topicButton(t:DayContext['topics'][number]) {
     return <button key={t.id} type="button" aria-pressed={t.id===topicId} onClick={()=>{selectTopic(t.id===topicId ? '' : t.id); selectPage(null);}}>{t.title}</button>;
   }
-  return <section className="day-chat-materials" aria-label="当天资料">
-    <div className="day-chat-material-head"><h3>当天资料</h3>
-      <button className="day-chat-all" type="button" onClick={()=>downloadFile(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'FocusDesk-'+date+'.json')}>保存 JSON</button>
+  return <section className="day-chat-materials" aria-label="Day materials">
+    <div className="day-chat-material-head"><h3>Day materials</h3>
+      <button className="day-chat-all" type="button" onClick={()=>downloadFile(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'FocusDesk-'+date+'.json')}>Save JSON</button>
     </div>
     <p>{data.date} · {data.timezone}</p>
-    {topics.length > 0 && <div className="day-chat-topics" aria-label="有内容记录的主题">{topics.map(topicButton)}</div>}
-    {hints.length > 0 && <details className="day-chat-weak-topics"><summary>只有窗口等线索的主题 · {hints.length}</summary>
+    {topics.length > 0 && <div className="day-chat-topics" aria-label="Topics with content">{topics.map(topicButton)}</div>}
+    {hints.length > 0 && <details className="day-chat-weak-topics"><summary>Topics with window clues only · {hints.length}</summary>
       <div className="day-chat-topics">{hints.map(topicButton)}</div></details>}
     {topicId ? <>
-      <button type="button" className="day-chat-all" onClick={()=>selectTopic('')}>返回全部时间线</button>
+      <button type="button" className="day-chat-all" onClick={()=>selectTopic('')}>Back to timeline</button>
       <ul>{data.pages.flatMap(p=>p.evidence).filter(r=>r.topicId===topicId).map(row=><SourceRow key={row.id} item={row}/>)}</ul>
     </> : data.pages.map(p=><details key={p.number} className="day-chat-page" open={pageNumber===p.number}>
       <summary onClick={e=>{e.preventDefault(); selectPage(n=>n===p.number ? null : p.number);}}>
-        {p.evidence[0]?.localTime?.slice(0,5) ?? '当日状态'}{p.evidence.at(-1)?.localTime && '–'+p.evidence.at(-1)!.localTime!.slice(0,5)} · {p.evidence.length} 条
+        {p.evidence[0]?.localTime?.slice(0,5) ?? "Day status"}{p.evidence.at(-1)?.localTime && '–'+p.evidence.at(-1)!.localTime!.slice(0,5)} · {p.evidence.length} records
       </summary>{pageNumber===p.number && <ul>{p.evidence.map(row=><SourceRow key={row.id} item={row}/>)}</ul>}</details>)}
   </section>;
 }
@@ -108,7 +108,7 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
   const transcript=conversations[conversationKey]??[];
   const draft=drafts[conversationKey]??'';
   const recipient=profile?modelRecipient(profile):'GPT';
-  const sendLabel=profile?.provider==='codex'||!profile?'发送给 GPT':`发送给 ${profile.label}`;
+  const sendLabel=profile?.provider==='codex'||!profile?"Send to GPT":`Send to ${profile.label}`;
   function setDraft(value:string|((current:string)=>string)) {setDrafts(previous=>({...previous,[conversationKey]:typeof value==='function'?value(previous[conversationKey]??''):value}));}
   function usePrompt(question:string) { setDraft(question); input.current?.focus(); }
   const reloadModels=useCallback(async()=>{
@@ -184,36 +184,36 @@ export default function DayAssistant({date,open,onClose}: {date:string;open:bool
   }
   function close() {if (pending.current) stop();onClose();}
   return <dialog className="day-chat" aria-labelledby={titleId} ref={dialog} onCancel={event=>{event.preventDefault();close();}}>
-    <header className="day-chat-head"><div className="day-chat-identity"><img src={focusdeskMark} alt=""/><div><h2 id={titleId}>AI 助手</h2><time dateTime={date}>{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'))}</time></div></div>
-      <div className="day-chat-head-actions"><button className="day-chat-model-toggle" type="button" aria-pressed={modelPanel} disabled={Boolean(sending)} onClick={()=>{setModelPanel(value=>!value);setMaterials(false);}}>模型</button>
-      <button className="day-chat-material-toggle" type="button" disabled={Boolean(sending)} aria-pressed={materials} onClick={()=>{setMaterials(v=>!v);setModelPanel(false);}}>{materials ? '返回对话' : '查看当天资料'}</button></div>
-      <button className="day-chat-close" type="button" aria-label="关闭 AI 助手" onClick={close}>×</button>
+    <header className="day-chat-head"><div className="day-chat-identity"><img src={focusdeskMark} alt=""/><div><h2 id={titleId}>AI Assistant</h2><time dateTime={date}>{new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'))}</time></div></div>
+      <div className="day-chat-head-actions"><button className="day-chat-model-toggle" type="button" aria-pressed={modelPanel} disabled={Boolean(sending)} onClick={()=>{setModelPanel(value=>!value);setMaterials(false);}}>Model</button>
+      <button className="day-chat-material-toggle" type="button" disabled={Boolean(sending)} aria-pressed={materials} onClick={()=>{setMaterials(v=>!v);setModelPanel(false);}}>{materials ? "Back to chat" : "View day materials"}</button></div>
+      <button className="day-chat-close" type="button" aria-label="Close AI Assistant" onClick={close}>×</button>
     </header>
     <div className={'day-chat-body'+(!modelPanel && !materials && !transcript.length && !sending ? ' is-welcome' : '')}>
-      {modelPanel ? models ? <DayModelSettings settings={models} onRefresh={reloadModels} onFailure={setModelError} onBack={()=>setModelPanel(false)}/> : <p role="status">{modelsLoading?'正在读取模型连接…':'暂时无法读取模型连接。'}</p> : materials ? <DayMaterials date={date}/> : <>
-        {!transcript.length && !sending && <div className="day-chat-welcome"><img src={focusdeskMark} alt=""/><h3>这一天，想聊点什么？</h3>
-          <div className="day-chat-prompts" aria-label="提问建议">
-            {['这一天主要做了什么？','有哪些事情还没有完成？','上午的工作卡在哪里？'].map(question=><button type="button" key={question} onClick={()=>usePrompt(question)}>{question}<span aria-hidden="true">↗</span></button>)}
+      {modelPanel ? models ? <DayModelSettings settings={models} onRefresh={reloadModels} onFailure={setModelError} onBack={()=>setModelPanel(false)}/> : <p role="status">{modelsLoading?"Loading connections…":'暂时无法读取模型连接。'}</p> : materials ? <DayMaterials date={date}/> : <>
+        {!transcript.length && !sending && <div className="day-chat-welcome"><img src={focusdeskMark} alt=""/><h3>What would you like to know about this day?</h3>
+          <div className="day-chat-prompts" aria-label="Suggested questions">
+            {["What did I do today?","What is still unfinished?","Where did I get stuck this morning?"].map(question=><button type="button" key={question} onClick={()=>usePrompt(question)}>{question}<span aria-hidden="true">↗</span></button>)}
           </div></div>}
         {transcript.map((exchange,i)=><div className="day-chat-exchange" key={i}>
           <p className="day-chat-question">{exchange.question}</p><CitationAnswer answer={exchange.answer}/>
         </div>)}
-        {sending && <><p className="day-chat-question">{sending}</p><p role="status" className="day-chat-working">{recipient} 正在读当天的记录…</p></>}
+        {sending && <><p className="day-chat-question">{sending}</p><p role="status" className="day-chat-working">{recipient} is reading the day’s records…</p></>}
         <div ref={latest}/>
       </>}
     </div>
-    {modelPanel ? <div className="day-chat-model-footer">{modelError && <p role="alert">{modelError}</p>}<button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>{modelsLoading?'正在读取…':'重新读取连接'}</button></div> : <form className="day-chat-composer" onSubmit={send}>
-      {modelError && <p role="alert">{modelError} <button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>重新读取连接</button></p>}
+    {modelPanel ? <div className="day-chat-model-footer">{modelError && <p role="alert">{modelError}</p>}<button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>{modelsLoading?"Loading…":"Reload connections"}</button></div> : <form className="day-chat-composer" onSubmit={send}>
+      {modelError && <p role="alert">{modelError} <button type="button" disabled={modelsLoading} onClick={()=>void reloadModels().catch(()=>{})}>Reload connections</button></p>}
       {error && <p role="alert">{error}</p>}
-      <div className="day-chat-recipient">{modelsLoading?'正在确认接收者…':profile?`接收者：${recipient}`:'尚未确认接收者'}</div>
-      <div className="day-chat-input"><textarea aria-label="问题" aria-describedby={composerNoteId} ref={input} placeholder={transcript.length ? '继续追问…' : '问问这一天…'} value={draft} maxLength={4000}
+      <div className="day-chat-recipient">{modelsLoading?"Checking recipient…":profile?`Recipient: ${recipient}`:"Recipient unknown"}</div>
+      <div className="day-chat-input"><textarea aria-label="Question" aria-describedby={composerNoteId} ref={input} placeholder={transcript.length ? "Ask a follow-up…" : "Ask about this day…"} value={draft} maxLength={4000}
         onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
           if (e.key==='Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229) {
             e.preventDefault();e.currentTarget.form?.requestSubmit();
           }
         }}/>
-      <div className="day-chat-composer-actions"><span aria-hidden="true">↵ 发送 · Shift + ↵ 换行</span>
-        {sending ? <button key="stop" type="button" onClick={event=>{event.preventDefault();stop();}}>停止回答</button> :
+      <div className="day-chat-composer-actions"><span aria-hidden="true">↵ Send · Shift + ↵ New line</span>
+        {sending ? <button key="stop" type="button" onClick={event=>{event.preventDefault();stop();}}>Stop response</button> :
           <button key="send" type="submit" disabled={!draft.trim()||!profile||modelsLoading||Boolean(modelError)}>{sendLabel}</button>}
       </div></div>
       <small id={composerNoteId}>只有点击发送，才会把当天整理的记录、待办和{transcript.length>6 ? '最近六轮对话' : '本连接的对话'}交给 {recipient}。切换连接不会交接其他模型的对话。</small>

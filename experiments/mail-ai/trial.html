@@ -92,37 +92,37 @@ body[data-mail-mode="preview"] #mail-trial { grid-column:1 / -1; }
   <rect width="64" height="64" rx="14" fill="#F5F7FE"/>
   <path d="M 10 34 C 8 23 15 13 27 13 C 37 13 45 18 49 26 L 38 26 C 35 22 31 21 27 22 C 21 23 18 29 21 34 Z M 54 30 C 56 41 49 51 37 51 C 27 51 19 46 15 38 L 26 38 C 29 42 33 43 37 42 C 43 41 46 35 43 30 Z" fill="url(#ribbon)" transform="rotate(-32 32 32)"/>
 </svg>FocusDesk</strong><a id="hub-link" href="{{HUB}}" target="_blank" rel="noreferrer" lang="en">Workspace ↗</a></header><main>
-<h1 lang="en" data-full-only>Mail &amp; To-Dos</h1><h1 data-preview-only>邮件试读</h1><p class="intro" data-full-only>新邮件由本机模型总结。有明确截止日的事项自动加入日历，也可以提前选择计划日。</p>
-<p class="intro" data-preview-only>单封邮件在本机试读，无需连接邮箱或 Microsoft 应用 ID。<a href="{{HUB}}/mail/connect" rel="noreferrer">打开 Outlook 邮箱 ↗</a></p>
+<h1 lang="en" data-full-only>Mail &amp; To-Dos</h1><h1 data-preview-only>Email preview</h1><p class="intro" data-full-only>新邮件由本机模型总结。有明确截止日的事项自动加入日历，也可以提前选择计划日。</p>
+<p class="intro" data-preview-only>单封邮件在本机试读，无需连接邮箱或 Microsoft 应用 ID。<a href="{{HUB}}/mail/connect" rel="noreferrer">Open Outlook ↗</a></p>
 <section class="card" id="outlook" aria-labelledby="outlook-title">
-<div class="account-heading"><h2 id="outlook-title" lang="en">Connect Outlook</h2><span class="hint" id="outlook-state" role="status">正在读取连接状态…</span></div>
-<button id="outlook-retry" hidden type="button">重试连接状态</button>
+<div class="account-heading"><h2 id="outlook-title" lang="en">Connect Outlook</h2><span class="hint" id="outlook-state" role="status">Checking connection…</span></div>
+<button id="outlook-retry" hidden type="button">Retry connection</button>
 <form id="connect-form" hidden>
 <p class="hint">FocusDesk 请求只读邮件权限。本机邮件服务运行时，每分钟检查连接后收到的新邮件。</p>
-<fieldset class="account-types"><legend>邮箱类型</legend><div class="account-options">
-<label><input type="radio" name="accountType" value="personal" checked>个人 Outlook</label>
-<label><input type="radio" name="accountType" value="organization">学校或工作邮箱</label>
+<fieldset class="account-types"><legend>Account type</legend><div class="account-options">
+<label><input type="radio" name="accountType" value="personal" checked>Personal Outlook</label>
+<label><input type="radio" name="accountType" value="organization">School or work account</label>
 </div></fieldset>
 <p class="hint" id="registration-status">连接 Outlook 需要部署者提供 Microsoft 应用 ID。试读示例或打开自己的 EML 都不需要它。</p>
-<details id="app-registration"><summary>应用连接设置</summary>
-<label class="field">应用程序（客户端）ID<input id="client-id" type="text" autocomplete="off" spellcheck="false" aria-describedby="registration-hint outlook-notice"></label>
-<label class="field" id="tenant-field" hidden>目录（租户）ID<input id="tenant-id" type="text" autocomplete="off" spellcheck="false" maxlength="36" disabled></label>
+<details id="app-registration"><summary>Application settings</summary>
+<label class="field">Application (client) ID<input id="client-id" type="text" autocomplete="off" spellcheck="false" aria-describedby="registration-hint outlook-notice"></label>
+<label class="field" id="tenant-field" hidden>Directory (tenant) ID<input id="tenant-id" type="text" autocomplete="off" spellcheck="false" maxlength="36" disabled></label>
 <p class="hint" id="registration-hint">支持个人 Microsoft 账户的应用 ID 可以直接使用。</p>
-<ol><li>在 Microsoft Entra 中<a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noreferrer">打开应用注册</a>，选择「新注册」，名称填写 FocusDesk。<span id="registration-audience">账户类型选择「仅限个人 Microsoft 账户」，或选择同时支持组织和个人 Microsoft 账户的选项。</span></li>
+<ol><li>在 Microsoft Entra 中<a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noreferrer">Open app registration</a>，选择「新注册」，名称填写 FocusDesk。<span id="registration-audience">账户类型选择「仅限个人 Microsoft 账户」，或选择同时支持组织和个人 Microsoft 账户的选项。</span></li>
 <li>在「身份验证」添加「移动和桌面应用程序」平台，填写自定义重定向 URI<br><code id="redirect-uri">http://localhost:5184/auth/callback</code></li>
 <li>在「API 权限」添加 Microsoft Graph 的委托权限 <code>Mail.Read</code>。<span id="registration-ids">从应用「概述」复制应用程序（客户端）ID，填入上方。</span></li></ol></details>
-<div class="actions"><button class="primary" id="outlook-login" type="submit">设置 Outlook 连接</button>
-<button id="mail-trial-link" type="button">先试读一封示例邮件</button></div></form>
-<div id="outlook-inbox" hidden><div class="actions"><button id="outlook-sync">立即同步</button><button id="outlook-reconnect" hidden>重新登录</button><button id="outlook-disconnect">断开连接</button></div>
-<h3 lang="en">Recent Mail</h3><div id="outlook-history"></div><button type="button" id="outlook-more" hidden>显示更多邮件</button></div><p id="outlook-notice" role="status"></p></section>
+<div class="actions"><button class="primary" id="outlook-login" type="submit">Set up Outlook</button>
+<button id="mail-trial-link" type="button">Preview sample email</button></div></form>
+<div id="outlook-inbox" hidden><div class="actions"><button id="outlook-sync">Sync now</button><button id="outlook-reconnect" hidden>Sign in again</button><button id="outlook-disconnect">Disconnect</button></div>
+<h3 lang="en">Recent Mail</h3><div id="outlook-history"></div><button type="button" id="outlook-more" hidden>Show more mail</button></div><p id="outlook-notice" role="status"></p></section>
 
-<section class="card" id="mail-trial"><h2 lang="en" data-full-only>Read an Email</h2><h2 data-preview-only>邮件试读</h2><label for="file">选择一封邮件</label>
+<section class="card" id="mail-trial"><h2 lang="en" data-full-only>Read an Email</h2><h2 data-preview-only>Email preview</h2><label for="file">Select an email</label>
 <input class="upload" id="file" type="file" accept=".eml,message/rfc822" aria-describedby="size"><p id="size" class="hint">支持 8 MiB 以内的 EML 文件。不用连接邮箱，也不用 Microsoft 应用 ID。</p>
-<div class="actions"><button id="analyze" class="primary" disabled>读取邮件</button><button id="sample">试用示例邮件</button></div>
+<div class="actions"><button id="analyze" class="primary" disabled>Read email</button><button id="sample">Try sample email</button></div>
 <p id="status" role="status"></p><p id="error" role="alert" tabindex="-1"></p></section>
-<section class="card" id="result" hidden aria-label="试读结果"><h2 class="subject" id="subject" tabindex="-1"></h2><p class="summary" id="summary"></p>
-<button type="button" id="retry-analysis" hidden>重新分析这封邮件</button>
-<h2 id="deadline-title">截止事项</h2><div id="items"></div><details id="original" hidden><summary>查看邮件正文</summary><p class="summary" id="body"></p></details><details id="attachments" hidden><summary>查看随信图片</summary><div id="images"></div></details></section>
+<section class="card" id="result" hidden aria-label="Preview result"><h2 class="subject" id="subject" tabindex="-1"></h2><p class="summary" id="summary"></p>
+<button type="button" id="retry-analysis" hidden>Analyze again</button>
+<h2 id="deadline-title">Deadlines</h2><div id="items"></div><details id="original" hidden><summary>View email body</summary><p class="summary" id="body"></p></details><details id="attachments" hidden><summary>View attached images</summary><div id="images"></div></details></section>
 </main><script nonce="{{NONCE}}" src="/mail-plan-ui.js"></script><script nonce="{{NONCE}}">
 const get = id => document.getElementById(id);
 const el = (tag, text, cls) => { const node = document.createElement(tag); node.textContent = text; if (cls) node.className = cls; return node; };
@@ -142,13 +142,13 @@ async function post(path, contentType, body) {
   return data;
 }
 function show(data) {
-  get('subject').textContent = data.subject || '无标题邮件';
+  get('subject').textContent = data.subject || 'Untitled email';
   get('summary').textContent = data.analysisError || data.summary;
   get('body').textContent = data.body;
   get('original').hidden = !data.body;
   get('original').open = Boolean(data.analysisError && data.body);
   get('retry-analysis').hidden = !data.analysisError;
-  get('deadline-title').textContent = data.analysisError && data.candidates.some(item => item.quoteInBody) ? '从正文核对到的截止' : '截止事项';
+  get('deadline-title').textContent = data.analysisError && data.candidates.some(item => item.quoteInBody) ? 'Verified deadline' : 'Deadlines';
   const list = get('items'); list.replaceChildren();
   function planning(item) {
     return mailPlanForm(item, values => post('/api/import','application/json',JSON.stringify({ticket:item.planTicket, ...values})), get('hub-link').href);
@@ -161,12 +161,12 @@ function show(data) {
   }
   for (const item of data.candidates) {
     const row = el('article', '', 'item');
-    let deadline = '截止时间待核对';
-    if (item.time) deadline = (item.reason ? '待核对时间　' : '截止时间　') + item.time + '（北京时间）';
+    let deadline = 'Deadline needs review';
+    if (item.time) deadline = (item.reason ? 'Time to verify　' : 'Deadline　') + item.time + '（北京时间）';
     const action = item.actionTitle || item.title;
     if (data.candidates.length > 1 || action !== data.subject) row.append(el('h3', action));
-    if (item.time || item.dueDate) row.append(el('p', item.time ? deadline : '截止日　' + item.dueDate, 'time'));
-    const label = item.quoteInBody ? '正文原文' : item.source === 'image' && data.images.length ? '模型识别的图片文字' : '模型提取文字（来源待核对）';
+    if (item.time || item.dueDate) row.append(el('p', item.time ? deadline : 'Due date　' + item.dueDate, 'time'));
+    const label = item.quoteInBody ? 'Original text' : item.source === 'image' && data.images.length ? 'Text from image' : 'Model extraction (unverified)';
     row.append(el('div', label, 'hint'), el('blockquote', item.quote));
     if (item.reason) row.append(el('p', item.reason, 'hint'));
     row.append(planning(item));
@@ -174,7 +174,7 @@ function show(data) {
   }
   const images = get('images'); images.replaceChildren(); get('attachments').hidden = !data.images.length;
   get('attachments').open = false;
-  for (const [index, url] of data.images.entries()) { const img = document.createElement('img'); img.src = url; img.alt = '随信图片 ' + (index+1); images.append(img); }
+  for (const [index, url] of data.images.entries()) { const img = document.createElement('img'); img.src = url; img.alt = 'Attached images ' + (index+1); images.append(img); }
   get('result').hidden = false;
 }
 function reveal(id) {
@@ -185,14 +185,14 @@ async function read(sample, file = get('file').files[0]) {
   if (busy) return;
   get('error').textContent = '';
   if (!sample && (!file || file.size > 8*1024*1024 || file.size === 0)) { get('error').textContent = '请选择非空且不超过 8 MiB 的 EML 文件。'; reveal('error'); return; }
-  busy = true; controls(); get('result').hidden = true; get('images').replaceChildren(); get('status').textContent = '正在本机读取邮件…';
+  busy = true; controls(); get('result').hidden = true; get('images').replaceChildren(); get('status').textContent = 'Reading email…';
   try {
     const data = await post(sample ? '/api/sample' : '/api/eml','message/rfc822',sample ? null : file);
     retryAnalysis = data.analysisError ? () => read(sample, file) : undefined;
     show(data);
     get('status').textContent = data.analysisError
       ? data.candidates.length ? '已读取原文，找到可核对的截止事项' : '已读取原文，AI 分析暂不可用。'
-      : '试读完成';
+      : 'Preview complete';
     reveal('subject');
   }
   catch (error) { get('status').textContent = ''; get('error').textContent = error.message; reveal('error'); }

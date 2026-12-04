@@ -110,7 +110,7 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
     if (tasks.some(task => task.id === unconfirmedRemoval.task.id)) return;
     setRemoved(items => rememberRemoval(items, unconfirmedRemoval));
     setUnconfirmedRemoval(null); setFailure('');
-    setMessage('最新列表已移除「' + unconfirmedRemoval.task.title + '」。' + (unconfirmedRemoval.endedFocus ? '原专注计时已结束。' : ''));
+    setMessage("Latest list removed:" + unconfirmedRemoval.task.title + '」。' + (unconfirmedRemoval.endedFocus ? '原专注计时已结束。' : ''));
   }, [busy, current.date, tasks, unconfirmedRemoval]);
   const preview = useMemo(() => draft && !changed ? proposed(tasks, draft) : null, [tasks, draft, changed]);
   useEffect(() => { onDraftChange?.(preview); }, [preview, onDraftChange]);
@@ -212,7 +212,7 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
     const [task] = next.splice(index, 1);
     next.splice(target, 0, task);
     if (await persist(next)) {
-      setMessage('任务已移到第 ' + (target + 1) + ' 位。');
+      setMessage("Task moved to position " + (target + 1) + ' 位。');
       if (refocus) setFocusKey('move:' + taskId);
     }
   }
@@ -233,7 +233,7 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
     setUnconfirmedRemoval(null);
     if (await persist(tasks.filter(item => item.id !== task.id), { onUncertain: () => setUnconfirmedRemoval(deletion) })) {
       setRemoved(items => rememberRemoval(items, deletion));
-      setFocusKey('undo'); setMessage('已删除「' + task.title + '」。' + (endedFocus ? '当前专注计时已结束。' : ''));
+      setFocusKey('undo'); setMessage("Deleted:" + task.title + '」。' + (endedFocus ? '当前专注计时已结束。' : ''));
     }
   }
   async function restore() {
@@ -243,14 +243,14 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
     const index = before >= 0 ? before + 1 : after >= 0 ? after : Math.min(undo.index, tasks.length);
     const restored = [...tasks.slice(0, index), undo.task, ...tasks.slice(index)];
     if (await persist(restored, validCalendarId(undo.task.id) ? { restoreTaskId: undo.task.id } : {})) {
-      setRemoved(items => items.filter(item => item !== undo)); setFocusKey('edit:' + undo.task.id); setMessage('已恢复「' + undo.task.title + '」。' + (undo.endedFocus ? '原专注计时已结束。' : ''));
+      setRemoved(items => items.filter(item => item !== undo)); setFocusKey('edit:' + undo.task.id); setMessage("Restored:" + undo.task.title + '」。' + (undo.endedFocus ? '原专注计时已结束。' : ''));
     }
   }
   const time = workspaceClock(current.timezone);
 
   function compose() {
     if (!draft) return null;
-    const label = draft.kind === 'add' ? '新任务标题' : '任务标题';
+    const label = draft.kind === 'add' ? "New task title" : "Task title";
     const returnTo = draft.returnTo;
     const invalid = !!draft.text && !isTaskTitle(draft.text);
     const deviceInvalid = !!draft.deviceText && !isDeviceTaskTitle(draft.deviceText);
@@ -263,43 +263,43 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
       if (event.key === 'Enter') { event.preventDefault(); void saveDraft(); }
       if (event.key === 'Escape' && !busy) { event.preventDefault(); finishDraft(returnTo); }
     }
-    return <div className="task-composer" role="group" aria-label={draft.kind === 'add' ? '添加新任务' : '编辑任务标题'}>
+    return <div className="task-composer" role="group" aria-label={draft.kind === 'add' ? "Add new task" : "Edit task title"}>
       <input type="text" data-task-focus="input" aria-label={label} aria-invalid={invalid}
-        aria-describedby={invalid ? formId + '-title-error' : undefined} placeholder="输入任务名称"
+        aria-describedby={invalid ? formId + '-title-error' : undefined} placeholder="Enter task name"
         value={draft.text} disabled={busy} onChange={event => setDraft({ ...draft, text: event.target.value })} onKeyDown={draftKeyDown} />
       <div className="task-compose-actions"><button type="button" className="task-save" disabled={!canSave}
-        onClick={() => void saveDraft()}>{draft.kind === 'add' ? '添加任务' : '保存'}</button>
-        <button type="button" disabled={busy} onClick={() => finishDraft(draft.returnTo)}>取消</button></div>
+        onClick={() => void saveDraft()}>{draft.kind === 'add' ? "Add task" : "Save"}</button>
+        <button type="button" disabled={busy} onClick={() => finishDraft(draft.returnTo)}>Cancel</button></div>
       {invalid && <p className="task-form-note" id={formId + '-title-error'}>{titleError}</p>}
-      {draft.kind === 'add' && full && <p className="task-form-note">已达 {MAX_TASKS} 项上限，任务草稿已保留。</p>}
-      {showDeviceTitle && <details className="task-device-title"><summary>电子屏短标题</summary>
-        <input type="text" aria-label="电子屏短标题" value={draft.deviceText} disabled={busy} placeholder={autoLabel}
+      {draft.kind === 'add' && full && <p className="task-form-note">Limit reached {MAX_TASKS} 项上限，任务草稿已保留。</p>}
+      {showDeviceTitle && <details className="task-device-title"><summary>Short display title</summary>
+        <input type="text" aria-label="Short display title" value={draft.deviceText} disabled={busy} placeholder={autoLabel}
           aria-invalid={deviceInvalid} aria-describedby={formId + (deviceInvalid ? '-device-error' : '-device-note')}
           onChange={event => setDraft({ ...draft, deviceText: event.target.value })} onKeyDown={draftKeyDown}/>
-        <p id={formId + '-device-note'} className="task-form-note">留空时电子屏会显示「{autoLabel}」。</p>
+        <p id={formId + '-device-note'} className="task-form-note">Default display title:{autoLabel}」。</p>
       </details>}
       {deviceInvalid && <p id={formId + '-device-error'} className="task-form-note">
         电子屏短标题限 1–40 个可打印英文字符，留空可使用自动短标题。
       </p>}
       {conflict && <div role="alert" className="task-form-conflict">
         <p>任务列表已变更，草稿已保留。{missingAnchor && '原插入位置已被移除。'}
-          {draft.kind === 'edit' && original && original.title !== draft.initial && '当前标题为「' + original.title + '」。'}
+          {draft.kind === 'edit' && original && original.title !== draft.initial && "Current title:" + original.title + '」。'}
           {draft.kind === 'edit' && original && (original.device_title ?? '') !== draft.initialDeviceText &&
-            '当前电子屏短标题为「' + deviceTaskLabel(original) + '」。'}</p>
+            "Current display title:" + deviceTaskLabel(original) + '」。'}</p>
         <button type="button" disabled={busy || (!!failedRevision && failedRevision === current.revision)} onClick={rebaseDraft}>
-          {draft.kind === 'edit' && !original ? '另存为新任务' : missingAnchor ? '改到列表末尾' : '保留草稿并使用最新版本'}</button>
+          {draft.kind === 'edit' && !original ? "Save as new task" : missingAnchor ? "Move to bottom" : "Keep draft and use latest version"}</button>
       </div>}
     </div>;
   }
 
   return <div className="task-list-control" ref={group} aria-busy={busy}>
     {onSave && !draft && <div className="task-list-footer">
-      <button type="button" className="task-add" data-task-focus="add" disabled={locked || full} aria-label="添加任务"
-        aria-keyshortcuts="Alt+Shift+N" title="添加任务（Alt + Shift + N）" onClick={() => openDraft('add')}><span aria-hidden="true">＋</span> 添加任务</button>
-      <small className={full ? undefined : 'task-shortcut-note'}>{full ? '已达 ' + MAX_TASKS + ' 项上限' : '任务行内按 Shift + Enter 插入'}</small>
+      <button type="button" className="task-add" data-task-focus="add" disabled={locked || full} aria-label="Add task"
+        aria-keyshortcuts="Alt+Shift+N" title="Add task (Alt + Shift + N)" onClick={() => openDraft('add')}><span aria-hidden="true">＋</span> Add task</button>
+      <small className={full ? undefined : 'task-shortcut-note'}>{full ? "Limit reached " + MAX_TASKS + " task limit" : "Shift + Enter inserts a task"}</small>
     </div>}
-    {tasks.length === 0 && !draft && <p className="desk-empty">今天没有安排的任务</p>}
-    <ul className="desk-tasks task-items" aria-label="今日任务顺序">{tasks.map((task, index) => {
+    {tasks.length === 0 && !draft && <p className="desk-empty">No tasks scheduled today</p>}
+    <ul className="desk-tasks task-items" aria-label="Today's task order">{tasks.map((task, index) => {
       const status = statuses?.find(item => item.taskId === task.id);
       const reading = readingLocation(status);
       const done = task.status === 'done';
@@ -321,25 +321,25 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
           void move(drag.taskId, index);
         }}>
         {editing ? compose() : <>
-          {onSave ? <label className="task-check-hit" title={current.focus?.task_id === task.id ? '完成此任务会结束当前专注计时' : undefined}><input type="checkbox" aria-label={task.title + ' 已完成'} checked={done} disabled={locked}
+          {onSave ? <label className="task-check-hit" title={current.focus?.task_id === task.id ? "Completing this task will end focus" : undefined}><input type="checkbox" aria-label={task.title + " Completed"} checked={done} disabled={locked}
             data-task-focus={'check:' + task.id} onChange={() => void toggle(task)} /></label> :
             <span className="desk-task-mark" aria-hidden="true">{done && '✓'}</span>}
           <div className="task-row-main">
             {!onSave && <span className="sr-only">{done ? '已完成，' : '待完成，'}</span>}
-            {onSelect ? <button type="button" className="task-title task-progress-select" aria-label={'查看 ' + task.title + ' 详情'}
+            {onSelect ? <button type="button" className="task-title task-progress-select" aria-label={"View details for " + task.title}
               data-task-focus={'title:' + task.id} aria-pressed={selected} aria-controls="project-progress" onClick={() => onSelect(task.id)}>{task.title}</button> :
               <span className="task-title">{task.title}</span>}
             <div className="task-row-meta">
-              {observedId === task.id && <span className="task-recognized">{observedVia === 'paper-reader' ? '阅读器匹配' : '截图识别'}</span>}
-              {targetId === task.id && observedId !== task.id && <span className="desk-task-active">关注待办</span>}
-              {selected && manual && observedId !== task.id && <span className="desk-task-active">正在查看</span>}
-              {current.focus?.task_id === task.id && <span className="desk-task-active">专注中</span>}
-              {task.due_at && <time className="desk-due" dateTime={task.due_at}>{time.format(new Date(task.due_at))} 截止</time>}
+              {observedId === task.id && <span className="task-recognized">{observedVia === 'paper-reader' ? "Reader match" : "Screenshot match"}</span>}
+              {targetId === task.id && observedId !== task.id && <span className="desk-task-active">Track task</span>}
+              {selected && manual && observedId !== task.id && <span className="desk-task-active">Viewing</span>}
+              {current.focus?.task_id === task.id && <span className="desk-task-active">In focus</span>}
+              {task.due_at && <time className="desk-due" dateTime={task.due_at}>{time.format(new Date(task.due_at))} due</time>}
             </div>
           </div>
           {onSave && <div className="task-row-actions">
             {tasks.length > 1 && <div className="task-order-actions">
-              <button type="button" className="task-grip" aria-label={'调整 ' + task.title + ' 的位置'}
+              <button type="button" className="task-grip" aria-label={"Move " + task.title}
                 aria-keyshortcuts="ArrowUp ArrowDown" title="拖动调整顺序，或按上下方向键"
                 disabled={locked} draggable={!locked} data-task-focus={'move:' + task.id}
                 onDragStart={event => {
@@ -353,20 +353,20 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
                   void move(task.id, index + (event.key === 'ArrowUp' ? -1 : 1), true);
                 }}>⠿</button>
             </div>}
-            <button type="button" disabled={locked} data-task-focus={'edit:' + task.id} aria-label={'编辑 ' + task.title} title="编辑任务"
+            <button type="button" disabled={locked} data-task-focus={'edit:' + task.id} aria-label={"Edit " + task.title} title="Edit task"
               onClick={() => openDraft('edit', task, 'edit:' + task.id)}><TaskIcon action="edit" /></button>
-            <button type="button" disabled={locked || full} data-task-focus={'add:' + task.id} aria-label={'在 ' + task.title + ' 后添加任务'}
-              title="在此任务后添加（Shift + Enter）" onClick={() => openDraft('add', task, 'add:' + task.id)}><TaskIcon action="add" /></button>
-            <button type="button" className="task-delete" disabled={locked} data-task-focus={'delete:' + task.id} aria-label={'删除 ' + task.title}
-              title={current.focus?.task_id === task.id ? '删除此任务会结束当前专注计时' : '删除任务'}
+            <button type="button" disabled={locked || full} data-task-focus={'add:' + task.id} aria-label={"Add task after " + task.title}
+              title="Insert after task (Shift + Enter)" onClick={() => openDraft('add', task, 'add:' + task.id)}><TaskIcon action="add" /></button>
+            <button type="button" className="task-delete" disabled={locked} data-task-focus={'delete:' + task.id} aria-label={"Delete " + task.title}
+              title={current.focus?.task_id === task.id ? "Deleting this task ends focus" : "Delete task"}
               onClick={() => void remove(task)}><TaskIcon action="remove" /></button>
           </div>}
           {(reading.title || reading.position) && <p className="task-reading-location">
             {reading.title && <span>《{reading.title}》</span>}
-            {reading.position && <span>第 {reading.position.page} / {reading.position.total} 页</span>}
+            {reading.position && <span>No. {reading.position.page} / {reading.position.total} page</span>}
           </p>}
           {status?.studyActivities?.length ? <p className="task-reading-location">
-            <span>最近活动 · {status.studyActivities[0].text}</span><small>{status.studyActivities[0].source}</small>
+            <span>Last activity · {status.studyActivities[0].text}</span><small>{status.studyActivities[0].source}</small>
           </p> : null}
           {status && <TaskAccomplishments status={status} onSave={onAccomplishment} />}
         </>}
@@ -378,9 +378,9 @@ export default function TaskEditor({ overview, saving, onSave, onDraftChange, st
         <li className="task-compose-row">{compose()}</li>}
     </ul>
     {onSave && <div className="task-list-notice">
-      <span role="status">{pending ? '正在保存…' : message}</span>
+      <span role="status">{pending ? "Saving…" : message}</span>
       {undo && <button type="button" data-task-focus="undo" disabled={locked || full}
-        title={'恢复「' + undo.task.title + '」'} onClick={() => void restore()}>撤销删除</button>}
+        title={"Restore" + undo.task.title + '」'} onClick={() => void restore()}>Undo deletion</button>}
       {failure && <p role="alert">{failure}</p>}
     </div>}
   </div>;

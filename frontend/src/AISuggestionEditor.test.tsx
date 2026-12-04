@@ -8,7 +8,7 @@ import App from './App';
 
 const initial = (): DailyOverview => ({ ...parseDailyOverview(fixture), ai_suggestion: 'Start with the outline.' });
 async function editSuggestion(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: '编辑建议' }));
+  await user.click(await screen.findByRole('button', { name: "Edit suggestion" }));
   return screen.getByRole('textbox', { name: 'AI Suggestion' });
 }
 
@@ -23,16 +23,16 @@ describe('AI suggestion editor', () => {
     const field = await editSuggestion(user);
     expect(field).toHaveValue(data.ai_suggestion);
     expect(field).toHaveFocus();
-    expect(screen.queryByText('未保存草稿')).not.toBeInTheDocument();
+    expect(screen.queryByText("Unsaved draft")).not.toBeInTheDocument();
     expect(field).toHaveAttribute('maxlength', '120');
-    await user.click(screen.getByRole('button', { name: '多任务示例' }));
+    await user.click(screen.getByRole('button', { name: "Multi-task example" }));
     await user.clear(field);
     await user.type(field, '先完成提纲，再专注 25 分钟。');
     const preview = screen.getByRole('img', { name: '400 × 300 e-paper preview' });
     expect(preview.querySelector('.paper-recommendation p')).toHaveTextContent('先完成提纲，再专注 25 分钟。');
-    expect(screen.getByText('未保存草稿')).toBeVisible();
+    expect(screen.getByText("Unsaved draft")).toBeVisible();
     expect(updateAISuggestion).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: '保存建议' }));
+    await user.click(screen.getByRole('button', { name: "Save suggestion" }));
     expect(await screen.findByText('AI 建议已保存。')).toBeVisible();
     expect(updateAISuggestion).toHaveBeenCalledExactlyOnceWith({ revision: data.revision, ai_suggestion: '先完成提纲，再专注 25 分钟。' }, expect.any(AbortSignal));
     expect(updateTasks).not.toHaveBeenCalled();
@@ -47,16 +47,16 @@ describe('AI suggestion editor', () => {
     const field = await editSuggestion(user);
     await user.clear(field);
     expect(document.querySelector('.paper-recommendation p')).toHaveTextContent('No suggestion yet.');
-    await user.click(screen.getByRole('button', { name: '取消修改' }));
+    await user.click(screen.getByRole('button', { name: "Cancel edits" }));
     expect(screen.queryByRole('textbox', { name: 'AI Suggestion' })).not.toBeInTheDocument();
     expect(document.querySelector('.paper-recommendation p')).toHaveTextContent(data.ai_suggestion!);
-    expect(screen.getByRole('button', { name: '编辑建议' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: "Edit suggestion" })).toHaveFocus();
     expect(updateAISuggestion).not.toHaveBeenCalled();
     await user.clear(await editSuggestion(user));
     await user.keyboard('{Control>}{Enter}{/Control}');
     await screen.findByText('AI 建议已保存。');
     expect(updateAISuggestion.mock.calls[0][0]).toEqual({ revision: data.revision, ai_suggestion: '' });
-    expect(screen.getByRole('button', { name: '添加建议' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: "Add suggestion" })).toHaveFocus();
   });
 
   it('keeps a failed draft for a manual retry', async () => {
@@ -66,11 +66,11 @@ describe('AI suggestion editor', () => {
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(data), updateAISuggestion }} />);
     const field = await editSuggestion(user);
     await user.clear(field); await user.type(field, 'Review the draft.');
-    await user.click(screen.getByRole('button', { name: '保存建议' }));
+    await user.click(screen.getByRole('button', { name: "Save suggestion" }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Save unavailable');
     expect(field).toHaveValue('Review the draft.');
     expect(updateAISuggestion).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole('button', { name: '保存建议' }));
+    await user.click(screen.getByRole('button', { name: "Save suggestion" }));
     await screen.findByText('AI 建议已保存。');
     expect(updateAISuggestion).toHaveBeenCalledTimes(2);
   });
@@ -83,10 +83,10 @@ describe('AI suggestion editor', () => {
     render(<App source={{ kind: 'http', read, updateAISuggestion }} />);
     const field = await editSuggestion(user);
     await user.clear(field); await user.type(field, 'My draft.');
-    await user.click(screen.getByRole('button', { name: '保存建议' }));
+    await user.click(screen.getByRole('button', { name: "Save suggestion" }));
     expect(await screen.findByRole('alert')).toHaveTextContent('草稿已保留');
     expect(field).toHaveValue('My draft.');
-    expect(screen.getByRole('button', { name: '保存建议' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: "Save suggestion" })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: '放弃草稿，载入最新建议' }));
     expect(await editSuggestion(user)).toHaveValue('Saved elsewhere.');
     expect(updateAISuggestion).toHaveBeenCalledOnce();
@@ -101,8 +101,8 @@ describe('AI suggestion editor', () => {
     render(<App source={{kind:'http', read, updateAISuggestion}} />);
     const field = await editSuggestion(user);
     await user.clear(field); await user.type(field,'Keep this draft.');
-    await user.click(screen.getByRole('button', {name:'保存建议'}));
-    await user.click(await screen.findByRole('button', {name:'重新读取最新建议'}));
+    await user.click(screen.getByRole('button', {name:"Save suggestion"}));
+    await user.click(await screen.findByRole('button', {name:"Reload suggestion"}));
     expect(field).toHaveValue('Keep this draft.');
     await user.click(await screen.findByRole('button', {name:'放弃草稿，载入最新建议'}));
     expect(await editSuggestion(user)).toHaveValue(latest.ai_suggestion);
@@ -116,10 +116,10 @@ describe('AI suggestion editor', () => {
     render(<App source={{ kind: 'http', read: vi.fn().mockResolvedValue(data), updateAISuggestion, updateFocus: vi.fn() }} />);
     const field = await editSuggestion(user);
     await user.type(field, ' Focus now.');
-    await user.click(screen.getByRole('button', { name: '保存建议' }));
-    expect(screen.getByRole('button', { name: '正在保存建议…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: "Save suggestion" }));
+    expect(screen.getByRole('button', { name: "Saving…" })).toBeDisabled();
     expect(field).toBeDisabled();
-    expect(screen.getByRole('button', { name: '开始专注 · 25 分钟' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: "Start focus · 25 min" })).toBeDisabled();
     await act(async () => { resolveSave({ ...data, revision: 'saved-ai', ai_suggestion: 'Start with the outline. Focus now.' }); });
     expect(await screen.findByText('AI 建议已保存。')).toBeVisible();
     expect(updateAISuggestion).toHaveBeenCalledOnce();
@@ -132,7 +132,7 @@ describe('AI suggestion editor', () => {
     expect(within(section).getByText(data.ai_suggestion!)).toBeVisible();
     expect(within(section).queryByRole('textbox')).not.toBeInTheDocument();
     expect(within(section).queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '保存建议' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Save suggestion" })).not.toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('.paper-recommendation p')).toHaveTextContent(data.ai_suggestion!));
   });
 
@@ -141,7 +141,7 @@ describe('AI suggestion editor', () => {
     const data = { ...initial(), ai_suggestion:'' };
     const updateAISuggestion = vi.fn().mockImplementation(async input => ({ ...data, ...input, revision:'new-ai' }));
     render(<App source={{kind:'http', read:vi.fn().mockResolvedValue(data), updateAISuggestion}} />);
-    const add = await screen.findByRole('button', {name:'添加建议'});
+    const add = await screen.findByRole('button', {name:"Add suggestion"});
     await user.click(add);
     const field = screen.getByRole('textbox', {name:'AI Suggestion'});
     await user.type(field, 'One{Enter}Two');
@@ -151,12 +151,12 @@ describe('AI suggestion editor', () => {
     expect(updateAISuggestion).not.toHaveBeenCalled();
     expect(field).toHaveFocus();
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', {name:'添加建议'})).toHaveFocus();
+    expect(screen.getByRole('button', {name:"Add suggestion"})).toHaveFocus();
     expect(updateAISuggestion).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', {name:'添加建议'}));
+    await user.click(screen.getByRole('button', {name:"Add suggestion"}));
     await user.type(screen.getByRole('textbox', {name:'AI Suggestion'}), 'Next{Enter}step');
     await user.keyboard('{Meta>}{Enter}{/Meta}');
-    expect(await screen.findByRole('button', {name:'编辑建议'})).toHaveFocus();
+    expect(await screen.findByRole('button', {name:"Edit suggestion"})).toHaveFocus();
     expect(updateAISuggestion).toHaveBeenCalledExactlyOnceWith({revision:data.revision, ai_suggestion:'Next\nstep'},expect.any(AbortSignal));
   });
 });

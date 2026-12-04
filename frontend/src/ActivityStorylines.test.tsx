@@ -21,7 +21,7 @@ const review:FocusReview={date,today:date,timezone:'Asia/Shanghai',trackingSince
 it('shows one concrete observation or answer directly in the default view without inventing an interval',()=>{
   const single=goal('volume','核对文献卷号',[['01:10','合成文献的卷号为十四。']]);
   render(<ActivityTimeline review={{...review,storylines:{goals:[single],unknownCount:0}}}/>);
-  expect(screen.getByRole('button',{name:'活动主线',pressed:true})).toBeVisible();
+  expect(screen.getByRole('button',{name:"By topic",pressed:true})).toBeVisible();
   const card=screen.getByRole('article',{name:'核对文献卷号'});
   expect(within(card).getByText('合成文献的卷号为十四。')).toBeVisible();
   expect(within(card).getByText('09:10').parentElement).toHaveTextContent('09:10 · Codex · AI 答复记录');
@@ -36,7 +36,7 @@ it('keeps mixed morning evidence and an isolated afternoon outcome without treat
   expect(within(card).getByText('14:10').parentElement).toHaveTextContent('14:10 · 笔记');
   expect(within(card).queryByText('09:00–09:05')).toBeNull();
   expect(within(card).queryByText('09:00–14:10')).toBeNull();
-  expect(within(card).getByText('09:05').parentElement).toHaveTextContent('AI 答复记录');
+  expect(within(card).getByText('09:05').parentElement).toHaveTextContent("AI response");
 });
 
 it('does not turn a long background run, repeated headings or an unverified visible label into a goal',()=>{
@@ -57,7 +57,7 @@ it('collapses many copies within one goal while retaining source timestamps behi
   await userEvent.setup().click(within(card).getByText('另有 39 次相同内容的记录（最近 09:39）'));
   expect(within(card).getByText('09:01')).toHaveAttribute('datetime',at('01:01'));
   expect(within(card).queryByText('09:39')).toBeNull();
-  fireEvent.click(within(card).getByRole('button',{name:'显示更多记录时刻'}));
+  fireEvent.click(within(card).getByRole('button',{name:"Show more timestamps"}));
   expect(within(card).getByText('09:39')).toBeVisible();
 });
 
@@ -84,10 +84,10 @@ it('uses actual evidence times for the last hour and restores the full-day same-
   ]};
   render(<ActivityStorylines storylines={{goals:[stages],unknownCount:0}} timezone="UTC" date={currentDate} now={now}/>);
   expect(screen.getByText('八十分钟前核对旧表格。')).toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:'最近一小时'}));
+  fireEvent.click(screen.getByRole('button',{name:"Past hour"}));
   expect(screen.queryByText('八十分钟前核对旧表格。')).toBeNull();expect(screen.getByText('五分钟前核对最终卷号。')).toBeVisible();
   expect(screen.queryByText('旧日全程进度不可混入')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'当天'}));expect(screen.getByText('八十分钟前核对旧表格。')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:"Full day"}));expect(screen.getByText('八十分钟前核对旧表格。')).toBeVisible();
   expect(screen.getAllByRole('article')).toHaveLength(1);
 });
 
@@ -106,9 +106,9 @@ it('retains source views and repeated reveal requests without using app runtime 
   const user=userEvent.setup(),request={name:'Preview',request:1};
   const {rerender}=render(<ActivityTimeline review={review} revealApp={request}/>);
   expect(screen.getByRole('heading',{name:'Preview · 1 条记录'})).toHaveFocus();
-  await user.click(screen.getByRole('button',{name:'活动主线'}));expect(screen.getByRole('article',{name:paper.title})).toBeVisible();
-  rerender(<ActivityTimeline review={{...review}} revealApp={{...request}}/>);expect(screen.getByRole('button',{name:'活动主线',pressed:true})).toBeVisible();
-  await user.click(screen.getByRole('button',{name:'详细轨道'}));expect(screen.getByRole('group',{name:'Preview 时间轨道'})).toBeVisible();
+  await user.click(screen.getByRole('button',{name:"By topic"}));expect(screen.getByRole('article',{name:paper.title})).toBeVisible();
+  rerender(<ActivityTimeline review={{...review}} revealApp={{...request}}/>);expect(screen.getByRole('button',{name:"By topic",pressed:true})).toBeVisible();
+  await user.click(screen.getByRole('button',{name:"Detailed tracks"}));expect(screen.getByRole('group',{name:'Preview 时间轨道'})).toBeVisible();
 });
 
 
@@ -129,11 +129,11 @@ it('restores a compact chronological goal overview and shows multiple source int
     ...goal('two-spans','核对论文实验限制',[['06:00','画面显示第二组实验。','笔记'],['06:05','画面显示已补充的误差范围。','笔记']]).segments,
   ]};
   render(<ActivityTimeline review={{...review,storylines:{goals:[second,other],unknownCount:0}}}/>);
-  const nav=screen.getByRole('navigation',{name:'目标与时段概览'});
+  const nav=screen.getByRole('navigation',{name:"Goals and sessions overview"});
   expect(within(nav).getAllByRole('button')).toHaveLength(2);
   const card=screen.getByRole('article',{name:paper.title});
   expect(within(card).getByText('09:00–09:05')).toBeVisible();expect(within(card).getByText('14:00–14:05')).toBeVisible();
-  await userEvent.setup().click(within(nav).getByRole('button',{name:'跳到'+paper.title}));
+  await userEvent.setup().click(within(nav).getByRole('button',{name:"Jump to"+paper.title}));
   expect(card).toHaveFocus();
 });
 
@@ -147,11 +147,11 @@ it('shows attested material sightings as separate times without claiming pages, 
   render(<ActivityStorylines storylines={{goals:[material],unknownCount:0}} timezone="UTC" date={date} now={Date.parse(at('03:00'))}/>);
   const card=screen.getByRole('article',{name:'看过《Synthetic Field Handbook》'});
   expect(within(card).getByText('记录到 3 次查看；页码、章节和专注时长未知。')).toBeVisible();
-  const samples=within(card).getByRole('list',{name:'材料查看时刻'});
+  const samples=within(card).getByRole('list',{name:"Material views"});
   expect(within(samples).getAllByRole('listitem')).toHaveLength(3);
-  expect(within(card).queryByLabelText('有据记录时段')).toBeNull();
+  expect(within(card).queryByLabelText("Recorded sessions")).toBeNull();
   expect(within(card).queryByText('01:00–02:30')).toBeNull();
-  await userEvent.setup().click(screen.getByRole('button',{name:'最近一小时'}));
+  await userEvent.setup().click(screen.getByRole('button',{name:"Past hour"}));
   const recentCard=screen.getByRole('article',{name:'看过《Synthetic Field Handbook》'});
   expect(within(recentCard).queryByText('01:00')).toBeNull();
   expect(within(recentCard).getByText('02:30')).toBeVisible();
@@ -168,7 +168,7 @@ it('keeps meaningful window titles on the default page as deduplicated expandabl
   ]);hints.evidenceKind='screen-text';
   render(<ActivityStorylines storylines={{goals:[hints],unknownCount:0}} timezone="UTC"/>);
   expect(screen.queryByRole('article')).toBeNull();
-  const region=screen.getByRole('region',{name:'其他窗口线索'});
+  const region=screen.getByRole('region',{name:"Other window clues"});
   expect(within(region).getByText('仅有题名，不代表阅读或工作成果')).toBeVisible();
   await userEvent.setup().click(region.querySelector('summary')!);
   expect(within(region).getAllByText('Matrix route boundary audit',{exact:true})).toHaveLength(1);

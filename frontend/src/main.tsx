@@ -12,5 +12,5 @@ const Page = reader ? lazy(() => import('./PaperReader')) :
   window.location.pathname.replace(/\/+$/, '') === '/simulator' ? DeviceSimulator : App;
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><Suspense fallback={<p role="status">正在打开…</p>}><Page /></Suspense></StrictMode>,
+  <StrictMode><Suspense fallback={<p role="status">Opening…</p>}><Page /></Suspense></StrictMode>,
 );

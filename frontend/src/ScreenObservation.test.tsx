@@ -6,7 +6,7 @@ const result = { summary: '已完成引言和方法。', nextStep: '写讨论。
   completedParts: ['Introduction', 'Method'] };
 const tasks = [{ id: 'lab', title: 'Lab Report' }];
 const chooseImage = async (file = new File(['fixture'], 'work.png', { type: 'image/png' })) => {
-  await act(async () => { fireEvent.change(screen.getByLabelText('选择截图文件'), { target: { files: [file] } }); });
+  await act(async () => { fireEvent.change(screen.getByLabelText("Choose screenshot"), { target: { files: [file] } }); });
 };
 function imageFixture() {
   const revoke = vi.fn();
@@ -27,7 +27,7 @@ test('optional upload resizes the image and saves only reviewed text with the ch
   vi.stubGlobal('fetch', post);
   const onSave = vi.fn();
   render(<ScreenObservation tasks={tasks} onSave={onSave} />);
-  fireEvent.change(screen.getByLabelText(/关联任务/), { target: { value: 'lab' } });
+  fireEvent.change(screen.getByLabelText(/Linked task/), { target: { value: 'lab' } });
   await chooseImage();
   expect(drawImage.mock.calls[0].slice(1)).toEqual([0, 0, 1440, 720]);
   expect(revoke).toHaveBeenCalledWith('blob:fixture');
@@ -35,8 +35,8 @@ test('optional upload resizes the image and saves only reviewed text with the ch
     body: JSON.stringify({ image: 'data:image/jpeg;base64,pixels', taskId: 'lab' }),
   }));
   expect(onSave).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('工作摘要'), { target: { value: '本人核对的摘要' } });
-  fireEvent.change(screen.getByLabelText(/已完成的具体部分/), { target: { value: 'Method\nResults' } });
+  fireEvent.change(screen.getByLabelText("Work summary"), { target: { value: '本人核对的摘要' } });
+  fireEvent.change(screen.getByLabelText(/Completed work/), { target: { value: 'Method\nResults' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /保存画面/ }));
   await click('确认并保存');
   expect(onSave).toHaveBeenCalledWith({ source: 'manual', capturedAt: expect.any(String), taskId: 'lab', summary: '本人核对的摘要',
@@ -67,15 +67,15 @@ test('preserves editable reading bookmarks separately from completed parts', asy
   vi.stubGlobal('fetch', async () => Response.json(observed));
   const onSave = vi.fn();
   render(<ScreenObservation tasks={tasks} onSave={onSave} />);
-  fireEvent.change(screen.getByLabelText(/关联任务/), { target: { value: 'lab' } });
+  fireEvent.change(screen.getByLabelText(/Linked task/), { target: { value: 'lab' } });
   await chooseImage();
-  fireEvent.change(screen.getByLabelText(/文档标题/), { target: { value: 'Reviewed Paper Title' } });
-  fireEvent.change(screen.getByLabelText(/阅读书签/), { target: { value: 'Methods' } });
+  fireEvent.change(screen.getByLabelText(/Document title/), { target: { value: 'Reviewed Paper Title' } });
+  fireEvent.change(screen.getByLabelText(/Reading bookmark/), { target: { value: 'Methods' } });
   await click('确认并保存');
   expect(onSave.mock.calls[0][0]).toMatchObject({ readingSection: 'Methods', readingDocument: 'Reviewed Paper Title', completedParts: [], progress: null });
   expect(onSave.mock.calls[0][0].readingConfirmed).toBeUndefined();
   await chooseImage();
-  fireEvent.change(screen.getByLabelText(/阅读书签/), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText(/Reading bookmark/), { target: { value: '' } });
   await click('确认并保存');
   expect(onSave.mock.calls[1][0].readingSection).toBeUndefined();
   expect(onSave.mock.calls[1][0].readingDocument).toBeUndefined();

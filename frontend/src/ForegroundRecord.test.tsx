@@ -29,8 +29,8 @@ test('accepts secure-input health and distinguishes it from idle and an unreadab
   vi.stubGlobal('fetch', async () => Response.json({...live,
     captureHealth:{kind:'unavailable',reason:'secure-input',since:live.sessionStartedAt,lastContentAt:null}}));
   render(<Controls/>); await flush();
-  expect(screen.getByText('安全输入期间暂停读取屏幕')).toBeVisible();
-  expect(screen.getByRole('button',{name:'停止记录'})).toBeEnabled();
+  expect(screen.getByText("Paused for secure input")).toBeVisible();
+  expect(screen.getByRole('button',{name:"Stop recording"})).toBeEnabled();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -52,14 +52,14 @@ test('the navigation indicator distinguishes a stopped recorder, limited capture
   const refresh = () => act(async () => { fireEvent(window, new Event('focus')); });
   snapshot = {...live, captureHealth:{kind:'unavailable',reason:'secure-input',since:live.sessionStartedAt!,lastContentAt:null}};
   await refresh();
-  expect(badge).toHaveTextContent('安全输入期间暂停读取屏幕');
+  expect(badge).toHaveTextContent("Paused for secure input");
   expect(badge).toHaveAttribute('data-tone','warning');
   disconnected = true; await refresh();
-  expect(badge).toHaveTextContent('记录状态待确认');
+  expect(badge).toHaveTextContent("Status unconfirmed");
   disconnected = false;
   snapshot = {...live,captureHealth:{kind:'content',since:live.sessionStartedAt!,lastContentAt:live.sessionStartedAt}};
   await refresh();
-  expect(badge).toHaveTextContent('屏幕记录中');
+  expect(badge).toHaveTextContent("Recording screen");
   expect(badge).toHaveAttribute('data-tone','live');
 });
 
@@ -77,9 +77,9 @@ test('changes a single app rule in place, keeps failed input and reports app-onl
     return Response.json(status);
   });
   render(<Controls/>); await flush();
-  expect(screen.getByText('仅记前台时长')).toBeVisible();
-  fireEvent.click(screen.getByText('按应用设置前台记录'));
-  const app = screen.getByLabelText('应用名称');
+  expect(screen.getByText("Foreground time only")).toBeVisible();
+  fireEvent.click(screen.getByText("Recording by app"));
+  const app = screen.getByLabelText("Application name");
   fireEvent.change(app,{target:{value:'Notes'}});
   await click('保存设置');
   expect(screen.getByRole('alert')).toHaveTextContent('偏好暂未保存');
@@ -109,9 +109,9 @@ test('a single button starts and stops the native session and status polling obs
   expect(actions).toEqual([]);
   expect(screen.getAllByRole('button')).toHaveLength(1);
   await click('开始记录');
-  expect(screen.getByText('记录中')).toBeVisible();
+  expect(screen.getByText("Recording")).toBeVisible();
   await click('停止记录');
-  expect(screen.getByText('待机')).toBeVisible();
+  expect(screen.getByText("Idle")).toBeVisible();
   await click('开始记录');
   status = { ...live, savedCount: 2, lastSavedAt: '2026-11-16T04:02:00Z' };
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
@@ -119,7 +119,7 @@ test('a single button starts and stops the native session and status polling obs
   expect(onRecordsChanged).toHaveBeenCalledOnce();
   status = { ...status, state: 'idle', message: '已从系统菜单停止。' };
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-  expect(screen.getByRole('button', { name: '开始记录' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: "Start recording" })).toBeEnabled();
   expect(screen.getByText('已从系统菜单停止。')).toBeVisible();
   expect(actions).toEqual([{ action: 'start' }, { action: 'stop' }, { action: 'start' }]);
 });
@@ -135,12 +135,12 @@ test('late reads and duplicate clicks cannot replace or repeat a start command',
   vi.stubGlobal('fetch', request);
   render(<Controls />); await flush();
   fireEvent(window, new Event('focus'));
-  const start = screen.getByRole('button', { name: '开始记录' });
+  const start = screen.getByRole('button', { name: "Start recording" });
   fireEvent.click(start); fireEvent.click(start);
   expect(start).toBeDisabled();
   await act(async () => { resolveStart(Response.json(live)); });
   await act(async () => { resolveStale(Response.json(idle)); });
-  expect(screen.getByText('记录中')).toBeVisible();
+  expect(screen.getByText("Recording")).toBeVisible();
   expect(request.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
 });
 
@@ -156,13 +156,13 @@ test('shows permission failures, unavailable platforms and malformed service res
   status = { ...idle, platform: 'linux', supported: false, state: 'unavailable', message: '此桌面暂不支持自动记录。' };
   await click('重新读取状态');
   expect(screen.getByText('此桌面暂不支持自动记录。')).toBeVisible();
-  expect(screen.getByRole('button', { name: '开始记录' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: "Start recording" })).toBeDisabled();
   status = idle;
   await act(async () => { fireEvent(window, new Event('focus')); });
   await click('开始记录');
   expect(screen.getByRole('alert')).toHaveTextContent(failure);
-  expect(screen.getByRole('button', { name: '开始记录' })).toBeEnabled();
-  expect(screen.queryByText('记录中')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: "Start recording" })).toBeEnabled();
+  expect(screen.queryByText("Recording")).not.toBeInTheDocument();
 });
 
 test('a direct record link restores the running indicator, reloads the timeline and other views when records arrive, and pages older records', async () => {
@@ -187,14 +187,14 @@ test('a direct record link restores the running indicator, reloads the timeline 
   render(<App source={{ kind: 'http', localWorkspace: true, read: async () => data }} />); await flush();
   expect(screen.getByRole('button', {name:'已开启，等待画面状态，查看记录控制'})).toBeVisible();
   expect(screen.getByRole('region', { name: /^Task Details/ })).toBeVisible();
-  expect(screen.queryByRole('button', { name: '屏幕记录' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: "Screen record" })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '今天任务' })).not.toBeInTheDocument();
   const timeline = screen.getByRole('region', { name: 'Recording Timeline' });
   expect(within(timeline).getByRole('heading', { name: '课程讲义' })).toBeVisible();
-  expect(within(timeline).getByText('来自窗口标题')).toBeVisible();
+  expect(within(timeline).getByText("From window title")).toBeVisible();
   expect(within(timeline).queryByText('Safari · 课程讲义')).not.toBeInTheDocument();
   expect(document.querySelector('.checkpoint-manual')).not.toHaveAttribute('open');
-  fireEvent.click(screen.getByText('查看更早的记录'));
+  fireEvent.click(screen.getByText("View earlier records"));
   await click('显示更早的记录');
   expect(within(timeline).getByText('早期手动记录')).toBeVisible();
   expect(within(timeline).getByText('手动确认')).toBeVisible();
@@ -304,7 +304,7 @@ test('a single recorder click reveals real conversation excerpts and Escape retu
     userExcerpt:'请核对合成参考文献的卷号。',assistantExcerpt:'合成卷号应为十四，请对照原文。'};
   const earlier={...run,runId:'earlier-run',conversationTurnId:'earlier-turn',from:syntheticDate+'T04:01:00Z',to:syntheticDate+'T04:03:00Z',userExcerpt:'合成第一轮的提问。'};
   const routes=recorderWorkspace(()=>syntheticReview([earlier,run,{...run}]));await flush();
-  const entry=screen.getByRole('button',{name:'查看今日 AI 对话摘录'});
+  const entry=screen.getByRole('button',{name:"View today's AI excerpts"});
   expect(screen.getByText('本次已存画面/阅读记录 0 条')).toBeVisible();
   expect(screen.queryByText('本次已记 0 条')).toBeNull();
   const count=routes.filter(url=>url==='/api/v1/focus-review').length;
@@ -326,9 +326,9 @@ test('a recorder run-only entry reveals actual run details without claiming a co
   vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(syntheticNow);
   recorderWorkspace(()=>syntheticReview([...Array.from({length:6},()=>({...currentRun,conversationId:'time-only'})),
     {...currentRun,conversationId:'time-only',from:syntheticDate+'T04:50:00Z',to:syntheticDate+'T04:51:00Z'}]));await flush();
-  expect(screen.queryByRole('button',{name:'查看今日 AI 对话摘录'})).toBeNull();
-  const entry=screen.getByRole('button',{name:'查看今日 AI 运行记录'});expect(entry).toHaveClass('recorder-ai-entry');
-  expect(screen.getByText('等待画面或阅读记录')).toBeVisible();
+  expect(screen.queryByRole('button',{name:"View today's AI excerpts"})).toBeNull();
+  const entry=screen.getByRole('button',{name:"View today's AI runs"});expect(entry).toHaveClass('recorder-ai-entry');
+  expect(screen.getByText("Waiting for records")).toBeVisible();
   fireEvent.click(screen.getByText('Recording Timeline',{selector:'strong'}));
   expect(screen.getByText('正在等待第一条画面或阅读记录。')).toBeVisible();
   expect(screen.queryByText('正在等待记录')).toBeNull();
@@ -338,7 +338,7 @@ test('a recorder run-only entry reveals actual run details without claiming a co
   expect(within(detail).getByText(/AI 运行 1 分 · 已结束/)).toBeVisible();
   expect(within(detail).getByText('12:50:00–12:51:00')).toBeVisible();
   expect(within(detail).getByText(/暂无可回看的消息摘录，不能据此判断完成了什么任务/)).toBeVisible();
-  expect(within(detail).queryByText(/轮对话/)).toBeNull();expect(screen.queryByText(/(?:^|\D)6\s*(?:项|个)任务/)).toBeNull();
+  expect(within(detail).queryByText(/turns/)).toBeNull();expect(screen.queryByText(/(?:^|\D)6\s*(?:项|个)任务/)).toBeNull();
 });
 
 test('loading, failed review or lost recorder connection does not reuse a stale AI entry',async()=>{
@@ -351,11 +351,11 @@ test('loading, failed review or lost recorder connection does not reuse a stale 
   },()=>{if(failedRecorder)throw new TypeError('offline');return currentStatus;});await flush();
   expect(screen.queryByRole('button',{name:/查看今日 AI/})).toBeNull();
   ready=true;await act(async()=>resolve(Response.json(syntheticReview())));
-  expect(screen.getByRole('button',{name:'查看今日 AI 运行记录'})).toBeVisible();
+  expect(screen.getByRole('button',{name:"View today's AI runs"})).toBeVisible();
   failedReview=true;await act(async()=>fireEvent(window,new Event('focus')));
   expect(screen.queryByRole('button',{name:/查看今日 AI/})).toBeNull();
   failedReview=false;await act(async()=>fireEvent(window,new Event('focus')));
-  expect(screen.getByRole('button',{name:'查看今日 AI 运行记录'})).toBeVisible();
+  expect(screen.getByRole('button',{name:"View today's AI runs"})).toBeVisible();
   failedRecorder=true;await act(async()=>fireEvent(window,new Event('focus')));
   expect(screen.queryByRole('button',{name:/查看今日 AI/})).toBeNull();
 });
@@ -383,14 +383,14 @@ test('updates an already open run when the same segment finishes and later gains
   vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(syntheticNow);
   let run:AiSession={...currentRun,state:'running'};
   recorderWorkspace(()=>syntheticReview([run]));await flush();
-  fireEvent.click(screen.getByRole('button',{name:'查看今日 AI 运行记录'}));
+  fireEvent.click(screen.getByRole('button',{name:"View today's AI runs"}));
   let detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
   expect(within(detail).getByText(/AI 运行 2 分 · 进行中/)).toBeVisible();
   run={...run,to:syntheticDate+'T04:15:00Z',state:'finished'};
   await act(async()=>fireEvent(window,new Event('focus')));
   detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
   expect(within(detail).getByText(/AI 运行 5 分 · 已结束/)).toBeVisible();
-  expect(within(detail).queryByText(/进行中/)).toBeNull();
+  expect(within(detail).queryByText(/In progress/)).toBeNull();
   run={...run,conversationId:'late-chat',conversationTurnId:'late-turn',userExcerpt:'合成问题：核对当前卷号。',assistantExcerpt:'合成答复：卷号十四。'};
   await act(async()=>fireEvent(window,new Event('focus')));
   detail=screen.getByRole('heading',{name:'Codex · 对话摘录 · 查看第 1 轮'}).closest('.activity-details') as HTMLElement;
@@ -402,14 +402,14 @@ test('marks an open run status as unconfirmed on connection loss, then uses the 
   vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(syntheticNow);
   let run:AiSession={...currentRun,state:'running'};let failed=false;
   recorderWorkspace(()=>syntheticReview([run]),()=>{if(failed)throw new TypeError('offline');return currentStatus;});await flush();
-  fireEvent.click(screen.getByRole('button',{name:'查看今日 AI 运行记录'}));
+  fireEvent.click(screen.getByRole('button',{name:"View today's AI runs"}));
   failed=true;await act(async()=>fireEvent(window,new Event('focus')));
   let detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
   expect(within(detail).getByText('最新状态待确认，以下保留上次读到的记录。')).toBeVisible();
-  expect(within(detail).queryByText(/进行中/)).toBeNull();
+  expect(within(detail).queryByText(/In progress/)).toBeNull();
   run={...run,state:'finished'};failed=false;await act(async()=>fireEvent(window,new Event('focus')));
   detail=screen.getByRole('heading',{name:'Codex · AI 运行记录'}).closest('.activity-details') as HTMLElement;
-  expect(within(detail).getByText(/AI 运行 2 分 · 已结束/)).toBeVisible();expect(within(detail).queryByText(/状态待确认/)).toBeNull();
+  expect(within(detail).getByText(/AI 运行 2 分 · 已结束/)).toBeVisible();expect(within(detail).queryByText(/Awaiting confirmation/)).toBeNull();
 });
 
 
@@ -425,12 +425,12 @@ test('opens current AI evidence even when the task snapshot date is old, but nev
   },()=>currentStatus,{date:'2026-11-13',tasks});await flush();
   expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime',syntheticDate);
   expect(screen.queryByRole('button',{name:/查看今日 AI/})).toBeNull();
-  fireEvent.click(screen.getByText('数据来源与版本'));
+  fireEvent.click(screen.getByText("Data source and version"));
   expect(screen.getByText(/任务清单日期：/)).toHaveTextContent('2026-11-13 · Asia/Shanghai');
   expect(screen.queryByText(/工作台日期取自任务文件/)).toBeNull();
   await act(async()=>release(Response.json(review)));
   expect(within(screen.getByRole('region',{name:'Today’s Tasks'})).getByText(tasks[0].title,{selector:'.task-title'})).toBeVisible();
-  fireEvent.click(screen.getByRole('button',{name:'查看今日 AI 对话摘录'}));
+  fireEvent.click(screen.getByRole('button',{name:"View today's AI excerpts"}));
   const heading=screen.getByRole('heading',{name:'Codex · 对话摘录 · 查看第 1 轮'});
   expect(heading).toHaveFocus();expect(within(heading.closest('.activity-details') as HTMLElement).getByText(run.assistantExcerpt)).toBeVisible();
   expect(tasks).toEqual(original);

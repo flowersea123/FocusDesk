@@ -25,7 +25,7 @@ describe('device simulator screen', () => {
   it('paints the exact shared raster once, then skips unchanged revisions', async () => {
     const read = vi.fn().mockResolvedValue(first);
     render(<DeviceSimulator readSnapshot={read} />); await advance();
-    expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'first');
+    expect(screen.getByRole('img', { name: /display simulator/ })).toHaveAttribute('data-displayed-revision', 'first');
     const pixels = rasterizeDisplaySnapshot(first);
     const rgba = putImageData.mock.calls[0][0].data as Uint8ClampedArray;
     const expected = Buffer.alloc(pixels.length * 4);
@@ -33,14 +33,14 @@ describe('device simulator screen', () => {
     expect(Buffer.from(rgba).equals(expected)).toBe(true);
     await advance(1000);
     expect(read).toHaveBeenCalledTimes(2); expect(putImageData).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status')).toHaveTextContent('版本未变');
+    expect(screen.getByRole('status')).toHaveTextContent('Revision unchanged');
   });
 
   it('retains the last painted version when the next read fails', async () => {
     const read = vi.fn().mockResolvedValueOnce(first).mockRejectedValue(new Error('显示数据未通过设备校验'));
     render(<DeviceSimulator readSnapshot={read} />); await advance(); await advance(1000);
     expect(screen.getByRole('alert')).toHaveTextContent('保留上次已绘制画面');
-    expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'first');
+    expect(screen.getByRole('img', { name: /display simulator/ })).toHaveAttribute('data-displayed-revision', 'first');
     expect(putImageData).toHaveBeenCalledTimes(1);
     expect(document.getElementById('simulator-transcript')).toHaveTextContent('First task');
   });
@@ -48,38 +48,38 @@ describe('device simulator screen', () => {
   it('shows a waiting version and respects device refresh protection, including manual reads', async () => {
     const read = vi.fn().mockResolvedValueOnce(first).mockResolvedValue(second);
     render(<DeviceSimulator readSnapshot={read} />); await advance();
-    fireEvent.click(screen.getByRole('button', { name: '设备节奏' })); await advance();
-    expect(screen.getByRole('status')).toHaveTextContent('等待刷新');
+    fireEvent.click(screen.getByRole('button', { name: "Device timing" })); await advance();
+    expect(screen.getByRole('status')).toHaveTextContent('refresh pending');
     expect(screen.getByText('second', { selector: 'code' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '立即读取' })); await advance();
+    fireEvent.click(screen.getByRole('button', { name: "Read now" })); await advance();
     expect(putImageData).toHaveBeenCalledTimes(1);
     await advance(30_000); expect(putImageData).toHaveBeenCalledTimes(1);
     await advance(30_000); expect(putImageData).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'second');
+    expect(screen.getByRole('img', { name: /display simulator/ })).toHaveAttribute('data-displayed-revision', 'second');
   });
 
   it('pauses requests when disconnected and fetches the latest frame on reconnect', async () => {
     const read = vi.fn().mockResolvedValueOnce(first).mockResolvedValue(second);
     render(<DeviceSimulator readSnapshot={read} />); await advance();
-    fireEvent.click(screen.getByRole('button', { name: '模拟断网' }));
+    fireEvent.click(screen.getByRole('button', { name: "Simulate offline" }));
     await advance(60_000);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: '立即读取' })).toBeDisabled();
-    expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'first');
-    fireEvent.click(screen.getByRole('button', { name: '恢复网络' })); await advance();
+    expect(screen.getByRole('button', { name: "Read now" })).toBeDisabled();
+    expect(screen.getByRole('img', { name: /display simulator/ })).toHaveAttribute('data-displayed-revision', 'first');
+    fireEvent.click(screen.getByRole('button', { name: "Reconnect" })); await advance();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('img', { name: /设备指令模拟屏/ })).toHaveAttribute('data-displayed-revision', 'second');
+    expect(screen.getByRole('img', { name: /display simulator/ })).toHaveAttribute('data-displayed-revision', 'second');
   });
 
   it('ignores a response arriving after simulated disconnection', async () => {
     let resolve!: (snapshot: DisplaySnapshot) => void;
     const read = vi.fn().mockImplementationOnce(() => new Promise<DisplaySnapshot>(done => { resolve = done; })).mockResolvedValue(second);
     render(<DeviceSimulator readSnapshot={read} />); await advance();
-    fireEvent.click(screen.getByRole('button', { name: '模拟断网' }));
+    fireEvent.click(screen.getByRole('button', { name: "Simulate offline" }));
     await act(async () => { resolve(first); });
     expect(putImageData).not.toHaveBeenCalled();
     expect(read.mock.calls[0][0].aborted).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '恢复网络' })); await advance();
+    fireEvent.click(screen.getByRole('button', { name: "Reconnect" })); await advance();
     expect(putImageData).toHaveBeenCalledTimes(1);
   });
 
@@ -92,15 +92,15 @@ describe('device simulator screen', () => {
     const { container } = render(<DeviceSimulator readSnapshot={reader} />);
     await advance();
 
-    const picker = screen.getByRole('combobox', { name: '形象预览' });
-    expect(picker).toHaveDisplayValue('设备原画面');
+    const picker = screen.getByRole('combobox', { name: "Appearance preview" });
+    expect(picker).toHaveDisplayValue("Device default");
     expect(container.querySelector('.simulator-mascot')).not.toBeInTheDocument();
     fireEvent.change(picker, { target: { value: 'whale' } });
     expect(container.querySelector('.simulator-mascot')).toHaveAttribute('width', '85');
-    expect(document.getElementById('simulator-transcript')).toHaveTextContent('大肥鱼');
+    expect(document.getElementById('simulator-transcript')).toHaveTextContent("Big Fish");
     fireEvent.change(picker, { target: { value: 'whale-portrait' } });
     expect(container.querySelector('.simulator-mascot')).toHaveAttribute('width', '53');
-    expect(document.getElementById('simulator-transcript')).toHaveTextContent('大肥鱼2');
+    expect(document.getElementById('simulator-transcript')).toHaveTextContent("Big Fish 2");
     fireEvent.change(picker, { target: { value: 'thinking' } });
     fireEvent.click(screen.getByRole('button', { name: '2×' }));
     const image = container.querySelector<HTMLImageElement>('.simulator-mascot')!;
@@ -109,7 +109,7 @@ describe('device simulator screen', () => {
     expect(putImageData).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(image, 'decode', { value: vi.fn().mockResolvedValue(undefined) });
-    fireEvent.click(screen.getByRole('button', { name: '导出 PNG' }));
+    fireEvent.click(screen.getByRole('button', { name: "Export PNG" }));
     await advance();
     expect(drawImage).toHaveBeenCalledTimes(2);
     expect(drawImage).toHaveBeenLastCalledWith(image, 234, 11);
@@ -125,10 +125,10 @@ describe('device simulator screen', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     render(<DeviceSimulator readSnapshot={vi.fn().mockResolvedValue(first)} />); await advance();
     fireEvent.click(screen.getByRole('button', { name: '2×' }));
-    const canvas = screen.getByRole('img', { name: /设备指令模拟屏/ });
+    const canvas = screen.getByRole('img', { name: /display simulator/ });
     expect(canvas).toHaveAttribute('width', '400'); expect(canvas).toHaveAttribute('height', '300');
     expect(canvas).toHaveStyle({ width: '800px', height: '600px' });
-    fireEvent.click(screen.getByRole('button', { name: '导出 PNG' }));
+    fireEvent.click(screen.getByRole('button', { name: "Export PNG" }));
     expect(png).toHaveBeenCalledWith('image/png'); expect(click).toHaveBeenCalledOnce();
     expect(screen.getByText(/不是电子纸真机的在线状态或同步回执/)).toBeVisible();
   });

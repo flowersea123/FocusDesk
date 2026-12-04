@@ -67,13 +67,13 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="FocusDesk 首页"><svg aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+    <a class="brand" href="/" aria-label="FocusDesk home"><svg aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs><linearGradient id="ribbon" x1="8" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#3378F5"/><stop offset=".58" stop-color="#6455DA"/><stop offset="1" stop-color="#9275E4"/></linearGradient></defs>
   <rect width="64" height="64" rx="14" fill="#F5F7FE"/>
   <path d="M 10 34 C 8 23 15 13 27 13 C 37 13 45 18 49 26 L 38 26 C 35 22 31 21 27 22 C 21 23 18 29 21 34 Z M 54 30 C 56 41 49 51 37 51 C 27 51 19 46 15 38 L 26 38 C 29 42 33 43 37 42 C 43 41 46 35 43 30 Z" fill="url(#ribbon)" transform="rotate(-32 32 32)"/>
 </svg>FocusDesk</a>
     <nav aria-label="Main navigation" lang="en"><a href="/">Workspace</a><a href="/connect" class="nav-current" aria-current="page">Devices</a></nav>
-    <span class="source-badge">本机 Hub</span>
+    <span class="source-badge">Local Hub</span>
   </header>
 <main>
   <div class="connection-heading">
@@ -82,14 +82,14 @@
   </div>
   <div class="connection-grid"><div class="management-column">
   <section class="card local-card"><h2 lang="en">Local Workspace</h2>
-    <p>在运行 FocusDesk 的电脑浏览器中打开：<br><code id="local">正在读取…</code></p>
+    <p>在运行 FocusDesk 的电脑浏览器中打开：<br><code id="local">Loading…</code></p>
     <p class="muted">这里可以编辑任务、开始或结束专注。手机和其他电脑通过局域网地址打开时保持只读。</p>
   </section>
   <section class="card"><h2 lang="en">Hub Network Addresses</h2>
     <p class="muted">如果有多张网卡，请选择与电子纸连接同一路由器的 Wi-Fi 或以太网地址。地址列表不代表设备已连接成功。</p>
     <div id="addresses"></div>
-    <p id="status" class="muted" role="status" aria-live="polite">正在识别本机地址…</p>
-    <p id="error" role="alert" hidden></p><button id="refresh" type="button">刷新连接地址</button>
+    <p id="status" class="muted" role="status" aria-live="polite">Identifying addresses…</p>
+    <p id="error" role="alert" hidden></p><button id="refresh" type="button">Refresh addresses</button>
   </section>
   </div><aside class="guide-column">
   <section class="card guide-card"><h2 lang="en">ESP32 Setup</h2>
@@ -100,9 +100,9 @@
       <li>填写上方的地址。已有 Wi-Fi 配置时，可用 <strong>Save Hub only</strong>；首次连接时填写 Wi-Fi 名称和密码。</li>
       <li>确认设备显示新的 Saved Hub address，再回工作台修改任务，检查电子纸是否刷新。</li>
     </ol>
-    <details><summary>早期联网固件</summary><p class="muted">使用 Arduino IDE 将地址填入本地 <code>private_config.h</code> 的 <code>FOCUSDESK_API_URL</code>，然后验证并上传。</p></details>
+    <details><summary>Legacy firmware</summary><p class="muted">使用 Arduino IDE 将地址填入本地 <code>private_config.h</code> 的 <code>FOCUSDESK_API_URL</code>，然后验证并上传。</p></details>
   </section>
-  <details class="card"><summary>无法连接时</summary><ul class="steps">
+  <details class="card"><summary>Troubleshooting</summary><ul class="steps">
     <li>确认服务窗口未关闭，电脑未休眠，设备与电脑网络互通。</li>
     <li>在同一局域网的另一台设备上打开对应的 Dashboard 地址，先检查电脑服务是否可访问。</li>
     <li>Windows 提示是否允许网络访问时，按实际使用场景允许专用网络。不要关闭整个防火墙。</li>
@@ -119,7 +119,7 @@
     if (busy) return; busy = true; refresh.disabled = true;
     try {
       const response = await fetch('/api/v1/server-info', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-      if (!response.ok) throw new Error('服务读取失败');
+      if (!response.ok) throw new Error('Unable to read service');
       const info = await response.json();
       document.getElementById('local').textContent = info.local_url || '当前只绑定一张局域网网卡。请将 focusdesk.config.json 中 host 设为 0.0.0.0 后重启，以使用本机编辑入口。';
       const snapshot = JSON.stringify(info.addresses);
@@ -130,13 +130,13 @@
           const title = document.createElement('strong'); title.textContent = entry.interface + ' · ' + entry.address;
           const row = document.createElement('div'); row.className = 'row';
           const input = document.createElement('input'); input.readOnly = true; input.value = entry.device_api_url;
-          input.setAttribute('aria-label', entry.interface + ' 电子纸连接地址');
-          const button = document.createElement('button'); button.type = 'button'; button.textContent = '复制地址';
+          input.setAttribute('aria-label', entry.interface + ' Device URL');
+          const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Copy address';
           button.addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(input.value); status.textContent = '地址已复制，可填入电子纸配置。'; }
             catch { input.focus(); input.select(); status.textContent = '地址已选中，请按 Ctrl+C 复制。'; }
           });
-          const link = document.createElement('a'); link.href = entry.dashboard_url; link.textContent = '局域网 Dashboard（只读入口）';
+          const link = document.createElement('a'); link.href = entry.dashboard_url; link.textContent = 'LAN dashboard (read-only)';
           row.append(input, button); card.append(title, row, link); list.append(card);
         }
       }

@@ -29,7 +29,7 @@ function savedFor(date: string): Saved | null {
 function ClaimView({ claim, saved }: { claim: ReviewClaim; saved: Saved }) {
   const sources = claim.ids.map(id => saved.cited.find(row => row.id === id)!);
   return <div className="gpt-claim"><p>{claim.text}</p>
-    {sources.length > 0 && <details><summary>查看 {sources.length} 条依据</summary>
+    {sources.length > 0 && <details><summary>View {sources.length} sources</summary>
       <ul>{sources.map(row => <li key={row.id}>
         <small>{reviewEvidenceTime(row, saved.timezone)} · {row.source}</small><span>{row.text}</span>
       </li>)}</ul></details>}
@@ -86,23 +86,23 @@ export default function GptDayReport({ date, packet, onBusy, editing, onGenerate
   }
   return <div className="gpt-day-report">
     <CodexHandoff date={date} packet={editing ? packet : undefined} onReady={acceptHandoff} onPending={onBusy}/>
-    {view && <article className="gpt-result" aria-label="GPT 日总结">
-      <header><h3>{view.date} 的 GPT 日总结</h3>
-        <small>{reportScope(view)} · {currentSaved ? '已保存在此浏览器' : '本次生成'}</small>
+    {view && <article className="gpt-result" aria-label="GPT day summary">
+      <header><h3>{view.date} · GPT day summary</h3>
+        <small>{reportScope(view)} · {currentSaved ? "Saved in this browser" : "This result"}</small>
         <div><button type="button" className="review-link" onClick={() => downloadFile(
           new Blob([offlineDayReport(view)], {type:'text/html;charset=utf-8'}), 'FocusDesk-GPT-' + view.date + '.html'
-        )}>下载总结和引用原文</button> <small>可在其他浏览器离线阅读</small></div></header>
-      {view.report.facts.length > 0 && <section><h4>今天推进了什么</h4>
+        )}>Download summary and sources</button> <small>可在其他浏览器离线阅读</small></div></header>
+      {view.report.facts.length > 0 && <section><h4>Today's progress</h4>
         {view.report.facts.map((claim, i) => <ClaimView key={i} claim={claim} saved={view}/>)}</section>}
-      {view.report.advice && <section className="gpt-next"><h4>下次可以试试</h4><ClaimView claim={view.report.advice} saved={view}/>
+      {view.report.advice && <section className="gpt-next"><h4>Try next time</h4><ClaimView claim={view.report.advice} saved={view}/>
         {onUseAdvice && <button type="button" className="review-link" onClick={() => onUseAdvice(view.date, view.report.advice!.text)}>
-          {adviceActionLabel ?? '用这条建议填写实验'}</button>}
+          {adviceActionLabel ?? "Use suggestion in experiment"}</button>}
       </section>}
-      {view.report.limits && <section><h4>还不能确认</h4><ClaimView claim={view.report.limits} saved={view}/></section>}
+      {view.report.limits && <section><h4>Unconfirmed</h4><ClaimView claim={view.report.limits} saved={view}/></section>}
       {view.report.toolNeed && <ReviewToolSuggestion key={view.created} reportKey={view.created} need={view.report.toolNeed} sources={view.cited} timezone={view.timezone} date={view.date}
         onUseAdvice={onUseAdvice} onKeepLookup={keepLookup} keptLookup={stored?.created === view.created ? stored.lookup : undefined}/>}
       {fresh && !currentSaved && <button type="button" className="review-link" onClick={save}>
-        {stored ? '用本次结果替换已存总结' : '保存总结和依据到此浏览器'}</button>}
+        {stored ? "Replace saved summary" : "Save summary and sources"}</button>}
       {saveError && <p role="alert">{saveError}</p>}
     </article>}
   </div>;

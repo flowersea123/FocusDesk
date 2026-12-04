@@ -33,7 +33,7 @@ describe('task rows', () => {
     const [first, middle, last] = data.tasks;
     const save = saving(data);
     render(<TaskEditor overview={data} saving={false} onSave={save} />);
-    const list = screen.getByRole('list', { name: '今日任务顺序' });
+    const list = screen.getByRole('list', { name: "Today's task order" });
     const originalRows = within(list).getAllByRole('listitem');
     expect(within(list).queryByRole('button', { name: /^(上移|下移) / })).not.toBeInTheDocument();
     const dataTransfer = { setData: vi.fn(), effectAllowed: 'none', dropEffect: 'none' };
@@ -89,10 +89,10 @@ describe('task rows', () => {
     const data = { ...initial(), tasks: [] }; const save = saving(data);
     render(<TaskEditor overview={data} saving={false} onSave={save} />);
     await click(button('添加任务'));
-    expect(input()).toHaveFocus(); expect(screen.queryByText('今天没有安排的任务')).toBeNull();
+    expect(input()).toHaveFocus(); expect(screen.queryByText("No tasks scheduled today")).toBeNull();
     expect(button('添加任务')).toBeDisabled();
     change(input(), '看论文'); expect(button('添加任务')).toBeEnabled();
-    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    expect(screen.queryByRole('button', { name: "Save" })).toBeNull();
     await key(input(), 'Enter', { isComposing: true });
     await key(input(), 'Enter', { keyCode: 229 }); expect(save).not.toHaveBeenCalled();
     await click(button('添加任务'));
@@ -151,7 +151,7 @@ describe('task rows', () => {
     await click(button('撤销删除'));
     expect(save.mock.calls[1][0]).toEqual({ revision: 'other-window', tasks: [extra, other, deleted, data.tasks[2]] });
     expect(button('编辑 ' + deleted.title)).toHaveFocus();
-    expect(screen.getByRole('status')).toHaveTextContent('原专注计时已结束'); expect(screen.queryByRole('button', { name: '撤销删除' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('原专注计时已结束'); expect(screen.queryByRole('button', { name: "Undo deletion" })).toBeNull();
   });
 
   it('marks an explicit undo of a mail task so the calendar can restore the original item', async () => {
@@ -196,7 +196,7 @@ describe('task rows', () => {
     expect(save).toHaveBeenCalledTimes(2); expect(save.mock.calls[0][0]).toEqual(save.mock.calls[1][0]);
     expect(button('取消')).toBeDisabled(); expect(screen.getAllByRole('checkbox')[0]).toBeDisabled();
     await act(async () => { complete({ ...data, revision: 'ok', tasks: save.mock.calls[1][0].tasks }); });
-    expect(screen.queryByRole('textbox', { name: '新任务标题' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: "New task title" })).toBeNull();
     expect(button('编辑 Retry task')).toHaveFocus();
   });
 
@@ -221,7 +221,7 @@ describe('task rows', () => {
     await click(button('添加任务')); change(input(), 'Actually saved'); await click(button('添加任务'));
     const afterAdd = { ...data, revision: 'confirmed-add', tasks: save.mock.calls[0][0].tasks };
     view.rerender(<TaskEditor overview={afterAdd} saving={false} onSave={save} />);
-    expect(screen.queryByRole('textbox', { name: '新任务标题' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: "New task title" })).toBeNull();
     expect(button('编辑 Actually saved')).toBeVisible(); expect(save).toHaveBeenCalledOnce();
     await click(button('删除 Actually saved'));
     const afterDelete = { ...data, revision: 'confirmed-delete', tasks: save.mock.calls[1][0].tasks };
@@ -249,14 +249,14 @@ describe('task rows', () => {
     const view = render(area(true)); const trigger = button('编辑 ' + data.tasks[1].title);
     await key(document.body, 'n'); await key(trigger, 'n', { metaKey: true }); await key(trigger, 'Enter', { shiftKey: true, isComposing: true });
     await key(screen.getByRole('textbox', { name: 'other input' }), 'N', { altKey: true, shiftKey: true, code: 'KeyN' });
-    expect(screen.queryByRole('textbox', { name: '新任务标题' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: "New task title" })).toBeNull();
     trigger.focus(); await key(trigger, 'Enter', { shiftKey: true }); expect(input()).toHaveFocus();
     change(input(), 'IME draft'); await key(input(), 'Enter', { isComposing: true }); expect(save).not.toHaveBeenCalled();
     await key(input(), 'Escape'); expect(trigger).toHaveFocus();
     await key(trigger, 'n'); change(input(), 'Adjacent'); await key(input(), 'Enter');
     expect(save.mock.calls[0][0].tasks[2].title).toBe('Adjacent');
     view.rerender(area(false)); await key(trigger, 'n'); await key(document.body, 'N', { altKey: true, shiftKey: true, code: 'KeyN' });
-    expect(screen.queryByRole('textbox', { name: '新任务标题' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: "New task title" })).toBeNull();
     view.rerender(area(true)); await key(document.body, 'N', { altKey: true, shiftKey: true, code: 'KeyN' });
     expect(input()).toHaveFocus();
   });
@@ -264,9 +264,9 @@ describe('task rows', () => {
   it('enforces the title and list limits and preserves read-only titles, source flags and selection', async () => {
     const data = initial(); const save = saving(data); const select = vi.fn(); const row = data.tasks[0];
     const view = render(<TaskEditor overview={data} saving={false} onSelect={select} observedId={row.id} selectedId={row.id} />);
-    expect(screen.queryByRole('button', { name: '添加任务' })).toBeNull(); expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: "Add task" })).toBeNull(); expect(screen.queryByRole('checkbox')).toBeNull();
     await click(button('查看 ' + row.title + ' 详情')); expect(select).toHaveBeenCalledWith(row.id);
-    expect(within(button('查看 ' + row.title + ' 详情').closest('li')!).getByText('截图识别')).toBeVisible();
+    expect(within(button('查看 ' + row.title + ' 详情').closest('li')!).getByText("Screenshot match")).toBeVisible();
     const tasks = Array.from({ length: MAX_TASKS }, (_, i): Task => ({ id: 'row-' + i, title: 'Task ' + i, status: 'todo', due_at: null }));
     view.rerender(<TaskEditor overview={{ ...data, tasks }} saving={false} onSave={save} />);
     expect(button('添加任务')).toBeDisabled(); expect(button('在 Task 0 后添加任务')).toBeDisabled();

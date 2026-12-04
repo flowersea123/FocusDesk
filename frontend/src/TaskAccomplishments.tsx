@@ -36,17 +36,17 @@ export default function TaskAccomplishments({ status, onSave }: { status: Projec
   }
   return <div className="task-accomplishments">
     {entries.length > 0 && <>
-      <strong>已完成</strong>
-      <ol aria-label={status.title + ' 已完成事项'}>{entries.map(entry => <li key={entry.text}>
-        <span>{entry.text}</span>{entry.source === 'automatic' && <small>自动记录</small>}
+      <strong>Completed</strong>
+      <ol aria-label={status.title + " Accomplishments"}>{entries.map(entry => <li key={entry.text}>
+        <span>{entry.text}</span>{entry.source === 'automatic' && <small>Automatic record</small>}
         {entry.removable && onSave && <button type="button" className="accomplishment-remove" disabled={busy}
-          aria-label={'移除已完成事项「' + entry.text + '」'} onClick={() => void save('remove-accomplishment',entry.text)}>移除</button>}
+          aria-label={"Remove accomplishment:" + entry.text + '」'} onClick={() => void save('remove-accomplishment',entry.text)}>Remove</button>}
       </li>)}</ol>
     </>}
     {onSave && (draft === null ? <button type="button" ref={addButton} className="accomplishment-add"
-      onClick={() => {setDraft('');setError('');}} aria-label={status.title + ' · 记录已完成事项'}>＋ 记录已完成事项</button> :
+      onClick={() => {setDraft('');setError('');}} aria-label={status.title + ' · Add accomplishment'}>＋ Add accomplishment</button> :
       <div className="accomplishment-input">
-        <input autoFocus type="text" aria-label={status.title + ' · 已完成的具体事项'} value={draft}
+        <input autoFocus type="text" aria-label={status.title + " · Completed work"} value={draft}
           disabled={busy} aria-invalid={invalid} placeholder="这项任务中，你已经完成了什么？"
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
@@ -54,9 +54,9 @@ export default function TaskAccomplishments({ status, onSave }: { status: Projec
             if (event.key === 'Enter' && text && !invalid) { event.preventDefault(); void save('add-accomplishment',text); }
             if (event.key === 'Escape') close();
           }} />
-        <button type="button" disabled={busy || !text || invalid} onClick={() => void save('add-accomplishment',text)}>保存</button>
-        <button type="button" disabled={busy} onClick={close}>取消</button>
-        {invalid && <small role="alert">每条事项最多 {MAX_ACCOMPLISHMENT_LENGTH} 个字符，不能含控制字符。</small>}
+        <button type="button" disabled={busy || !text || invalid} onClick={() => void save('add-accomplishment',text)}>Save</button>
+        <button type="button" disabled={busy} onClick={close}>Cancel</button>
+        {invalid && <small role="alert">Maximum per item {MAX_ACCOMPLISHMENT_LENGTH} 个字符，不能含控制字符。</small>}
       </div>)}
     {error && <small role="alert">{error}</small>}
   </div>;

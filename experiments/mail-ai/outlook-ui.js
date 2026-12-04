@@ -16,13 +16,13 @@ let renderedHistory = '';
 
 const accountOptions = {
   personal: {
-    name: '个人 Outlook',
+    name: "Personal Outlook",
     hint: '支持个人 Microsoft 账户的应用 ID 可以直接使用。',
     audience: '账户类型选择「仅限个人 Microsoft 账户」，或选择同时支持组织和个人 Microsoft 账户的选项。',
     ids: '从应用「概述」复制应用程序（客户端）ID，填入上方。',
   },
   organization: {
-    name: '学校或工作邮箱',
+    name: "School or work account",
     hint: '单租户应用填写两个 ID。多租户应用可留空租户 ID。',
     audience: '使用学校或工作目录注册，选「仅此组织目录中的帐户」。组织限制注册时，可向 IT 索取已注册应用的 ID。',
     ids: '从应用「概述」复制应用程序（客户端）ID 和目录（租户）ID，填入上方。',
@@ -47,8 +47,8 @@ function selectType(type) {
 function updateLogin() {
   const ready = guid.test(clientField.value.trim());
   byId('outlook-login').textContent = ready
-    ? '登录' + accountOptions[outlookForm.elements.accountType.value].name
-    : '设置 Outlook 连接';
+    ? "Sign in" + accountOptions[outlookForm.elements.accountType.value].name
+    : "Set up Outlook";
   byId('registration-status').textContent = ready
     ? '下一步将在 Microsoft 登录并选择邮箱。'
     : '连接 Outlook 需要部署者提供 Microsoft 应用 ID。试读示例或打开自己的 EML 都不需要它。';
@@ -62,9 +62,9 @@ for (const radio of outlookForm.elements.accountType) {
   radio.addEventListener('change', () => { selectType(radio.value); outlookNotice.textContent = ''; });
 }
 
-const phaseLabels = { baseline: '正在建立收件箱起点', incremental: '正在监听新邮件', error: '同步需要处理', disconnected: '等待连接' };
-const actionLabels = { added: '已导入', existing: '已有同源事项', full: '待办已满，等待重试', review: '待核对', retry: '等待重试', pending: '等待写入', expired: '已过期' };
-const mailLabels = { queued: '等待分析', retry: '等待重试', unavailable: '无法读取', review: '待核对', processed: '已分析' };
+const phaseLabels = { baseline: "Initializing inbox", incremental: "Watching for new mail", error: "Sync needs attention", disconnected: "Waiting for connection" };
+const actionLabels = { added: "Imported", existing: "Already imported", full: '待办已满，等待重试', review: "Needs review", retry: "Retry pending", pending: "Waiting to save", expired: "Expired" };
+const mailLabels = { queued: "Analysis pending", retry: "Retry pending", unavailable: "Unreadable", review: "Needs review", processed: "Analyzed" };
 
 function time(value) {
   if (!value || !Number.isFinite(new Date(value).getTime())) return '';
@@ -85,7 +85,7 @@ function showHistory(messages) {
   for (const mail of messages) {
     const row = document.createElement('article');
     row.className = 'item';
-    line(row, 'h3', mail.subject || '无主题邮件');
+    line(row, 'h3', mail.subject || "Untitled email");
     line(row, 'p', [time(mail.receivedAt), mailLabels[mail.status]].filter(Boolean).join(' · '), 'hint');
     if (mail.summary) line(row, 'p', mail.summary, 'summary');
     if (mail.reason) line(row, 'p', mail.reason, 'hint');
@@ -93,7 +93,7 @@ function showHistory(messages) {
       const date = time(action.dueAt);
       const section = document.createElement('section'); section.className = 'mail-action';
       if (mail.actions.length > 1) line(section, 'h4', action.deviceTitle);
-      line(section, 'p', [date && '截止时间 ' + date + '（北京）', action.reason || (!action.entry && actionLabels[action.status])].filter(Boolean).join(' · '), 'hint');
+      line(section, 'p', [date && "Deadline " + date + '（北京）', action.reason || (!action.entry && actionLabels[action.status])].filter(Boolean).join(' · '), 'hint');
       section.append(mailPlanForm(action, values => outlookAction('plan', { messageId: mail.id, actionId: action.id, ...values }),
         document.getElementById('hub-link').href));
       row.append(section);
@@ -116,11 +116,11 @@ async function refreshOutlook() {
     const sync = state.sync || {};
     const type = configuredType(state);
     connectedType = state.connected ? type : undefined;
-    byId('outlook-title').textContent = state.connected ? accountOptions[type].name : '连接 Outlook 邮箱';
-    byId('outlook-reconnect').textContent = '重新登录' + accountOptions[type].name;
+    byId('outlook-title').textContent = state.connected ? accountOptions[type].name : "Connect Outlook";
+    byId('outlook-reconnect').textContent = "Sign in again" + accountOptions[type].name;
     byId('outlook-state').textContent = state.connected
-      ? [manualSync || sync.syncing ? '正在同步' : (phaseLabels[sync.phase] || '已连接'), sync.lastSyncAt && '最近同步 ' + time(sync.lastSyncAt), sync.lastError].filter(Boolean).join(' · ')
-      : '尚未连接';
+      ? [manualSync || sync.syncing ? "Syncing" : (phaseLabels[sync.phase] || "Connected"), sync.lastSyncAt && "Last sync " + time(sync.lastSyncAt), sync.lastError].filter(Boolean).join(' · ')
+      : "Disconnected";
     outlookForm.hidden = state.connected;
     byId('outlook-inbox').hidden = !state.connected;
     byId('outlook-reconnect').hidden = !(state.connected && sync.phase === 'error');
@@ -142,7 +142,7 @@ async function refreshOutlook() {
       byId('outlook-state').textContent = '正在同步 · 暂时无法读取进度，稍后会再检查。';
       return;
     }
-    byId('outlook-state').textContent = '状态读取失败 · ' + err.message;
+    byId('outlook-state').textContent = "Status unavailable · " + err.message;
     byId('outlook').hidden = false;
     outlookForm.hidden = true;
     byId('outlook-inbox').hidden = true;
@@ -161,7 +161,7 @@ async function act(operation, { sync = false } = {}) {
   manualSync = sync;
   // A status request started before this action must not replace its progress.
   statusSerial++;
-  if (manualSync) byId('outlook-state').textContent = '正在同步';
+  if (manualSync) byId('outlook-state').textContent = "Syncing";
   outlookNotice.textContent = '';
   const buttons = Array.from(byId('outlook').querySelectorAll('button:not(:disabled)'));
   buttons.forEach(button => { button.disabled = true; });
@@ -171,7 +171,7 @@ async function act(operation, { sync = false } = {}) {
     // Discard progress polls still in flight before reading the completed result.
     statusSerial++;
     manualSync = false;
-    if (sync) byId('outlook-state').textContent = '正在读取同步结果…';
+    if (sync) byId('outlook-state').textContent = "Reading sync results…";
     submitting = false;
     buttons.forEach(button => { button.disabled = false; });
     await refreshOutlook();

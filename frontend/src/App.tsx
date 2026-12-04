@@ -24,11 +24,11 @@ import './dashboard.css';
 
 const defaultSource = createConfiguredSource();
 const scenarios: { value: DemoScenario; label: string }[] = [
-  { value: 'today', label: '正常任务' }, { value: 'empty', label: '空列表' },
-  { value: 'completed', label: '全部完成' }, { value: 'next-day', label: '次日样例' },
-  { value: 'failure', label: '读取失败' },
+  { value: 'today', label: "Sample tasks" }, { value: 'empty', label: "Empty list" },
+  { value: 'completed', label: "All complete" }, { value: 'next-day', label: "Next-day sample" },
+  { value: 'failure', label: "Load failed" },
 ];
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+const dateFormat = new Intl.DateTimeFormat('en-US', {
   weekday: 'long', timeZone: 'UTC',
 });
 
@@ -245,19 +245,19 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
 
   const focusPanel = overview && <FocusPanel overview={overview} saving={saving} preferredTaskId={selected?.status === 'todo' ? selected.id : next?.task?.id} onTaskSelect={chooseTask} onSave={source.updateFocus ? saveFocus : undefined} durationMinutes={focusMinutes} onDurationChange={setFocusMinutes} />;
   return <div className="dashboard">
-    <a className="desk-skip" href="#workspace">跳至工作台</a>
+    <a className="desk-skip" href="#workspace">Skip to workspace</a>
     <header className="desk-header" ref={header} data-open={navOpen}>
       <div className="desk-header-inner">
-        <a className="desk-brand" href="#workspace" aria-label="FocusDesk 首页"
+        <a className="desk-brand" href="#workspace" aria-label="FocusDesk home"
           onClick={event => { event.preventDefault(); navigate('today'); }}>
           <img className="desk-brand-mark" src={brandMark} alt="" width="32" height="32"/>FocusDesk
         </a>
         <button type="button" className="desk-menu" ref={navButton} aria-expanded={navOpen}
-          aria-controls="desk-navigation" aria-label={navOpen ? '收起导航' : '展开导航'} onClick={() => setNavOpen(open => !open)}>
+          aria-controls="desk-navigation" aria-label={navOpen ? "Close navigation" : "Open navigation"} onClick={() => setNavOpen(open => !open)}>
           <DeskIcon name={navOpen ? 'close' : 'menu'} />
         </button>
-        <nav id="desk-navigation" className="desk-nav" aria-label="主导航">
-          <span className="desk-nav-label">工作空间</span>
+        <nav id="desk-navigation" className="desk-nav" aria-label="Main navigation">
+          <span className="desk-nav-label">Workspace</span>
           <a href="#workspace" aria-current={view === 'today' ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate('today'); }}><DeskIcon name="today" /><span lang="en">Workspace</span></a>
           {source.localWorkspace && <a href="#calendar" aria-current={view === 'calendar' ? 'page' : undefined}
@@ -265,15 +265,15 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           {source.localWorkspace && <a href="#review" aria-current={view === 'review' ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate('review'); }}><DeskIcon name="review" /><span lang="en">Daily Review</span></a>}
           {local && <a href={import.meta.env.VITE_MAIL_PAGE_URL || '/mail'} target="_blank" rel="noreferrer" onClick={() => setNavOpen(false)}>
-            <DeskIcon name="mail" />邮件与待办 <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>}
-          <span className="desk-nav-label desk-nav-tools">设备</span>
+            <DeskIcon name="mail" />Mail & To-Dos <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>}
+          <span className="desk-nav-label desk-nav-tools">Devices</span>
           <a href="/simulator" target="_blank" rel="noreferrer" onClick={() => setNavOpen(false)}>
-            <DeskIcon name="screen" />模拟屏 <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>
-          <a href="/connect"><DeskIcon name="connect" />连接设备</a>
+            <DeskIcon name="screen" />Simulator <span className="desk-external"><DeskIcon name="arrow-up-right" size={13}/></span></a>
+          <a href="/connect"><DeskIcon name="connect" />Connect device</a>
         </nav>
-        {source.localWorkspace && assistantDate && <button className="desk-assistant-link" type="button" aria-label="AI 助手" aria-haspopup="dialog" title={'询问 '+assistantDate+' 的记录'}
+        {source.localWorkspace && assistantDate && <button className="desk-assistant-link" type="button" aria-label="AI Assistant" aria-haspopup="dialog" title={"Ask about "+assistantDate+" records"}
           onClick={()=>{ setNavOpen(false); setAssistantOpen(true); }}>
-          <ChatIcon/><span>AI 助手</span><span className="desk-assistant-arrow"><DeskIcon name="chevron-right" size={15}/></span>
+          <ChatIcon/><span>AI Assistant</span><span className="desk-assistant-arrow"><DeskIcon name="chevron-right" size={15}/></span>
         </button>}
         {source.localWorkspace ? <RecorderIndicator recorder={recorder} onInspect={() => {
           if (view !== 'today') navigate('today');
@@ -283,7 +283,7 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
             target?.focus({ preventScroll: true });
             target?.scrollIntoView?.({ block: 'center' });
           });
-        }}/> : <span className="desk-source"><i aria-hidden="true"/>{mock ? '本地演示' : local ? '本机 Hub' : '只读 Hub'}</span>}
+        }}/> : <span className="desk-source"><i aria-hidden="true"/>{mock ? "Local demo" : local ? "Local Hub" : "Read-only Hub"}</span>}
       </div>
     </header>
 
@@ -294,37 +294,37 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           <h1 lang="en">Today’s Workspace</h1>
         </div>
         <div className="desk-workspace-actions">
-          {source.localWorkspace && <a href="/?paper=" target="_blank" rel="noopener" className="desk-paper-link"><DeskIcon name="paper" size={16}/>打开论文</a>}
-          <button type="button" className="desk-reload" disabled={loading || saving} onClick={() => { reload(); activity.refresh(); }} title="重新读取" aria-label="重新读取">
+          {source.localWorkspace && <a href="/?paper=" target="_blank" rel="noopener" className="desk-paper-link"><DeskIcon name="paper" size={16}/>Open paper</a>}
+          <button type="button" className="desk-reload" disabled={loading || saving} onClick={() => { reload(); activity.refresh(); }} title="Refresh" aria-label="Refresh">
             <DeskIcon name="refresh" />
           </button>
         </div>
       </div>}
       <div className="status-region" aria-live="polite">
         {error && <div className="error-banner" role="alert">
-          <div><strong>读取失败{overview ? ' · 正在显示上次成功内容' : ' · 暂无可显示内容'}</strong><p>{error}</p></div>
-          <button className="secondary-button" onClick={reload} disabled={loading || saving}>重试</button>
+          <div><strong>Load failed{overview ? " · Showing last available data" : " · No data available"}</strong><p>{error}</p></div>
+          <button className="secondary-button" onClick={reload} disabled={loading || saving}>Retry</button>
         </div>}
-        {loading && <p className={overview ? 'sr-only' : 'loading-line'} role="status">{overview ? '正在读取，暂时保留上次内容…' : '正在读取今日概览…'}</p>}
+        {loading && <p className={overview ? 'sr-only' : 'loading-line'} role="status">{overview ? '正在读取，暂时保留上次内容…' : "Loading overview…"}</p>}
       </div>
       <div hidden={view !== 'today'}>
       {source.localWorkspace && overview && <div className="today-insights">
         <div className="today-brief">
           <NextTask overview={overview} next={next} saving={saving} durationMinutes={focusMinutes} onStart={source.updateFocus ? startRecommended : undefined} onInspect={task => inspectTask(task.id)} onApp={inspectApp} onHistory={inspectHistory}/>
-          {activity.review && <section className="desk-day-summary" aria-label="今日概况">
-            <h2>今日概况</h2>
+          {activity.review && <section className="desk-day-summary" aria-label="Today at a glance">
+            <h2>Today at a glance</h2>
             <dl className="today-totals">
-              <div><dt>已记录前台</dt><dd>{formatActivityDuration((activity.review.appSessions ?? []).reduce((sum, item) => sum + item.seconds, 0))}</dd></div>
-              <div><dt>专注计时</dt><dd>{formatActivityDuration(activity.review.totalSeconds)}</dd></div>
+              <div><dt>Foreground time</dt><dd>{formatActivityDuration((activity.review.appSessions ?? []).reduce((sum, item) => sum + item.seconds, 0))}</dd></div>
+              <div><dt>Focus time</dt><dd>{formatActivityDuration(activity.review.totalSeconds)}</dd></div>
             </dl>
-            <div className="desk-task-meter"><span>待办进度</span><span>{completed} / {count} 已完成</span></div>
-            <progress className="desk-task-meter-bar" max={Math.max(1,count)} value={completed} aria-label="今日待办进度"/>
+            <div className="desk-task-meter"><span>Task progress</span><span>{completed} / {count} complete</span></div>
+            <progress className="desk-task-meter-bar" max={Math.max(1,count)} value={completed} aria-label="Today's task progress"/>
           </section>}
         </div>
         <ActivityTimeline onAttributionChange={checkpointsChanged} recorder={recorder} review={activity.review} tasks={tasks} revealAi={revealAi?.date === activity.review?.date ? revealAi : null} revealApp={revealApp?.date === activity.review?.date ? revealApp : null} error={activity.error} onRetry={activity.refresh}/>
         {activity.review && (activity.review.observations.length > 0 || activity.review.sessions.length > 0 || !!activity.review.appSessions?.length || !!activity.review.aiSessions?.length || !!activity.review.workActivities?.length) &&
           <details className="today-digest" onToggle={event => setDigestOpen(event.currentTarget.open)}>
-            <summary>今日小结</summary>
+            <summary>Daily summary</summary>
             {digestOpen && <DailySynthesis active={view === 'today'} review={activity.review}/>}
           </details>}
       </div>}
@@ -333,10 +333,10 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           <section className="desk-task-panel" aria-labelledby="overview-title" aria-busy={loading}>
             <div className="desk-section-head" id="recorder-controls" tabIndex={-1}>
               <h2 id="overview-title" lang="en">Today’s Tasks</h2>
-              {overview && <div className="desk-completion" role="meter" aria-label={`${completed} 项已完成，共 ${count} 项`}
+              {overview && <div className="desk-completion" role="meter" aria-label={`${completed} of ${count} complete`}
                 aria-valuemin={0} aria-valuemax={Math.max(1, count)} aria-valuenow={completed}
-                aria-valuetext={`${completed} 项已完成，共 ${count} 项`}>
-                <span aria-hidden="true">{completed} / {count} 已完成</span>
+                aria-valuetext={`${completed} of ${count} complete`}>
+                <span aria-hidden="true">{completed} / {count} complete</span>
               </div>}
               {source.localWorkspace && <RecorderButton recorder={recorder} />}
             </div>
@@ -346,21 +346,21 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
               onAccomplishment={source.localWorkspace ? saveAccomplishment : undefined}
               onSelect={source.localWorkspace ? inspectTask : source.updateFocus ? chooseTask : undefined} />}
             {source.localWorkspace && showRecorderDetails && <div className="task-recorder-state" id="recorder-details"
-              role="region" aria-label="录制详情" tabIndex={-1}>
+              role="region" aria-label="Recording details" tabIndex={-1}>
               <RecorderStatusLine recorder={recorder} timezone={overview?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} />
               <RecorderFeedback recorder={recorder} />
               {recorderAi && <p className="recorder-note">
-                {recorderAi.recent && <>最近收到 AI 运行信号 · <time dateTime={recorderAi.recent.to}>{workspaceClock(activity.review?.timezone).format(Date.parse(recorderAi.recent.to))}</time>。 </>}
+                {recorderAi.recent && <>Latest AI signal · <time dateTime={recorderAi.recent.to}>{workspaceClock(activity.review?.timezone).format(Date.parse(recorderAi.recent.to))}</time>。 </>}
                 {recorderAi.readable ? '本次录制已有可回看的 AI 对话摘录。' : '本次录制已有 AI 运行记录。'}{' '}
                 <button type="button" className="activity-more recorder-ai-entry" onClick={event => inspectRecorderAi(event.currentTarget)}>
-                  {recorderAi.readable ? '查看今日 AI 对话摘录' : '查看今日 AI 运行记录'}
+                  {recorderAi.readable ? "View today's AI excerpts" : "View today's AI runs"}
                 </button>
                 {recorderAi.recent && recorderAi.recent !== recorderAi.session && <>{' '}<button type="button" className="activity-more"
-                  onClick={event=>inspectRecorderAi(event.currentTarget,true)}>查看刚收到信号的运行</button></>}
+                  onClick={event=>inspectRecorderAi(event.currentTarget,true)}>View latest run</button></>}
               </p>}
               {(hasObservation || (recording && session?.mode !== 'ai' && (!session?.captureHealth || session.captureHealth.kind === 'content'))) && <p className="project-recognition" aria-live="polite">{hasObservation ?
-                observed ? <>最近识别的任务　<strong>{observed.title}</strong></> : <strong>{session?.observedVia === 'paper-reader' ? '最近阅读的论文未匹配待办' : '最近画面未匹配任务'}</strong> :
-                session?.captureHealth?.kind === 'content' ? '已取得画面，等待识别任务' : '等待识别当前画面…'}</p>}
+                observed ? <>Last detected task　<strong>{observed.title}</strong></> : <strong>{session?.observedVia === 'paper-reader' ? "No matching task for the last paper" : "No matching task for the last screen"}</strong> :
+                session?.captureHealth?.kind === 'content' ? '已取得画面，等待识别任务' : "Identifying screen…"}</p>}
             </div>}
             {source.localWorkspace && <>
               <CapturePreferences recorder={recorder} />
@@ -373,19 +373,19 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
           {overview && <AISuggestionEditor overview={overview} saving={saving} writable={Boolean(source.updateAISuggestion)}
             onSave={saveAISuggestion} onDraftChange={setSuggestionDraft} onReload={reload} />}
         </div>
-        <aside className="desk-side" aria-label="专注与设备">
+        <aside className="desk-side" aria-label="Focus and device">
           {focusPanel}
           <EpaperPreview overview={previewOverview} displayDate={activityDate} project={pinned} onUnpin={restoreOverview} onApplyAppearance={source.applyDisplayAppearance} draft={taskDraft !== null || suggestionDraft !== null} />
         </aside>
       </div>
       <details className="desk-details" open={mock}>
-        <summary>数据来源与版本</summary>
+        <summary>Data source and version</summary>
         <div className="desk-metadata">
-          <div><span>{error ? '上次成功版本' : '数据版本'}</span><code>{overview?.revision ?? '等待读取'}</code></div>
-          <div><span>最近读取</span>{lastRead ? lastRead.toLocaleTimeString('zh-CN', { hour12: false }) : '尚无记录'}</div>
+          <div><span>{error ? "Last successful revision" : "Data revision"}</span><code>{overview?.revision ?? "Awaiting data"}</code></div>
+          <div><span>Last read</span>{lastRead ? lastRead.toLocaleTimeString('zh-CN', { hour12: false }) : "No records yet"}</div>
         </div>
         <p>{mock ? '合成任务使用固定演示日期。' : '工作台日期按 Hub 时区显示。'}{activityDate && ` ${activityDate} · ${overview?.timezone}`} {!mock && overview && `任务清单日期：${overview.date} · ${overview.timezone}`}</p>
-        {mock && <div className="scenario-options" role="group" aria-label="切换演示样例">{scenarios.map(item =>
+        {mock && <div className="scenario-options" role="group" aria-label="Switch demo scenario">{scenarios.map(item =>
           <button type="button" key={item.value} onClick={() => setScenario(item.value)} aria-pressed={scenario === item.value}>{item.label}</button>)}</div>}
       </details>
       </div>

@@ -25,19 +25,19 @@ export default function ActivityDayOverview({goals,shown,clock,onReveal,onMore}:
   },[]);
   if(goals.length<2)return null;
   const visible=goals.slice(0,shown).sort((a,b)=>Date.parse(a.records[0].evidence.at)-Date.parse(b.records[0].evidence.at));
-  return <nav className="day-reading-overview" aria-label="目标与时段概览">
+  return <nav className="day-reading-overview" aria-label="Goals and sessions overview">
     <details open={expanded} onToggle={event=>setExpanded(event.currentTarget.open)}>
-      <summary><span>目标与时段</span><small>{visible.length} / {goals.length}</small><DeskIcon name="chevron-right" size={14}/></summary>
+      <summary><span>Goals and sessions</span><small>{visible.length} / {goals.length}</small><DeskIcon name="chevron-right" size={14}/></summary>
       <ul>{visible.map(row=>{
         const text=row.records[0].evidence.description.replace(/^对话摘要\s*·\s*/u,'');
         const label=row.records.length===1 && row.goal.title===text
           ? row.goal.taskTitle || row.goal.title.split(/[，,；;。]/u)[0] : row.goal.title;
         return <li key={row.goal.id}><button type="button" className={'day-activity-goal '+dayGoalTone(row.goal.id)}
-          aria-label={'跳到'+row.goal.title} onClick={()=>onReveal(row.goal.id)}>
+          aria-label={"Jump to"+row.goal.title} onClick={()=>onReveal(row.goal.id)}>
           <strong title={row.goal.title}>{label}</strong><span>{timeSummary(row,clock)}</span>
         </button></li>;
       })}</ul>
-      {goals.length>shown && <button type="button" className="day-reading-more" onClick={onMore}>展开其余 {Math.min(8,goals.length-shown)} 项目标</button>}
+      {goals.length>shown && <button type="button" className="day-reading-more" onClick={onMore}>Show more {Math.min(8,goals.length-shown)} goals</button>}
     </details>
   </nav>;
 }

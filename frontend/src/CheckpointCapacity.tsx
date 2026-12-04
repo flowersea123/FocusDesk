@@ -39,16 +39,16 @@ export function CheckpointCapacity({capacity,timezone,onChange}:{
     } finally { setBusy(false); }
   }
   return <div className="checkpoint-capacity">
-    <p>还可保存 {remaining} 条新记录（已用 {capacity.used}/{capacity.limit}）{capacity.archived>0 && ' · 已归档 '+capacity.archived+' 条'}</p>
+    <p>Remaining capacity {remaining} 条新记录（已用 {capacity.used}/{capacity.limit}）{capacity.archived>0 && " · Archived "+capacity.archived+" records"}</p>
     {remaining<=capacity.limit/5 && <p>达到上限后，新的屏幕记录会暂停保存。归档可腾出记录名额。</p>}
-    {!preview && <button type="button" disabled={busy || !capacity.used} onClick={()=>void perform(false)}>预览可归档记录</button>}
+    {!preview && <button type="button" disabled={busy || !capacity.used} onClick={()=>void perform(false)}>Preview archive</button>}
     {preview && <div>
       {preview.count>0 ? <>
-        <p>将归档 {preview.count} 条较早的自动记录（{time(preview.firstAt!)} 至 {time(preview.lastAt!)}）。保留人工记录、已确认的书签、已手动归属的记录及固定任务。</p>
+        <p>Will archive {preview.count} 条较早的自动记录（{time(preview.firstAt!)} to {time(preview.lastAt!)}）。保留人工记录、已确认的书签、已手动归属的记录及固定任务。</p>
         <ul>{preview.examples.map((item,i)=><li key={i}>{time(item.at)} · {item.summary}</li>)}</ul>
-        <button type="button" disabled={busy} onClick={()=>void perform(true)}>归档这 {preview.count} 条</button>
+        <button type="button" disabled={busy} onClick={()=>void perform(true)}>Archive these {preview.count} records</button>
       </> : <p>当前没有适合归档的自动记录。</p>}
-      <button type="button" disabled={busy} onClick={()=>setPreview(null)}>关闭预览</button>
+      <button type="button" disabled={busy} onClick={()=>setPreview(null)}>Close preview</button>
     </div>}
     {message && <p role="status">{message}</p>}
   </div>;

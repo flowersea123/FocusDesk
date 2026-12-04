@@ -225,7 +225,7 @@ button.desk-source:hover { color: var(--accent); }
   .desk-task-meter-bar { align-self: start; margin: 5px 0; }
   .desk-details { margin-top: 18px; }
 }
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .desk-header-inner { gap: 3px; }
   .desk-assistant-link { flex: none; width: 44px; padding: 0; }
   .desk-assistant-link > span { display: none; }

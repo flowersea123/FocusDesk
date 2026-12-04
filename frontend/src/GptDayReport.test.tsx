@@ -17,11 +17,11 @@ function store(report:unknown) {
 }
 const props={date,editing:false,onBusy:vi.fn(),onGenerated:vi.fn()};
 function expandTrial() {
-  const toggle=screen.queryByText('先看两步试法');
+  const toggle=screen.queryByText("Preview instructions");
   if(toggle && !toggle.closest('details')?.open)fireEvent.click(toggle);
 }
 function expandControls() {
-  const toggle=screen.queryByText('调整操作或系统');
+  const toggle=screen.queryByText("Change operation or system");
   if(toggle && !toggle.closest('details')?.open)fireEvent.click(toggle);
 }
 beforeEach(()=>{localStorage.clear();sessionStorage.clear();vi.stubGlobal('navigator',{platform:'Win32',userAgent:'Windows',maxTouchPoints:0});});
@@ -31,8 +31,8 @@ it('shows no tool card for a saved legacy report, and reads it without fetching'
   const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);store(core);
   render(<GptDayReport {...props}/>);
   expect(screen.getByText('仍需整理文件名称。')).toBeVisible();
-  expect(screen.queryByRole('region',{name:'可试的工具'})).toBeNull();expect(fetcher).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'下载总结和引用原文'}));
+  expect(screen.queryByRole('region',{name:"Suggested tools"})).toBeNull();expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:"Download summary and sources"}));
   expect(downloadFile).toHaveBeenCalledWith(expect.any(Blob),'FocusDesk-GPT-2026-12-01.html');
 });
 
@@ -41,10 +41,10 @@ it('can download a fresh report even when browser storage is full',()=>{
   render(<GptDayReport {...props}/>);
   fireEvent.click(screen.getByText('接收合成报告'));
   vi.spyOn(Storage.prototype,'setItem').mockImplementation(() => { throw new Error('quota'); });
-  fireEvent.click(screen.getByText('保存总结和依据到此浏览器'));
+  fireEvent.click(screen.getByText("Save summary and sources"));
   expect(screen.getByRole('alert')).toHaveTextContent('无法保存总结');
   vi.mocked(downloadFile).mockClear();
-  fireEvent.click(screen.getByRole('button',{name:'下载总结和引用原文'}));
+  fireEvent.click(screen.getByRole('button',{name:"Download summary and sources"}));
   expect(downloadFile).toHaveBeenCalledTimes(1);
   expect(vi.mocked(downloadFile).mock.calls[0][0].type).toContain('text/html');
 });
@@ -55,18 +55,18 @@ it('validates fresh tool needs with the shared parser and retains them when a re
   const view=render(<GptDayReport {...props} onGenerated={generated} onUseAdvice={adopt}/>);
   fireEvent.click(screen.getByText('接收合成报告'));
   expect(generated).toHaveBeenCalledOnce();expect(screen.getByText('PowerToys PowerRename')).toBeVisible();
-  expect(within(screen.getByRole('region',{name:'可试的工具'})).getByText('这批文件可统一加前缀。')).toBeVisible();
-  fireEvent.click(screen.getByText('保存总结和依据到此浏览器'));
+  expect(within(screen.getByRole('region',{name:"Suggested tools"})).getByText('这批文件可统一加前缀。')).toBeVisible();
+  fireEvent.click(screen.getByText("Save summary and sources"));
   const saved=JSON.parse(localStorage.getItem('focusdesk.gpt-review.v1.'+date)!);
   expect(saved.report.toolNeed.ids).toEqual([id]);expect(saved.available).toBe(17);
-  expandTrial();fireEvent.click(screen.getByRole('button',{name:'把这个试法放进计划'}));
+  expandTrial();fireEvent.click(screen.getByRole('button',{name:"Add steps to plan"}));
   expect(adopt.mock.lastCall?.[0]).toBe(date);
   expect(adopt.mock.lastCall?.[1]).toContain('PowerToys PowerRename');
   view.unmount();render(<GptDayReport {...props} onUseAdvice={adopt}/>);
   expect(screen.getByText(/当天可选 17 条，复盘使用 1 条/)).toBeVisible();
   expect(screen.getByText('PowerToys PowerRename')).toBeVisible();
-  expandTrial();fireEvent.click(screen.getByRole('button',{name:'把这个试法放进计划'}));
-  expect(adopt).toHaveBeenCalledTimes(2);expect(screen.getByText(/已保存在此浏览器/)).toBeVisible();
+  expandTrial();fireEvent.click(screen.getByRole('button',{name:"Add steps to plan"}));
+  expect(adopt).toHaveBeenCalledTimes(2);expect(screen.getByText(/Saved in this browser/)).toBeVisible();
   expect(open).not.toHaveBeenCalled();
 });
 
@@ -79,7 +79,7 @@ it.each([
 ])('preserves the main report but drops malformed saved tool fields: %j',toolNeed=>{
   store({...core,toolNeed});render(<GptDayReport {...props}/>);
   expect(screen.getByText('仍需整理文件名称。')).toBeVisible();
-  expect(screen.queryByRole('region',{name:'可试的工具'})).toBeNull();
+  expect(screen.queryByRole('region',{name:"Suggested tools"})).toBeNull();
   expect([...document.querySelectorAll('a')].some(link=>link.href.includes('evil.invalid'))).toBe(false);
 });
 
@@ -87,17 +87,17 @@ it('drops a malformed fresh optional field while accepting the report, but never
   const generated=vi.fn();handoff.value=incoming({...core,toolNeed:{category:'other',text:'坏引用',ids:['not-selected']}});
   const view=render(<GptDayReport {...props} onGenerated={generated}/>);fireEvent.click(screen.getByText('接收合成报告'));
   expect(generated).toHaveBeenCalledOnce();expect(screen.getByText('仍需整理文件名称。')).toBeVisible();
-  expect(screen.queryByRole('region',{name:'可试的工具'})).toBeNull();view.unmount();
+  expect(screen.queryByRole('region',{name:"Suggested tools"})).toBeNull();view.unmount();
   generated.mockClear();handoff.value=incoming({facts:[],advice:null,limits:null,toolNeed:{category:'other',text:'仅工具需求',ids:[id]}});
   render(<GptDayReport {...props} onGenerated={generated}/>);fireEvent.click(screen.getByText('接收合成报告'));
-  expect(generated).not.toHaveBeenCalled();expect(screen.queryByRole('article',{name:'GPT 日总结'})).toBeNull();
+  expect(generated).not.toHaveBeenCalled();expect(screen.queryByRole('article',{name:"GPT day summary"})).toBeNull();
 });
 
 
 it('reopens older batch tool reports without silently assigning a prefix operation',()=>{
   store({...core,toolNeed:{category:'batch-file-names',text:'文件名需要整理，原操作未记录。',ids:[id]}});
   render(<GptDayReport {...props}/>);
-  expandControls();expect(screen.getByLabelText('文件名要怎样改')).toHaveValue('');
+  expandControls();expect(screen.getByLabelText("Rename files")).toHaveValue('');
   expect(screen.getByText('仍需整理文件名称。')).toBeVisible();expect(screen.queryByText('PowerToys PowerRename')).toBeNull();
 });
 
@@ -105,10 +105,10 @@ it('persists the evidenced operation and local check and preselects them when re
   const check='PRIVATE_CHECK：核对卷号14，不能漏掉卷号。';
   handoff.value=incoming({...core,toolNeed:{category:'batch-file-names',operation:'pad-existing-number',check,text:'需保留现有编号并补零。',ids:[id]}});
   const view=render(<GptDayReport {...props}/>);fireEvent.click(screen.getByText('接收合成报告'));
-  expandControls();expect(screen.getByLabelText('文件名要怎样改')).toHaveValue('pad-existing-number');
-  fireEvent.click(screen.getByText('保存总结和依据到此浏览器'));view.unmount();render(<GptDayReport {...props}/>);
-  expandControls();expect(screen.getByLabelText('文件名要怎样改')).toHaveValue('pad-existing-number');
-  fireEvent.click(screen.getByText('这次还要核对什么'));expect(screen.getByText(check)).toBeVisible();
+  expandControls();expect(screen.getByLabelText("Rename files")).toHaveValue('pad-existing-number');
+  fireEvent.click(screen.getByText("Save summary and sources"));view.unmount();render(<GptDayReport {...props}/>);
+  expandControls();expect(screen.getByLabelText("Rename files")).toHaveValue('pad-existing-number');
+  fireEvent.click(screen.getByText("What else needs checking?"));expect(screen.getByText(check)).toBeVisible();
 });
 
 it('asks before replacing another saved report with a newly retrieved tool and keeps the full returned evidence',async()=>{
@@ -122,11 +122,11 @@ it('asks before replacing another saved report with a newly retrieved tool and k
     {id:'isolated-id',url:'codex://new?prompt=public'}:{state:'ready',result})));
   render(<GptDayReport {...props}/>);
   fireEvent.click(screen.getByText('接收合成报告'));
-  fireEvent.click(screen.getByRole('button',{name:'用 Codex 查工具并带回本页'}));
-  fireEvent.click(await screen.findByRole('button',{name:'把查询结果留在这份总结'}));
+  fireEvent.click(screen.getByRole('button',{name:"Look up with Codex"}));
+  fireEvent.click(await screen.findByRole('button',{name:"Save results in summary"}));
   expect(localStorage.getItem(key)).toBe(older);
   expect(screen.getByRole('alert')).toHaveTextContent('这天已经保存了另一份');
-  fireEvent.click(screen.getByRole('button',{name:'用本次结果替换已存总结'}));
+  fireEvent.click(screen.getByRole('button',{name:"Replace saved summary"}));
   const kept=JSON.parse(localStorage.getItem(key)!);
   expect(kept.lookup.result).toEqual(result);expect(kept.lookup.query).toContain('扫描 PDF');
   expect(kept.report.toolNeed.ids).toEqual([id]);expect(kept.cited[0].text).toBe(source.text);

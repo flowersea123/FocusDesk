@@ -65,7 +65,7 @@ export default function AISuggestionEditor({ overview, saving, writable, onSave,
       <h2 id="ai-suggestion-title" lang="en">AI Suggestion</h2>
       {editing && writable ? <span className="suggestion-count">{value.length} / {MAX_AI_SUGGESTION_LENGTH}</span> :
         writable && <button type="button" ref={trigger} className="secondary-button" disabled={locked}
-          onClick={() => { setEditing(true); setSaved(false); }}>{original ? '编辑建议' : '添加建议'}</button>}
+          onClick={() => { setEditing(true); setSaved(false); }}>{original ? "Edit suggestion" : "Add suggestion"}</button>}
     </div>
     {editing && writable ? <form onSubmit={event => { event.preventDefault(); void submit(); }}
       onKeyDown={event => {
@@ -79,7 +79,7 @@ export default function AISuggestionEditor({ overview, saving, writable, onSave,
       }}>
       <textarea id="ai-suggestion" aria-labelledby="ai-suggestion-title" aria-describedby="ai-suggestion-hint"
         rows={3} autoFocus value={value} maxLength={MAX_AI_SUGGESTION_LENGTH} disabled={locked}
-        placeholder="填写希望显示在设备上的建议" aria-invalid={Boolean(validation)} onChange={event => {
+        placeholder="Enter a suggestion for the device" aria-invalid={Boolean(validation)} onChange={event => {
           if (draft === null) setBaseRevision(overview.revision);
           setDraft(event.target.value); setFailure(null);
         }} />
@@ -88,18 +88,18 @@ export default function AISuggestionEditor({ overview, saving, writable, onSave,
       {(failure || stale || conflict) && <div className="editor-error" role="alert">
         <p>{stale || conflict ? '内容已在别处更新，草稿已保留。' : failure}</p>
         {stale && <button type="button" className="secondary-button" disabled={locked}
-          onClick={() => close(false)}>放弃草稿，载入最新建议</button>}
+          onClick={() => close(false)}>Discard draft and load latest suggestion</button>}
         {conflict && !stale && (onReload ? <button type="button" className="secondary-button" disabled={locked}
-          onClick={onReload}>重新读取最新建议</button> : <p>请在工作台重新读取最新建议。</p>)}
+          onClick={onReload}>Reload suggestion</button> : <p>请在工作台重新读取最新建议。</p>)}
       </div>}
       <div className="suggestion-actions">
         <button type="submit" className="primary-button" disabled={!dirty || locked || Boolean(validation) || stale || conflict}
-          aria-keyshortcuts="Control+Enter Meta+Enter">{pending ? '正在保存建议…' : '保存建议'}</button>
-        <button type="button" className="secondary-button" disabled={locked} aria-keyshortcuts="Escape" onClick={() => close(false)}>取消修改</button>
-        <span className="suggestion-keys">Ctrl / ⌘ + Enter 保存 · Esc 取消</span>
+          aria-keyshortcuts="Control+Enter Meta+Enter">{pending ? "Saving…" : "Save suggestion"}</button>
+        <button type="button" className="secondary-button" disabled={locked} aria-keyshortcuts="Escape" onClick={() => close(false)}>Cancel edits</button>
+        <span className="suggestion-keys">Ctrl / ⌘ + Enter to save · Esc to cancel</span>
       </div>
     </form> : <>
-      {original ? <p className="suggestion-value">{original}</p> : !writable && <p className="suggestion-empty">暂无建议</p>}
+      {original ? <p className="suggestion-value">{original}</p> : !writable && <p className="suggestion-empty">No suggestion</p>}
       {saved && <p className="suggestion-saved" role="status">AI 建议已保存。</p>}
       {!writable && <p className="readonly-note">请在本机打开 FocusDesk 修改 AI 建议。</p>}
     </>}

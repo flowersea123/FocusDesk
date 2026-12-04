@@ -72,13 +72,13 @@ export default function PaperReader() {
           const saved = await post<SavedPage>('page', { visitId: visit.visitId, page: number, total: pdf.numPages, sequence }, signal);
           if (signal.aborted) return true;
           if (reader.currentPageNumber === number) {
-            const position = '已记录至第 ' + number + ' 页';
-            setStatus(saved.recorded ? position + (saved.taskId ? ' · 已匹配待办' : ' · 尚未匹配待办') :
-              saved.reason === 'duplicate' ? position : saved.reason === 'policy' ? '论文阅读记录已关闭' : '录制暂停中');
+            const position = "Recorded through page " + number + " page";
+            setStatus(saved.recorded ? position + (saved.taskId ? " · Task matched" : " · No task matched") :
+              saved.reason === 'duplicate' ? position : saved.reason === 'policy' ? "Reading tracking off" : "Recording paused");
           }
           return saved.recorded || saved.reason === 'duplicate';
         } catch (e) {
-          if (!signal.aborted && reader.currentPageNumber === number) setStatus(e instanceof Error ? e.message : '记录暂时未保存');
+          if (!signal.aborted && reader.currentPageNumber === number) setStatus(e instanceof Error ? e.message : "Record not saved");
           return false;
         }
       });
@@ -120,16 +120,16 @@ export default function PaperReader() {
 
   if (!id) return <main className="paper-reader-start">
     <a className="paper-reader-brand" href="/"><img src={brandMark} alt=""/>FocusDesk</a>
-    <a className="paper-back" href="/">← 返回工作台</a><p className="paper-eyebrow">留一段时间，认真读一篇</p><h1>打开论文</h1>
+    <a className="paper-back" href="/">← Back to workspace</a><p className="paper-eyebrow">留一段时间，认真读一篇</p><h1>Open paper</h1>
     <form onSubmit={e => {
       e.preventDefault();
       const paper = paperLocation(input);
       if (!paper) { setError('请输入有效的 arXiv 链接或论文编号。'); return; }
       location.assign('/?paper=' + encodeURIComponent(paper.id) + '#page=' + paper.page);
     }}>
-      <label htmlFor="paper-link">arXiv 链接或论文编号</label>
+      <label htmlFor="paper-link">arXiv URL or paper ID</label>
       <input type="text" id="paper-link" value={input} autoFocus required onChange={e => { setInput(e.target.value); setError(''); }} placeholder="例如 1706.03762"/>
-      <button type="submit">阅读 PDF</button>
+      <button type="submit">Read PDF</button>
     </form>
     {error && <p role="alert">{error}</p>}
     <p>开启工作台录制后，读到的页码会自动记入今日时间轴。</p>
@@ -137,14 +137,14 @@ export default function PaperReader() {
   const go = (next: number) => { if (viewer.current) viewer.current.currentPageNumber = next; };
   return <main className="paper-reader">
     <header><a className="paper-reader-brand" href="/"><img src={brandMark} alt=""/><span>FocusDesk</span></a>
-      <a href="/">返回工作台</a><a href="/?paper=">打开其他论文</a><h1>{title || '正在打开论文…'}</h1>
-      <a href={'https://arxiv.org/pdf/' + id + '#page=' + page + '&focusdesk=off'}>查看原始 PDF</a>
-      <div className="paper-reader-controls"><button type="button" aria-label="上一页" disabled={page <= 1} onClick={() => go(page - 1)}>上一页</button>
-        <span aria-label="当前阅读页码">{total ? page + ' / ' + total : '…'}</span>
-        <button type="button" aria-label="下一页" disabled={!total || page >= total} onClick={() => go(page + 1)}>下一页</button></div>
+      <a href="/">Back to workspace</a><a href="/?paper=">Open another paper</a><h1>{title || "Opening paper…"}</h1>
+      <a href={'https://arxiv.org/pdf/' + id + '#page=' + page + '&focusdesk=off'}>View original PDF</a>
+      <div className="paper-reader-controls"><button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => go(page - 1)}>Previous page</button>
+        <span aria-label="Current page">{total ? page + ' / ' + total : '…'}</span>
+        <button type="button" aria-label="Next page" disabled={!total || page >= total} onClick={() => go(page + 1)}>Next page</button></div>
       <small role="status">{status}</small>
     </header>
-    {error && <p role="alert">{error} <button type="button" onClick={() => location.reload()}>重新载入</button></p>}
-    <div className="paper-reader-body"><div className="paper-reader-pages" ref={container} tabIndex={0} aria-label="论文正文"><div className="pdfViewer"/></div></div>
+    {error && <p role="alert">{error} <button type="button" onClick={() => location.reload()}>Reload</button></p>}
+    <div className="paper-reader-body"><div className="paper-reader-pages" ref={container} tabIndex={0} aria-label="Paper text"><div className="pdfViewer"/></div></div>
   </main>;
 }

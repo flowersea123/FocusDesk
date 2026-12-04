@@ -23,15 +23,15 @@ afterEach(() => vi.unstubAllGlobals());
 it('shows the mail on its planned day, keeps its date-only deadline and supports keyboard navigation', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(fixture)));
   const user = userEvent.setup(); mount();
-  const today = await screen.findByRole('button', { name: '2026年11月16日，0 项待办' });
+  const today = await screen.findByRole('button', { name: "November 16, 2026, 0 tasks" });
   expect(today).toHaveAttribute('aria-current', 'date');
   today.focus(); await user.keyboard('{ArrowRight}');
-  const agenda = within(screen.getByRole('region', { name: '当日安排' }));
+  const agenda = within(screen.getByRole('region', { name: "Day agenda" }));
   expect(agenda.getByText('学生周阅读材料')).toBeVisible();
-  expect(agenda.getByText('2026年11月27日')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: '下个月' }));
+  expect(agenda.getByText("November 27, 2026")).toBeVisible();
+  await user.click(screen.getByRole('button', { name: "Next month" }));
   expect(agenda.getByText('这一天还没有安排。')).toBeVisible();
-  expect(screen.getByRole('button', { name: '2026年12月17日，0 项待办' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: "December 17, 2026, 0 tasks" })).toHaveAttribute('aria-pressed', 'true');
 });
 it('changes only the planned day and follows the saved entry across months', async () => {
   let current = fixture;
@@ -45,10 +45,10 @@ it('changes only the planned day and follows the saved entry across months', asy
     return Response.json(current);
   });
   vi.stubGlobal('fetch', fetch); const user = userEvent.setup(); const changed = mount('2026-11-17');
-  await user.click(await screen.findByRole('button', { name: '改期' }));
-  fireEvent.change(screen.getByLabelText('新的计划日期'), { target: { value: '2026-12-01' } });
-  await user.click(screen.getByRole('button', { name: '保存日期' }));
-  expect(await screen.findByRole('heading', { name: '2026年12月1日' })).toBeVisible();
+  await user.click(await screen.findByRole('button', { name: "Reschedule" }));
+  fireEvent.change(screen.getByLabelText("New scheduled date"), { target: { value: '2026-12-01' } });
+  await user.click(screen.getByRole('button', { name: "Save date" }));
+  expect(await screen.findByRole('heading', { name: "December 1, 2026" })).toBeVisible();
   expect(changed).toHaveBeenCalledOnce();
 });
 it('uses the revision from the start of editing and refreshes after a conflicting change', async () => {
@@ -61,13 +61,13 @@ it('uses the revision from the start of editing and refreshes after a conflictin
     return Response.json(current);
   });
   vi.stubGlobal('fetch', fetch); const user = userEvent.setup(); const changed = mount('2026-11-17');
-  await user.click(await screen.findByRole('button', { name: '移除' }));
+  await user.click(await screen.findByRole('button', { name: "Remove" }));
   current = { ...fixture, revision: 'r2', entries: [{ ...fixture.entries[0], title: '更新的阅读事项' }] };
   fireEvent.focus(window);
   await waitFor(() => expect(screen.getByRole('heading', { name: '更新的阅读事项' })).toBeVisible());
-  await user.click(screen.getByRole('button', { name: '确认移除' }));
+  await user.click(screen.getByRole('button', { name: "Confirm removal" }));
   expect(await screen.findByRole('alert')).toHaveTextContent('日历已更新');
-  expect(screen.getByRole('button', { name: '改期' })).toBeVisible();
+  expect(screen.getByRole('button', { name: "Reschedule" })).toBeVisible();
   expect(changed).not.toHaveBeenCalled();
 });
 
@@ -84,12 +84,12 @@ it('creates and renames a manual Chinese entry using the same ID and selected da
     return Response.json(current);
   });
   const user = userEvent.setup(); mount('2026-11-18');
-  await user.click(await screen.findByRole('button',{name:/添加待办/}));
-  fireEvent.change(screen.getByRole('textbox',{name:'新待办名称'}),{target:{value:'看论文'}});
-  await user.click(screen.getByRole('button',{name:'保存待办'}));
-  await user.click(await screen.findByRole('button',{name:'改名'}));
-  fireEvent.change(screen.getByRole('textbox',{name:'待办名称'}),{target:{value:'Read methods'}});
-  await user.click(screen.getByRole('button',{name:'保存名称'}));
+  await user.click(await screen.findByRole('button',{name:/Add to-do/}));
+  fireEvent.change(screen.getByRole('textbox',{name:"New task name"}),{target:{value:'看论文'}});
+  await user.click(screen.getByRole('button',{name:"Save to-do"}));
+  await user.click(await screen.findByRole('button',{name:"Rename"}));
+  fireEvent.change(screen.getByRole('textbox',{name:"Task name"}),{target:{value:'Read methods'}});
+  await user.click(screen.getByRole('button',{name:"Save name"}));
   expect(writes).toHaveLength(2);
   expect(writes[0]).toMatchObject({source:'manual',title:'看论文',deviceTitle:'Kan lun wen',plannedDate:'2026-11-18'});
   expect(writes[1]).toMatchObject({id:writes[0].id,title:'Read methods',deviceTitle:'Read methods',plannedDate:'2026-11-18'});
@@ -104,20 +104,20 @@ it('keeps the draft on a linked date change and saves to the date shown in the a
   const props = { active: true, onDate: vi.fn(), onChange: vi.fn() };
   const calendar = render(<TaskCalendar {...props} date="2026-11-17"/>);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: '添加待办' }));
-  await user.type(screen.getByRole('textbox', { name: '新待办名称' }), '校对讲稿');
+  await user.click(await screen.findByRole('button', { name: "Add to-do" }));
+  await user.type(screen.getByRole('textbox', { name: "New task name" }), '校对讲稿');
   calendar.rerender(<TaskCalendar {...props} date="2026-12-03"/>);
-  expect(screen.getByRole('heading', { name: '2026年12月3日' })).toBeVisible();
-  expect(screen.getByRole('textbox', { name: '新待办名称' })).toHaveValue('校对讲稿');
-  await user.click(screen.getByRole('button', { name: '保存待办' }));
+  expect(screen.getByRole('heading', { name: "December 3, 2026" })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: "New task name" })).toHaveValue('校对讲稿');
+  await user.click(screen.getByRole('button', { name: "Save to-do" }));
   await waitFor(() => expect(writtenDay).toBe('2026-12-03'));
 });
 
 it('returns keyboard focus to the matching action when an entry edit is canceled', async () => {
   vi.stubGlobal('fetch', async () => Response.json(fixture));
   const user = userEvent.setup(); mount('2026-11-17');
-  await user.click(await screen.findByRole('button', { name: '移除' }));
-  expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
+  await user.click(await screen.findByRole('button', { name: "Remove" }));
+  expect(screen.getByRole('button', { name: "Cancel" })).toHaveFocus();
   await user.keyboard('{Enter}');
-  await waitFor(() => expect(screen.getByRole('button', { name: '移除' })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole('button', { name: "Remove" })).toHaveFocus());
 });

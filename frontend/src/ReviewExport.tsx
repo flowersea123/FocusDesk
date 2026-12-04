@@ -6,8 +6,8 @@ import {downloadFile as download} from './data/download-file';
 import {readableReviewDay, reviewMaterials} from '../../contracts/review-material';
 
 const categories = [
-  ['all', '全部来源'], ['observations', '屏幕与手动记录'], ['aiSessions', 'AI 对话'],
-  ['sessions', '专注计时'], ['appSessions', '前台窗口'], ['captureGaps', '录制空档'],
+  ['all', "All sources"], ['observations', "Screen and manual records"], ['aiSessions', "AI conversation"],
+  ['sessions', "Focus time"], ['appSessions', "Foreground windows"], ['captureGaps', "Recording gaps"],
 ] as const;
 const pageSize = 20;
 const isExperiment = (row: { id: string }) => row.id.startsWith('/experiments/');
@@ -53,7 +53,7 @@ export default function ReviewExport({ date, onUseAdvice, adviceActionLabel, fee
         setPicking(true);
       }
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error && e.message.startsWith('返回的记录') ? e.message : '没有取到当日记录。请确认本机工作台在线后重试。');
+      if (!controller.signal.aborted) setError(e instanceof Error && e.message.startsWith("Returned records") ? e.message : '没有取到当日记录。请确认本机工作台在线后重试。');
     } finally {
       if (!controller.signal.aborted) setLoading(false);
       request.current = null;
@@ -105,48 +105,48 @@ export default function ReviewExport({ date, onUseAdvice, adviceActionLabel, fee
     setDownloaded(true);
   }
   return <section className="review-export" aria-labelledby={heading}>
-    <h2 id={heading}>用 GPT 回顾这一天</h2>
+    <h2 id={heading}>Review this day with GPT</h2>
     {!snapshot && !generating && <>
       <p>看看今天推进了哪几件事、还差哪一步，以及下次怎样少一次返工。</p>
       <button type="button" className="review-link" disabled={loading} onClick={() => void open(error ? feedbackPlanDate : undefined)}>
-        {loading ? '读取当日记录…' : error ? '重试读取材料' : '选择复盘材料'}</button>
+        {loading ? "Reading daily records…" : error ? "Retry loading materials" : "Select review materials"}</button>
       {error && <p role="alert">{error}</p>}
     </>}
     {snapshot && day && picking && <>
-      <p><strong>已选 {selected.size} / {day.records.length} 条</strong> · 选材只在本机，需在 Codex 点击发送才提交。</p>
+      <p><strong>Selected {selected.size} / {day.records.length} records</strong> · 选材只在本机，需在 Codex 点击发送才提交。</p>
       {error && <p role="status">{error}</p>}
       {day.coverage.aiUnavailable && <p>这次未能取得 AI 对话记录。</p>}
       <fieldset disabled={generating} className="review-export-picker">
-      <legend className="sr-only">选择发给 GPT 的记录</legend>
+      <legend className="sr-only">Select records for GPT</legend>
       {experimentCount > 0 && <p className="review-experiment-choice">
         {filter !== 'experiments' ? <button type="button" className="review-link" onClick={() => {
           setFilter('experiments'); setSearch(''); setOnlySelected(false); setPage(0);
-        }}>选择我的实验计划与反馈 · {experimentCount} 条</button> : <strong>我的实验计划与反馈</strong>}
+        }}>Select experiment plans and feedback · {experimentCount} records</button> : <strong>Experiment plans and feedback</strong>}
         {' '}勾选本人反馈时，会一并附上它对应的计划。
       </p>}
       {((!filtering && activities.length > 0) || selected.size > 0) && <div className="review-export-actions">
-      {!filtering && !!materials.contentIds.size && <button type="button" className="review-link" onClick={() => change([...materials.contentIds], true)}>选取有内容的 {materials.contentIds.size} 条记录</button>}
+      {!filtering && !!materials.contentIds.size && <button type="button" className="review-link" onClick={() => change([...materials.contentIds], true)}>Select records with content {materials.contentIds.size} records</button>}
       {!filtering && activities.length > 0 && <button type="button" className="review-link" disabled={activities.every(row=>selected.has(row.id))}
-        onClick={() => change(activities.map(row => row.id), true)}>{experimentCount ? '选取全部活动' : '选取当天全部'} {activities.length} 条</button>}
-      {selected.size > 0 && <button type="button" className="review-link" onClick={() => { setSelected(new Set()); setPage(0); setOnlySelected(false); setDownloaded(false); }}>清空选择</button>}
+        onClick={() => change(activities.map(row => row.id), true)}>{experimentCount ? "Select all activity" : "Select entire day"} {activities.length} records</button>}
+      {selected.size > 0 && <button type="button" className="review-link" onClick={() => { setSelected(new Set()); setPage(0); setOnlySelected(false); setDownloaded(false); }}>Clear selection</button>}
       </div>}
       {!filtering && materials.repeatedIds.size > 0 && <p>
         {compact ? '这里先列有具体内容的记录，已收起 ' + materials.repeatedIds.size + ' 条同轮重复摘录。' : '当前列出全部原始记录。'}
         {' '}<button type="button" className="review-link" onClick={() => { setShowOriginals(!showOriginals); setPage(0); }}>
-          {compact ? '查看全部原始记录' : '只看有内容的记录'}</button></p>}
+          {compact ? "View all original records" : "Only records with content"}</button></p>}
       <div className="review-export-filters">
-        <label>记录来源 <select value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }}>
-          {categories.map(([value, label]) => <option key={value} value={value}>{value === 'all' && experimentCount ? '全部活动记录' : label}</option>)}
-          {experimentCount > 0 && <option value="experiments">我的实验计划与反馈</option>}
+        <label>Record source <select value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }}>
+          {categories.map(([value, label]) => <option key={value} value={value}>{value === 'all' && experimentCount ? "All activity records" : label}</option>)}
+          {experimentCount > 0 && <option value="experiments">Experiment plans and feedback</option>}
         </select></label>
-        <label>查找内容 <input type="search" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }}/></label>
-        <label><span>筛选</span><span><input type="checkbox" checked={onlySelected} onChange={e => { setOnlySelected(e.target.checked); setPage(0); }}/>仅看已选</span></label>
+        <label>Find content <input type="search" value={search} onChange={e => { setSearch(e.target.value); setPage(0); }}/></label>
+        <label><span>Filter</span><span><input type="checkbox" checked={onlySelected} onChange={e => { setOnlySelected(e.target.checked); setPage(0); }}/>Selected only</span></label>
       </div>
       {(filter !== 'all' || !!search.trim()) && !onlySelected && visible.length > 0 && <button type="button" className="review-link"
-        onClick={() => change(visible.map(row => row.id), true)}>选择全部 {visible.length} 条匹配记录</button>}
+        onClick={() => change(visible.map(row => row.id), true)}>Select all {visible.length} matching records</button>}
       {!!rows.length && <label className="review-export-select"><input type="checkbox"
         checked={rows.every(row => selected.has(row.id))}
-        onChange={e => change(rows.map(row => row.id), e.target.checked)}/>选择本页 {rows.length} 条</label>}
+        onChange={e => change(rows.map(row => row.id), e.target.checked)}/>Select page {rows.length} records</label>}
       <ul className="review-export-rows">{rows.map(row => {
         const preview = compact && materials.previews.get(row.id);
         return <li key={row.id}>
@@ -155,29 +155,29 @@ export default function ReviewExport({ date, onUseAdvice, adviceActionLabel, fee
           <span><small>{reviewEvidenceTime(row, day.timezone, preview ? preview.at : row.at)} · {row.source}</small>
             <span>{preview ? preview.text : row.text}</span></span>
         </label>
-        {preview && <details className="review-row-original"><summary>核对这条原始记录</summary><p>{row.text}</p></details>}
+        {preview && <details className="review-row-original"><summary>Verify source record</summary><p>{row.text}</p></details>}
       </li>})}</ul>
       {!rows.length && <p>{day.records.length ? '没有符合条件的记录。' : '这一天没有可用于复盘的活动记录。'}</p>}
       {visible.length > pageSize && <div className="review-export-actions">
-        <button type="button" disabled={!actualPage} onClick={() => setPage(actualPage - 1)}>上一页</button>
+        <button type="button" disabled={!actualPage} onClick={() => setPage(actualPage - 1)}>Previous page</button>
         <span>{actualPage + 1} / {Math.ceil(visible.length / pageSize)}</span>
-        <button type="button" disabled={(actualPage + 1) * pageSize >= visible.length} onClick={() => setPage(actualPage + 1)}>下一页</button>
+        <button type="button" disabled={(actualPage + 1) * pageSize >= visible.length} onClick={() => setPage(actualPage + 1)}>Next page</button>
       </div>}
       </fieldset>
     </>}
     <GptDayReport date={date} packet={packet} onBusy={pending} editing={picking} onGenerated={showResult} onUseAdvice={onUseAdvice} adviceActionLabel={adviceActionLabel}/>
     {snapshot && day && <>
-      {!picking && !generating && <button type="button" className="review-link" onClick={() => setPicking(true)}>调整所选材料</button>}
-      {!generating && <button type="button" className="review-link" onClick={close}>关闭选材</button>}
-      <details className="review-export-backup"><summary>下载材料与插件</summary>
+      {!picking && !generating && <button type="button" className="review-link" onClick={() => setPicking(true)}>Adjust selection</button>}
+      {!generating && <button type="button" className="review-link" onClick={close}>Close selection</button>}
+      <details className="review-export-backup"><summary>Download materials and plugin</summary>
         <p>下载勾选的材料，添加到 Codex 后输入“帮我复盘这一天”。也可以安装 FocusDesk 日复盘插件。</p>
-        <button type="button" className="review-link" disabled={!selected.size} onClick={exportSelected}>下载所选 {selected.size} 条</button>
-        {' · '}<a href="/focusdesk-codex-review.zip" download>下载 Codex 插件</a>
+        <button type="button" className="review-link" disabled={!selected.size} onClick={exportSelected}>Download selected {selected.size} records</button>
+        {' · '}<a href="/focusdesk-codex-review.zip" download>Download Codex plugin</a>
       {downloaded && <p role="status">请将 FocusDesk-Codex-{date}.json 添加到你的 Codex 对话，输入“请按附件里的复盘要求总结这一天”。</p>}
       </details>
-      <details className="review-export-backup"><summary>保存当日完整回顾到本机</summary>
+      <details className="review-export-backup"><summary>Save full day review locally</summary>
         <p>备份包含本次读取的全部原始字段和未勾选的私人内容。{experimentCount > 0 && '当天填写的反馈及对应计划也在其中。'}已漏采的画面和未保存的对话原文无法恢复。</p>
-        <button type="button" className="review-link" onClick={() => download(snapshot.raw, 'FocusDesk-private-' + date + '.json')}>下载私人备份</button>
+        <button type="button" className="review-link" onClick={() => download(snapshot.raw, 'FocusDesk-private-' + date + '.json')}>Download private backup</button>
       </details>
     </>}
   </section>;

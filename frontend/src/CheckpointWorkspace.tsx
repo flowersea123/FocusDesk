@@ -73,52 +73,52 @@ export function CheckpointWorkspace({ overview, recorder, active, refreshKey, on
           <time dateTime={row.capturedAt}>{formatTime.format(new Date(row.capturedAt))}</time>
           {row.appName && <strong>{row.appName}</strong>}
           <span>{checkpointSourceLabel(row.source)}</span>
-          {row.detailSource === 'window-title' && <span>来自窗口标题</span>}
+          {row.detailSource === 'window-title' && <span>From window title</span>}
         </div>
         {row.pageTitle && <h3 className="checkpoint-page">{row.pageTitle}</h3>}
         {(!row.pageTitle || row.detailSource !== 'window-title') && <p className="checkpoint-summary">{row.summary}</p>}
-        <p className="checkpoint-task">{row.taskId ? '关联任务　' + (tasks.find(task => task.id === row.taskId)?.title ?? '已移除的任务') : '未关联任务'}</p>
+        <p className="checkpoint-task">{row.taskId ? "Linked task　" + (tasks.find(task => task.id === row.taskId)?.title ?? "Removed task") : "Unassigned"}</p>
         <ActivityAttribution target={{kind:'checkpoint',id:row.id}} tasks={tasks} taskId={row.taskId} attribution={row.attribution} onChange={onChange}/>
-        {row.readingPosition && <p>阅读位置　第 {row.readingPosition.page} / {row.readingPosition.total} 页</p>}
-        {row.readingSection && <p>阅读书签　{row.readingSection}　{row.readingConfirmed ? '已确认读完' :
-          <button type="button" disabled={working} onClick={() => void confirmRead(row)}>确认已读 {row.readingSection}</button>}</p>}
-        {!!row.completedParts?.length && <p>已完成　{row.completedParts.join('、')}</p>}
-        {row.nextStep && <p>下一步　{row.nextStep}</p>}
-        {row.progress && <p>进度 {row.progress.percent}% · {row.progress.evidence}</p>}
+        {row.readingPosition && <p>Reading position · page {row.readingPosition.page} / {row.readingPosition.total} page</p>}
+        {row.readingSection && <p>Reading bookmark　{row.readingSection}　{row.readingConfirmed ? "Reading confirmed" :
+          <button type="button" disabled={working} onClick={() => void confirmRead(row)}>Mark as read {row.readingSection}</button>}</p>}
+        {!!row.completedParts?.length && <p>Completed　{row.completedParts.join('、')}</p>}
+        {row.nextStep && <p>Next step　{row.nextStep}</p>}
+        {row.progress && <p>Progress {row.progress.percent}% · {row.progress.evidence}</p>}
         {removing === row.id ? <div className="checkpoint-delete-confirm">
-          <button type="button" disabled={working} onClick={() => remove(row.id)}>确认删除</button>
-          <button type="button" disabled={working} onClick={() => setRemoving('')}>取消</button></div>
-          : <button type="button" className="checkpoint-remove" onClick={() => setRemoving(row.id)}>删除记录</button>}
+          <button type="button" disabled={working} onClick={() => remove(row.id)}>Confirm deletion</button>
+          <button type="button" disabled={working} onClick={() => setRemoving('')}>Cancel</button></div>
+          : <button type="button" className="checkpoint-remove" onClick={() => setRemoving(row.id)}>Delete record</button>}
     </li>;
   }
   const recent = history?.records[0];
   const waitingForCapture = !recorder.readError && recorder.status?.state === 'recording' && recorder.status.mode !== 'ai';
-  let emptyLabel = '查看与补记';
-  if (readError) emptyLabel = '画面与阅读记录读取失败';
-  else if (!history) emptyLabel = '正在读取画面与阅读记录…';
-  else if (waitingForCapture) emptyLabel = '等待画面或阅读记录';
+  let emptyLabel = "View and annotate";
+  if (readError) emptyLabel = "Unable to load records";
+  else if (!history) emptyLabel = "Loading records…";
+  else if (waitingForCapture) emptyLabel = "Waiting for records";
   return <details className="checkpoint-workspace" id="record">
     <summary className="checkpoint-disclosure"><strong lang="en">Recording Timeline</strong>
-      <span>{history?.capacity && history.capacity.limit-history.capacity.used<=history.capacity.limit/5 && '记录余量 '+(history.capacity.limit-history.capacity.used)+' 条 · '}{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && '未关联任务'].filter(Boolean).join(' · ') :
+      <span>{history?.capacity && history.capacity.limit-history.capacity.used<=history.capacity.limit/5 && "Remaining capacity "+(history.capacity.limit-history.capacity.used)+" records · "}{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && "Unassigned"].filter(Boolean).join(' · ') :
         emptyLabel}</span>
     </summary>
     <section className="checkpoint-history" aria-labelledby="timeline-title">
       <h3 id="timeline-title" className="sr-only" lang="en">Recording Timeline</h3>
       {history?.capacity && <CheckpointCapacity capacity={history.capacity} timezone={timezone} onChange={()=>{onChange();void load();}}/>}
-      {readError && <p className="checkpoint-error" role="alert">画面与阅读记录读取失败。{readError} <button type="button" onClick={load}>重试</button></p>}
+      {readError && <p className="checkpoint-error" role="alert">画面与阅读记录读取失败。{readError} <button type="button" onClick={load}>Retry</button></p>}
       {actionError && <p className="checkpoint-error" role="alert">{actionError}</p>}
-      {!history && !readError && <p role="status">正在读取画面与阅读记录…</p>}
+      {!history && !readError && <p role="status">Loading records…</p>}
       {history?.records.length === 0 && !readError && <p className="checkpoint-empty">
         {waitingForCapture ? '正在等待第一条画面或阅读记录。' : '这里还没有画面、阅读页码或手工补记。'}
       </p>}
       {!!history?.records.length && <ol className="checkpoint-timeline">{renderRow(history.records[0])}</ol>}
       {history && (history.records.length > 1 || history.hasMore) && <details className="checkpoint-older">
-        <summary>查看更早的记录</summary>
+        <summary>View earlier records</summary>
         <ol className="checkpoint-timeline">{history.records.slice(1).map(renderRow)}</ol>
       {history?.hasMore && <button type="button" className="checkpoint-earlier" disabled={loading}
-        onClick={() => setLimit(current => current + 12)}>{loading ? '正在读取…' : '显示更早的记录'}</button>}
+        onClick={() => setLimit(current => current + 12)}>{loading ? "Loading…" : "Show earlier records"}</button>}
       </details>}
     </section>
-    <details className="checkpoint-manual"><summary>手动补记截图</summary><ScreenObservation tasks={tasks} onSave={save} /></details>
+    <details className="checkpoint-manual"><summary>Add a screenshot</summary><ScreenObservation tasks={tasks} onSave={save} /></details>
   </details>;
 }
