@@ -57,7 +57,7 @@ async function connected() {
 test('manual sync immediately shows progress, polls while pending, and never submits twice', async () => {
   const ui = await connected();
   ui.node('outlook-sync').trigger();
-  assert.equal(ui.node('outlook-state').textContent, '正在同步');
+  assert.equal(ui.node('outlook-state').textContent, 'Syncing');
   assert.equal(ui.node('outlook-sync').disabled, true);
   ui.node('outlook-sync').trigger(); // Even programmatic duplicate events are guarded.
   assert.equal(ui.posts().length, 1);
@@ -66,13 +66,13 @@ test('manual sync immediately shows progress, polls while pending, and never sub
   // A lagging idle snapshot must not erase the active action's progress.
   ui.statuses()[1].resolve(response(state({ syncing: false })));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /^正在同步/);
+  assert.match(ui.node('outlook-state').textContent, /^Syncing/);
   ui.posts()[0].resolve(response({}));
   await settle();
-  assert.equal(ui.node('outlook-state').textContent, '正在读取同步结果…');
+  assert.equal(ui.node('outlook-state').textContent, 'Reading sync results…');
   ui.statuses().at(-1).resolve(response(state({ lastSyncAt: '2026-12-01T01:01:00Z' })));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /正在监听新邮件.*09:01/);
+  assert.match(ui.node('outlook-state').textContent, /Watching for new mail.*09:01/);
   assert.equal(ui.node('outlook-sync').disabled, false);
 });
 
@@ -85,7 +85,7 @@ test('stale success and failure polls cannot overwrite either starting progress 
     if (fail) old.reject(Error('old status failure'));
     else old.resolve(response(state({ phase: 'error', lastError: 'old error' })));
     await settle();
-    assert.equal(ui.node('outlook-state').textContent, '正在同步');
+    assert.equal(ui.node('outlook-state').textContent, 'Syncing');
     ui.poll();
     const pendingPoll = ui.statuses().at(-1);
     ui.posts()[0].resolve(response({}));
@@ -108,7 +108,7 @@ test('temporary progress read failures preserve progress and the connected panel
   ui.poll();
   ui.statuses().at(-1).reject(Error('temporary read failure'));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /^正在同步.*暂时无法读取进度/);
+  assert.match(ui.node('outlook-state').textContent, /^Syncing.*暂时无法读取进度/);
   assert.equal(ui.node('outlook-inbox').hidden, false);
   ui.posts()[0].reject(Error('同步请求未能送达，请重试。'));
   await settle();
@@ -119,7 +119,7 @@ test('temporary progress read failures preserve progress and the connected panel
   ui.node('outlook-sync').trigger();
   assert.equal(ui.posts().length, 2);
   assert.equal(ui.node('outlook-notice').textContent, '');
-  assert.equal(ui.node('outlook-state').textContent, '正在同步');
+  assert.equal(ui.node('outlook-state').textContent, 'Syncing');
 });
 
 test('HTTP success uses the worker result, including recoverable Graph or model errors', async () => {
@@ -130,11 +130,11 @@ test('HTTP success uses the worker result, including recoverable Graph or model 
   ui.statuses().at(-1).resolve(response(state({ phase: 'error', lastError: '无法读取 Outlook 新邮件，下次继续同步。',
     history: [{ id: 'synthetic', subject: '合成新邮件', summary: null, status: 'retry', reason: '本机模型暂未完成分析，将重试。', actions: [] }] })));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /^同步需要处理.*无法读取 Outlook 新邮件/);
+  assert.match(ui.node('outlook-state').textContent, /^Sync needs attention.*无法读取 Outlook 新邮件/);
   assert.equal(ui.node('outlook-reconnect').hidden, false);
   assert.ok(ui.node('outlook-history').children[0].children.some(child => child.textContent === '本机模型暂未完成分析，将重试。'));
   assert.equal(ui.node('outlook-sync').disabled, false);
-  assert.doesNotMatch(ui.node('outlook-notice').textContent, /成功|已导入/);
+  assert.doesNotMatch(ui.node('outlook-notice').textContent, /success|imported|成功|已导入/i);
 });
 
 test('a failed final status read cannot leave a completed request displaying progress', async () => {
@@ -144,12 +144,12 @@ test('a failed final status read cannot leave a completed request displaying pro
   await settle();
   ui.statuses().at(-1).reject(Error('status offline'));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /^状态读取失败/);
+  assert.match(ui.node('outlook-state').textContent, /^Status unavailable/);
   assert.equal(ui.node('outlook-retry').hidden, false);
   ui.node('outlook-retry').trigger();
   ui.statuses().at(-1).resolve(response(state()));
   await settle();
-  assert.match(ui.node('outlook-state').textContent, /^正在监听新邮件/);
+  assert.match(ui.node('outlook-state').textContent, /^Watching for new mail/);
 });
 
 
@@ -161,7 +161,7 @@ test('a rejected sync response retains the server explanation and restores retry
   ui.statuses().at(-1).resolve(response({ connected: false, configured: true, accountType: 'personal', sync: null }));
   await settle();
   assert.equal(ui.node('outlook-notice').textContent, '请先连接 Outlook。');
-  assert.equal(ui.node('outlook-state').textContent, '尚未连接');
+  assert.equal(ui.node('outlook-state').textContent, 'Disconnected');
   assert.equal(ui.node('connect-form').hidden, false);
   assert.equal(ui.node('outlook-sync').disabled, false);
 });

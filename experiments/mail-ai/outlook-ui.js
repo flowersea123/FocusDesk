@@ -139,7 +139,7 @@ async function refreshOutlook() {
   } catch (err) {
     if (ticket !== statusSerial) return;
     if (manualSync) {
-      byId('outlook-state').textContent = '正在同步 · 暂时无法读取进度，稍后会再检查。';
+      byId('outlook-state').textContent = 'Syncing · 暂时无法读取进度，稍后会再检查。';
       return;
     }
     byId('outlook-state').textContent = "Status unavailable · " + err.message;

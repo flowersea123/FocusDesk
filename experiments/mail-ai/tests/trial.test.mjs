@@ -25,7 +25,7 @@ async function setup(t, options = {}) {
 test('trial renders a local editor, previews MIME and imports only a server-validated, still-live ticket', async t => {
   const {origin,post,writes,clock} = await setup(t);
   const page = await fetch(origin+'/');
-  assert.match(await page.text(),/试用示例邮件/); assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+  assert.match(await page.text(),/Try sample email/); assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   const read = await post('/api/eml',eml,'message/rfc822');
   assert.equal(read.status,200); const result = await read.json();
   assert.equal(result.summary,'<b>Report</b>'); assert.equal(result.body,quote); assert.equal(result.candidates[0].quoteInBody,true);
