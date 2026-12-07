@@ -12,8 +12,7 @@ sealed class CoastalReader : Form {
     CoastalReader() {
         Text = "Sample notebook viewer";
         ClientSize = new Size(980, 560);
-        StartPosition = FormStartPosition.Manual;
-        Location = new Point(12, 12);
+        WindowState = FormWindowState.Maximized;
         BackColor = Color.White;
     }
     protected override void OnPaint(PaintEventArgs e) {

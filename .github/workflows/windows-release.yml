@@ -125,6 +125,7 @@ jobs:
           $desktop = & ./tests/desktop/windows-smoke/session.ps1
           "tray=$($desktop.tray)" >> $env:GITHUB_OUTPUT
           "capture=$($desktop.capture)" >> $env:GITHUB_OUTPUT
+          if ($env:TEST_OS -eq 'windows-latest' -and -not $desktop.capture) { throw 'The x64 release must record on an unlocked foreground desktop.' }
           "$($os.Caption), build $($os.BuildNumber), $arch, tray $($desktop.tray), foreground console $($desktop.capture), SHA256 $actual" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
           npm ci --prefix tests/desktop/windows-smoke --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -141,6 +142,7 @@ jobs:
         if: ${{ !cancelled() && steps.verified.outcome == 'success' }}
         timeout-minutes: 6
         env:
+          FOCUSDESK_SMOKE_OS: ${{ matrix.os }}
           TRAY: ${{ steps.verified.outputs.tray }}
           CAPTURE: ${{ steps.verified.outputs.capture }}
         run: |

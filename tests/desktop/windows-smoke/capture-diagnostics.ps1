@@ -1,85 +1,80 @@
-# Read-only diagnostics for a failed recording of the synthetic CoastalReader window.
+# Stream coarse window-owner categories while the disposable test windows still exist.
 param([Parameter(Mandatory)][int]$FixturePid, [Parameter(Mandatory)][string]$ProductRuntime)
 $ErrorActionPreference = 'Stop'
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class SmokeDesktopInfo {
-    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
-    delegate bool ChildVisitor(IntPtr hwnd, IntPtr state);
-    [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
-    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfo(uint action, uint param, out RECT rect, uint flags);
-    [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int i, StringBuilder text, int bytes, out int required);
-    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT rect);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, ChildVisitor callback, IntPtr state);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int length);
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(POINT point);
-    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr child, uint flag);
-    public static string InputDesktop() {
-        var h = OpenInputDesktop(0,false,1);
-        if (h == IntPtr.Zero) return "missing";
-        try {
-            var name = new StringBuilder(256); int required;
-            if (!GetUserObjectInformation(h,2,name,name.Capacity*2,out required)) return "missing";
-            return String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase) ? "Default" : "other";
-        } finally { CloseDesktop(h); }
-    }
-    public static string CenterHit(IntPtr window, bool stopButton) {
-        if (window == IntPtr.Zero) return "missing";
-        if (!IsWindowVisible(window)) return "hidden";
-        var target = window;
-        if (stopButton) {
-            target = IntPtr.Zero;
-            EnumChildWindows(window,delegate(IntPtr child,IntPtr unused) {
-                var name = new StringBuilder(128);
-                if (GetClassName(child,name,name.Capacity)>0 && name.ToString().IndexOf("BUTTON",StringComparison.OrdinalIgnoreCase)>=0) {
-                    target=child; return false;
-                }
-                return true;
-            },IntPtr.Zero);
-            if (target == IntPtr.Zero) return "missing";
-        }
-        RECT rect;
-        if (!GetWindowRect(target,out rect) || rect.Right<=rect.Left || rect.Bottom<=rect.Top) return "empty";
-        var point = new POINT {X=rect.Left+(rect.Right-rect.Left)/2,Y=rect.Top+(rect.Bottom-rect.Top)/2};
-        return GetAncestor(WindowFromPhysicalPoint(point),2) == window ? "hit" : "miss";
-    }
-}
-'@
-# Physical-pixel window/monitor measurements, including mixed-DPI displays.
-[void][SmokeDesktopInfo]::SetThreadDpiAwarenessContext([IntPtr](-4))
+Add-Type -Path (Join-Path $PSScriptRoot 'DesktopSurface.cs')
+[void][DesktopSurface]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $session = (Get-Process -Id $PID).SessionId
-$fixture = Get-Process -Id $FixturePid -ErrorAction SilentlyContinue
-$fixtureHwnd = [IntPtr]::Zero
-if ($fixture -and $fixture.ProcessName -eq 'CoastalReader' -and $fixture.SessionId -eq $session) {
-    $fixtureHwnd = $fixture.MainWindowHandle
-}
-$indicatorHwnd = [IntPtr]::Zero
-foreach ($helper in @(Get-CimInstance Win32_Process -Filter "Name='FocusDeskCapture.exe'" -ErrorAction SilentlyContinue)) {
-    if ($helper.SessionId -ne $session) { continue }
-    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($helper.ParentProcessId)" -ErrorAction SilentlyContinue
-    if ($parent.ExecutablePath -ine $ProductRuntime) { continue }
-    $process = Get-Process -Id $helper.ProcessId -ErrorAction SilentlyContinue
-    if ($process) { $indicatorHwnd = $process.MainWindowHandle; break }
-}
-$area = New-Object SmokeDesktopInfo+RECT
+$fixture = Get-Process -Id $FixturePid
+if ($fixture.ProcessName -ne 'CoastalReader' -or $fixture.SessionId -ne $session) { throw 'Invalid synthetic fixture.' }
+$area = New-Object DesktopSurface+RECT
 $size = 'unavailable'
-if ([SmokeDesktopInfo]::SystemParametersInfo(48,0,[ref]$area,0)) {
-    $size = "$($area.Right-$area.Left)x$($area.Bottom-$area.Top)"
+if ([DesktopSurface]::SystemParametersInfo(48,0,[ref]$area,0)) { $size = "$($area.Right-$area.Left)x$($area.Bottom-$area.Top)" }
+$categories = @{}
+$indicatorId = 0
+$systemRoot = [IO.Path]::GetFullPath($env:SystemRoot).TrimEnd('\')
+$cloudApps = 'Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
+function Owner-Category ([uint32]$owner) {
+    if (!$owner) { return 'none' }
+    if ($owner -eq $FixturePid) { return 'fixture' }
+    if ($owner -eq $indicatorId) { return 'focusdesk' }
+    if ($categories.ContainsKey($owner)) { return $categories[$owner] }
+    $path, $family, $application = [DesktopSurface]::Identity($owner)
+    $name = [IO.Path]::GetFileNameWithoutExtension($path)
+    $category = 'unknown'
+    $windowsFile = $path.StartsWith("$systemRoot\",[StringComparison]::OrdinalIgnoreCase)
+    if ($windowsFile -and (($family -eq $cloudApps) -or ($application -like "$cloudApps!*") -or
+        ($path -like "$systemRoot\SystemApps\$cloudApps\*") -or
+        (($name -in @('msoobe','oobe','oobeldr','UserOOBEBroker','CloudExperienceHostBroker','OOBENetworkConnectionFlow')) -and
+         (([IO.Path]::GetDirectoryName($path)) -in @("$systemRoot\System32\OOBE","$systemRoot\System32","$systemRoot\SysWOW64\OOBE"))))) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction SilentlyContinue
+        if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $category = 'system-onboarding' }
+    } elseif ($windowsFile -and $name -in @('LockApp','LogonUI','consent','CredentialUIBroker','winlogon')) { $category = 'protected-system' }
+    elseif ($windowsFile -and $name -in @('explorer','ShellExperienceHost','StartMenuExperienceHost','ShellHost')) { $category = 'taskbar-shell' }
+    elseif ($name -in @('msedge','chrome','firefox','msedgewebview2')) { $category = 'browser' }
+    elseif ($name -eq 'FocusDesk' -and ([IO.Path]::GetDirectoryName($path)) -ieq ([IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($ProductRuntime)) + '\launcher')) { $category = 'focusdesk' }
+    $categories[$owner] = $category
+    return $category
 }
-[ordered]@{
-    session=$session
-    activeConsole=[SmokeDesktopInfo]::WTSGetActiveConsoleSessionId()
-    inputDesktop=[SmokeDesktopInfo]::InputDesktop()
-    monitors=[SmokeDesktopInfo]::GetSystemMetrics(80)
-    workArea=$size
-    fixtureCenter=[SmokeDesktopInfo]::CenterHit($fixtureHwnd,$false)
-    stopButtonCenter=[SmokeDesktopInfo]::CenterHit($indicatorHwnd,$true)
-} | ConvertTo-Json -Compress
+function Surface-Category ([uint32[]]$owners) {
+    if (!$owners.Count) { return 'none' }
+    $categoriesAtPoint = @($owners | ForEach-Object { Owner-Category $_ })
+    if ($categoriesAtPoint -contains 'system-onboarding') { return 'system-onboarding' }
+    return $categoriesAtPoint[0]
+}
+
+$limit = [Diagnostics.Stopwatch]::StartNew()
+while (!$fixture.HasExited -and $limit.Elapsed.TotalSeconds -lt 180) {
+    $fixture.Refresh()
+    $window = $fixture.MainWindowHandle
+    $indicator = [IntPtr]::Zero
+    foreach ($process in @(Get-Process -Name FocusDeskCapture -ErrorAction SilentlyContinue)) {
+        if ($process.SessionId -ne $session) { continue }
+        if ($indicatorId -ne $process.Id) {
+            $helper = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.Id)" -ErrorAction SilentlyContinue
+            if (!$helper) { continue }
+            $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($helper.ParentProcessId)" -ErrorAction SilentlyContinue
+            if (!$parent -or $parent.ExecutablePath -ine $ProductRuntime) { continue }
+            $indicatorId=$process.Id
+        }
+        $indicator=$process.MainWindowHandle
+        break
+    }
+    $button = [DesktopSurface]::StopButton($indicator)
+    # Resolve hit owners before certificate verification, which may briefly block.
+    $fgOwners = [DesktopSurface]::Owners([DesktopSurface]::GetForegroundWindow(),$false)
+    $fixtureOwners = [DesktopSurface]::Owners($window,$true)
+    $buttonOwners = [DesktopSurface]::Owners($button,$true)
+    $buttonHit = [DesktopSurface]::OwnButtonHit($button)
+    $covers = [DesktopSurface]::ForegroundCovers($window)
+    $sample = [ordered]@{
+        session=$session; activeConsole=[DesktopSurface]::WTSGetActiveConsoleSessionId()
+        windowStation=[DesktopSurface]::WindowStation(); threadDesktop=[DesktopSurface]::ThreadDesktop()
+        inputDesktop=[DesktopSurface]::InputDesktop(); monitors=[DesktopSurface]::GetSystemMetrics(80); workArea=$size
+        fixturePresent=($window -ne [IntPtr]::Zero); stopPresent=($button -ne [IntPtr]::Zero); ownStopHit=$buttonHit
+        foreground=(Surface-Category $fgOwners); foregroundCoversFixture=$covers
+        fixtureCenter=(Surface-Category $fixtureOwners); stopButtonCenter=(Surface-Category $buttonOwners)
+    }
+    [Console]::Out.WriteLine(($sample | ConvertTo-Json -Compress))
+    [Console]::Out.Flush()
+    Start-Sleep -Milliseconds 200
+}

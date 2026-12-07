@@ -69,6 +69,19 @@ test('aborting before the native indicator becomes ready kills its process witho
   owner.abort(); await assert.rejects(pending,/停止/); await closed;
 });
 
+test('native startup failures retain distinct hook, session, input-desktop and button guidance',async()=>{
+  for(const message of ['Windows 无法监听前台窗口切换（代码 5），录制未开始。',
+    '录制进程不在当前本机控制台会话中。请回到已登录的本机桌面重新开始。',
+    'Windows 不允许读取当前输入桌面。请解锁桌面并关闭系统安全提示后重新开始。',
+    '停止录制按钮的可点击区域尚不可见或被其他窗口遮挡。']) {
+    const child=spawn(process.execPath,['-e',`process.stdout.write(${JSON.stringify(JSON.stringify({type:'error',message})+'\n')});setInterval(()=>{},1000);`],{stdio:'pipe'});
+    const closed=once(child,'close');
+    await assert.rejects(connectForegroundHelper(child,{signal:new AbortController().signal,
+      onStop:()=>assert.fail('a helper that never became ready cannot report a recording stop')}),error=>error.message===message);
+    await closed;
+  }
+});
+
 test('unsupported sessions return a noninteractive support message', async () => {
   if (process.platform==='win32' || (process.platform==='linux' && process.env.XDG_SESSION_TYPE==='x11')) return;
   const info=await foregroundSupport();

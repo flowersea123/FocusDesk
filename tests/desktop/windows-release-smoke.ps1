@@ -251,6 +251,18 @@ try {
     Stop-App
     $nextPid = Start-App
     Check ($firstPid -ne $nextPid -and ((Read-Overview).tasks.title -contains 'Windows release sample task')) 'Restart lost the saved task.'
+    $obstruction = Join-Path $work 'system-onboarding.json'
+    if (Test-Path -LiteralPath $obstruction) {
+        Check ($env:GITHUB_ACTIONS -eq 'true' -and $env:FOCUSDESK_SMOKE_OS -eq 'windows-11-arm') 'Unexpected OS onboarding receipt.'
+        $outcome = (Get-Content -Raw -LiteralPath $obstruction | ConvertFrom-Json).recording
+        Check ($outcome -in @('not-started','refused')) 'Unknown OS onboarding receipt.'
+        $reset = Invoke-RestMethod "$origin/api/v1/recorder" -TimeoutSec 4
+        $rows = Invoke-RestMethod "$origin/api/v1/checkpoints" -TimeoutSec 4
+        Check ($reset.state -eq 'idle' -and $reset.savedCount -eq 0 -and @($rows.records).Count -eq 0) 'Restart did not restore an idle recorder and empty evidence.'
+        $message = "WINDOWS_CAPTURE_BLOCKED_BY_SYSTEM_ONBOARDING recording=$outcome saved=0. Signed Windows onboarding covered the test surface. Live document recording/OCR was not verified; the user's task survived restart and the recorder is idle."
+        Write-Host $message
+        if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message -Encoding utf8 }
+    }
     if ($HostOnly) { Stop-App }
     Run-Setup $uninstall 'uninstall.log'
     $ownedInstall = $false

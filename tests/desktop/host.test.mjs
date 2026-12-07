@@ -21,12 +21,14 @@ async function setup(t) {
   const base = await mkdtemp(path.join(tmpdir(), 'FocusDesk desktop 用户 '));
   const app = path.join(base, 'Program Files app'), user = path.join(base, 'user data'); let running;
   t.after(async () => {
-    if (running?.child.exitCode === null) {
-      running.child.stdin.end('STOP\n');
+    if (running) {
+      if (running.child.exitCode === null && running.child.signalCode === null && !running.child.stdin.writableEnded) {
+        running.child.stdin.end('STOP\n');
+      }
       await running.exited;
     }
     assert.equal(path.dirname(path.resolve(base)), path.resolve(tmpdir())); assert.ok(path.basename(base).startsWith('FocusDesk desktop 用户 '));
-    await rm(base, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
   });
   for (const relative of ['package.json', ...await collectPayloadSources(ROOT)]) {
     await mkdir(path.dirname(path.join(app, relative)), { recursive: true }); await copyFile(path.join(ROOT, relative), path.join(app, relative));
@@ -41,7 +43,8 @@ async function setup(t) {
     let output = '', errors = ''; const listeners = [];
     child.stdout.on('data', chunk => { output += chunk; for (const callback of [...listeners]) callback(); });
     child.stderr.on('data', chunk => { errors += chunk; });
-    const exited = once(child, 'exit');
+    // The close event follows process exit and closure of all three redirected pipes.
+    const exited = once(child, 'close');
     function line(prefix, timeout = 25000) {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { remove(); reject(Error('Missing ' + prefix + ': ' + output + errors)); }, timeout);

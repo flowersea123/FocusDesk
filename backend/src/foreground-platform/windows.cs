@@ -17,6 +17,7 @@ using System.Windows.Forms;
 
 internal sealed class Recorder : Form {
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int size; public Rect monitor, work; public uint flags; }
     delegate void EventHook(IntPtr hook, uint evt, IntPtr window, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
@@ -35,7 +36,14 @@ internal sealed class Recorder : Form {
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    // POINT is exactly two signed 32-bit coordinates passed as one 8-byte
+    // integer aggregate on Windows x64/ARM64. Avoid System.Drawing.Point's
+    // managed struct marshalling at this native hit-test boundary.
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(long point);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref Rect rect, uint flags);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flag);
     [DllImport("user32.dll", SetLastError=true)] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
@@ -49,12 +57,16 @@ internal sealed class Recorder : Form {
     static readonly object Output = new object();
     static Regex sensitive, ownPage;
     static int ourSession;
+    static int ourPid;
     readonly Button stop = new Button();
     readonly System.Windows.Forms.Timer bootstrap = new System.Windows.Forms.Timer { Interval=60 };
     IntPtr windowHandle, stopHandle, hook;
     EventHook onForeground;
-    int changed, busy;
+    int changed, busy, protectedEnding;
     volatile bool ended;
+    string blocker="none", blockerGroup="unknown";
+    bool protectedBlocker;
+    const string protectedNotice="Windows 正在显示首次设置、隐私或安全提示。完成提示后，请再次点击「开始记录」。";
 
     static void Emit(object message) {
         lock (Output) {
@@ -76,21 +88,84 @@ internal sealed class Recorder : Form {
         } finally { CloseDesktop(desktop); }
     }
     static bool UnlockedDesktop() { return DesktopIssue() == null; }
+    static IntPtr PhysicalCoordinates() {
+        try {
+            IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4)); // PER_MONITOR_AWARE_V2
+            return previous!=IntPtr.Zero ? previous : SetThreadDpiAwarenessContext(new IntPtr(-3));
+        } catch (EntryPointNotFoundException) { return IntPtr.Zero; }
+    }
+    static void RestoreCoordinates(IntPtr previous) { if(previous!=IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    static bool MonitorArea(IntPtr monitor, out MonitorInfo info) {
+        info=new MonitorInfo(); info.size=Marshal.SizeOf(typeof(MonitorInfo));
+        return monitor!=IntPtr.Zero && GetMonitorInfo(monitor,ref info);
+    }
+    static long PackedPoint(int x,int y) { return unchecked((long)(((ulong)(uint)y<<32)|(uint)x)); }
+    static bool ProtectedWindow(IntPtr window) {
+        if(window==IntPtr.Zero)return false;
+        IntPtr root=GetAncestor(window,2); if(root==IntPtr.Zero)root=window;
+        uint affinity; if(GetWindowDisplayAffinity(root,out affinity) && affinity!=0)return true;
+        uint pid; if(GetWindowThreadProcessId(root,out pid)==0 || pid==0)return false;
+        try {
+            using(Process process=Process.GetProcessById((int)pid)) {
+                string app=process.ProcessName;
+                // WWAHost is an opaque Windows HTML application host used by
+                // OOBE privacy on the hosted Arm desktop. Treat that host as a
+                // protected system surface rather than trying to cover it.
+                if(Regex.IsMatch(app,"^(?:msoobe|oobe|oobeldr|UserOOBEBroker|CloudExperienceHost(?:Broker)?|OOBENetworkConnectionFlow|WWAHost|LogonUI|LockApp|CredentialUIBroker|consent)$",RegexOptions.IgnoreCase))return true;
+                if(Regex.IsMatch(app,"^(?:RuntimeBroker|ApplicationFrameHost|SystemSettings|ShellExperienceHost)$",RegexOptions.IgnoreCase)) {
+                    StringBuilder title=new StringBuilder(512); GetWindowText(root,title,title.Capacity);
+                    return Regex.IsMatch(title.ToString(),"^(?:Choose privacy settings for your device|Let.?s finish setting up your (?:PC|device)|Windows (?:Setup|Security)|为你的设备选择隐私设置|让我们完成设备设置|Windows (?:设置|安全中心))$",RegexOptions.IgnoreCase);
+                }
+            }
+        } catch (System.ComponentModel.Win32Exception) { return true; }
+        catch (InvalidOperationException) { /* A closed window is not an attested protected surface. */ }
+        catch (ArgumentException) { }
+        return false;
+    }
+    void BlockerAt(IntPtr hit) {
+        blocker="none";blockerGroup="unknown";protectedBlocker=false;
+        if(hit==IntPtr.Zero)return;
+        IntPtr root=GetAncestor(hit,2); if(root==IntPtr.Zero)root=hit;
+        uint pid;GetWindowThreadProcessId(root,out pid);
+        if(root==windowHandle || pid==(uint)ourPid) {blocker="self";return;}
+        blocker="other";
+        if(ProtectedWindow(root)) {blockerGroup="system-protected";protectedBlocker=true;return;}
+        StringBuilder name=new StringBuilder(256);GetClassName(root,name,name.Capacity);
+        if(Regex.IsMatch(name.ToString(),"^(?:Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd|DV2ControlHost)$",RegexOptions.IgnoreCase)) {blockerGroup="shell";return;}
+        try {
+            using(Process process=Process.GetProcessById((int)pid)) {
+                string app=process.ProcessName;
+                if(Regex.IsMatch(app,"^(?:explorer|StartMenuExperienceHost|ShellExperienceHost|SearchHost|SearchApp)$",RegexOptions.IgnoreCase))blockerGroup="shell";
+                else if(Regex.IsMatch(app,"^(?:chrome|msedge|firefox|brave|opera|vivaldi|arc)$",RegexOptions.IgnoreCase))blockerGroup="browser";
+            }
+        } catch { /* Emit only broad, nonidentifying classifications. */ }
+    }
     string IndicatorIssue() {
+        blocker="none";blockerGroup="unknown";protectedBlocker=false;
+        IntPtr previous=PhysicalCoordinates();
+        if(previous==IntPtr.Zero)return "无法确认停止按钮的物理屏幕坐标，录制未开始。";
+        try { return PhysicalIndicatorIssue(); }
+        finally {RestoreCoordinates(previous);}
+    }
+    string PhysicalIndicatorIssue() {
         Rect area;
         if (!IsWindowVisible(windowHandle) || IsIconic(windowHandle)) return "录制状态窗口尚未显示或已最小化。";
         if (!IsWindowVisible(stopHandle) || !IsWindowEnabled(stopHandle)) return "停止录制按钮尚未显示或不可点击。";
         if (!GetWindowRect(stopHandle, out area) || area.right <= area.left || area.bottom <= area.top) return "无法确认停止录制按钮的屏幕位置。";
         Rectangle button = Rectangle.FromLTRB(area.left,area.top,area.right,area.bottom);
-        if (!Screen.AllScreens.Any(screen => screen.Bounds.Contains(button))) return "停止录制按钮未完整位于可见屏幕内。请调整显示器布局后重新开始。";
+        MonitorInfo monitor;
+        if (!MonitorArea(MonitorFromRect(ref area,0),out monitor) || area.left<monitor.monitor.left || area.top<monitor.monitor.top ||
+            area.right>monitor.monitor.right || area.bottom>monitor.monitor.bottom) return "停止录制按钮未完整位于可见屏幕内。请调整显示器布局后重新开始。";
         int inset = Math.Max(1, Math.Min(6, Math.Min(button.Width,button.Height)/4));
         Point[] points = {new Point((area.left+area.right)/2,(area.top+area.bottom)/2),
             new Point(area.left+inset,area.top+inset),new Point(area.right-inset-1,area.top+inset),
             new Point(area.left+inset,area.bottom-inset-1),new Point(area.right-inset-1,area.bottom-inset-1)};
         foreach (Point point in points) {
-            IntPtr hit = WindowFromPoint(point);
-            if (hit == IntPtr.Zero || GetAncestor(hit,2) != windowHandle || (hit != stopHandle && !IsChild(stopHandle,hit)))
+            IntPtr hit = WindowFromPhysicalPoint(PackedPoint(point.X,point.Y));
+            if (hit == IntPtr.Zero || GetAncestor(hit,2) != windowHandle || (hit != stopHandle && !IsChild(stopHandle,hit))) {
+                BlockerAt(hit);
                 return "停止录制按钮的可点击区域尚不可见或被其他窗口遮挡。";
+            }
         }
         return null;
     }
@@ -105,8 +180,10 @@ internal sealed class Recorder : Form {
         }
     }
     Target Front() {
-        if (ended || !IndicatorVisible() || !UnlockedDesktop()) return null;
+        if (ended || !UnlockedDesktop()) return null;
         IntPtr h = GetForegroundWindow();
+        if(ProtectedWindow(h)) {StopForProtectedSurface();return null;}
+        if(!IndicatorVisible()) {if(protectedBlocker)StopForProtectedSurface();return null;}
         if (h == IntPtr.Zero || h == windowHandle || h == GetDesktopWindow() || h == GetShellWindow() ||
             h != GetAncestor(h,2) || !IsWindowVisible(h) || IsIconic(h)) return null;
         int cloaked;
@@ -211,13 +288,26 @@ internal sealed class Recorder : Form {
         }
     }
     protected override bool ShowWithoutActivation { get { return true; } }
-    void FailStart(string message) { Emit(new {type="error",message=message}); Close(); }
-    void PlaceIndicator() {
+    void FailStart(string message) { Emit(new {type="error",message=message,buttonHit=blocker,obstruction=blockerGroup}); Close(); }
+    void StopForProtectedSurface() {
+        if(ended || Interlocked.CompareExchange(ref protectedEnding,1,0)!=0)return;
+        try {BeginInvoke((Action)delegate {if(!ended)FailStart(protectedNotice);});}
+        catch (InvalidOperationException) { /* Closing is already in progress. */ }
+    }
+    bool PlaceIndicator(int corner, IntPtr monitor) {
         // Use the final native window size, after WinForms' DPI/font layout, on
         // the current foreground monitor. Never activate or steal input focus.
-        Rectangle screen = Screen.FromHandle(GetForegroundWindow()).WorkingArea;
-        int x = Math.Max(screen.Left,screen.Right-Width-16), y = Math.Max(screen.Top,screen.Bottom-Height-16);
-        SetWindowPos(windowHandle,new IntPtr(-1),x,y,0,0,0x0001|0x0010|0x0040); // NOSIZE | NOACTIVATE | SHOWWINDOW, TOPMOST
+        IntPtr previous=PhysicalCoordinates();if(previous==IntPtr.Zero)return false;
+        try {
+            MonitorInfo screen;Rect window;
+            if(!MonitorArea(monitor,out screen)||!GetWindowRect(windowHandle,out window))return false;
+            int width=window.right-window.left,height=window.bottom-window.top;
+            if(width<=0||height<=0||width>screen.work.right-screen.work.left||height>screen.work.bottom-screen.work.top)return false;
+            int left=screen.work.left+16,right=screen.work.right-width-16,top=screen.work.top+16,bottom=screen.work.bottom-height-16;
+            int x=Math.Max(screen.work.left,(corner==1||corner==3)?left:right);
+            int y=Math.Max(screen.work.top,corner>=2?top:bottom);
+            return SetWindowPos(windowHandle,new IntPtr(-1),x,y,0,0,0x0001|0x0010|0x0040); // NOSIZE | NOACTIVATE | SHOWWINDOW, TOPMOST
+        } finally {RestoreCoordinates(previous);}
     }
     void StartReader() {
         // No stdin command or pixel worker exists until the visible Stop
@@ -259,17 +349,26 @@ internal sealed class Recorder : Form {
             if (hook == IntPtr.Zero) { FailStart("Windows 无法监听前台窗口切换（代码 " + Marshal.GetLastWin32Error() + "），录制未开始。"); return; }
             string desktopIssue = DesktopIssue();
             if (desktopIssue != null) { FailStart(desktopIssue); return; }
-            PlaceIndicator();
-            Stopwatch waiting = Stopwatch.StartNew(); int visibleTurns=0;
+            if(ProtectedWindow(GetForegroundWindow())) {FailStart(protectedNotice);return;}
+            IntPtr monitor=MonitorFromWindow(GetForegroundWindow(),2);
+            if(!PlaceIndicator(0,monitor)) {FailStart("无法将停止录制按钮放入当前显示器的工作区域。");return;}
+            Stopwatch waiting = Stopwatch.StartNew(); int visibleTurns=0,corner=0;long placedAt=0;
             bootstrap.Tick += delegate {
                 if (ended) { bootstrap.Stop(); return; }
                 string issue = DesktopIssue();
                 if (issue != null) { bootstrap.Stop(); FailStart(issue); return; }
+                if(ProtectedWindow(GetForegroundWindow())) {bootstrap.Stop();FailStart(protectedNotice);return;}
                 issue = IndicatorIssue();
+                if(protectedBlocker) {bootstrap.Stop();FailStart(protectedNotice);return;}
                 visibleTurns = issue == null ? visibleTurns+1 : 0;
                 if (visibleTurns >= 2) { bootstrap.Stop(); StartReader(); return; }
+                if(issue!=null && corner<3 && waiting.ElapsedMilliseconds-placedAt>=500) {
+                    corner++;placedAt=waiting.ElapsedMilliseconds;
+                    if(!PlaceIndicator(corner,monitor)) {bootstrap.Stop();FailStart("无法在当前显示器的工作区域显示停止按钮。");}
+                    return;
+                }
                 if (waiting.ElapsedMilliseconds >= 2500) {
-                    bootstrap.Stop(); FailStart(issue ?? "停止按钮未能保持稳定可见，录制未开始。");
+                    bootstrap.Stop(); FailStart((issue ?? "停止按钮未能保持可见。")+"请回到普通桌面，再点击「开始记录」。");
                 }
             };
             bootstrap.Start();
@@ -281,9 +380,10 @@ internal sealed class Recorder : Form {
             Console.InputEncoding=new UTF8Encoding(false); Console.OutputEncoding=new UTF8Encoding(false);
             sensitive=new Regex(File.ReadAllText(args[0]).Trim(),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
             ownPage=new Regex(File.ReadAllText(Path.Combine(Path.GetDirectoryName(args[0]),"focusdesk-pages.txt")).Trim(),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-            using (Process current=Process.GetCurrentProcess()) {ourSession=current.SessionId;}
+            using (Process current=Process.GetCurrentProcess()) {ourSession=current.SessionId;ourPid=current.Id;}
             string issue = DesktopIssue();
             if (issue != null) { Emit(new {type="error",message=issue}); return; }
+            if(ProtectedWindow(GetForegroundWindow())) {Emit(new {type="error",message=protectedNotice});return;}
             SetProcessDPIAware(); Application.EnableVisualStyles(); Application.Run(new Recorder());
         } catch { Emit(new {type="error",message="Windows 无法启动可见录制窗口。"}); }
     }

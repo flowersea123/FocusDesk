@@ -30,7 +30,7 @@ async function setup(t) {
     await command('--shutdown').catch(() => {});
     for (const child of children) if (child.exitCode === null && child.signalCode === null) { const exited = once(child, 'exit'); child.kill(); await exited; }
     assert.equal(path.dirname(path.resolve(base)), path.resolve(tmpdir())); assert.ok(path.basename(base).startsWith('FocusDesk native 测试 '));
-    await rm(base, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
   });
   for (const file of ['package.json', ...await collectPayloadSources(ROOT)]) {
     await mkdir(path.dirname(path.join(app, file)), { recursive: true }); await copyFile(path.join(ROOT, file), path.join(app, file));
