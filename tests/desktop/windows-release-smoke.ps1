@@ -150,6 +150,20 @@ public static class FocusDeskQaWindow {
         Write-Host 'PASS: native notification area startup completed.'
     }
 }
+function New-ShortcutBaseline {
+    if (!$script:picker) { return $null }
+    $before = & $script:picker before
+    Check ($LASTEXITCODE -eq 0 -and $before -match '^(none|[0-9]+(,[0-9]+)*)$') 'Could not inventory pre-existing Windows app choosers.'
+    return $before
+}
+function Resolve-ShortcutChooser($before) {
+    if (!$script:picker) { return }
+    $output = Join-Path $work 'browser-choice-result.txt'
+    $proc = Start-Process -FilePath $script:picker -ArgumentList @('after',$before) -PassThru -NoNewWindow -RedirectStandardOutput $output
+    if (!$proc.WaitForExit(16000)) { $proc.Kill(); throw 'The Windows shortcut browser chooser did not respond.' }
+    if (Test-Path -LiteralPath $output) { Get-Content -LiteralPath $output | ForEach-Object { Write-Host $_ } }
+    Check ($proc.ExitCode -eq 0) 'The Windows browser chooser did not confirm a one-time Edge selection for the local dashboard.'
+}
 function Start-App {
     Check-Shortcuts
     if (-not $script:startedTestProfile) {
@@ -170,12 +184,17 @@ function Start-App {
     }
     $log = Join-Path $userData 'logs\launcher.log'
     $priorLines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue).Count
+    $before = New-ShortcutBaseline
     Start-Process -FilePath $shortcut
     Wait-For { (Read-Overview).revision -and @(Get-Launchers).Count -eq 1 } 'normal startup from the production shortcut'
     Wait-For { @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-Object -Skip $priorLines) -match ' BACKEND_READY$' } 'native launcher readiness'
     $process = @(Get-Launchers)[0]
     $events = @(Get-Content -LiteralPath $log | Select-Object -Skip $priorLines)
     Check-UserControl $process $events
+    if ($script:picker) {
+        Wait-For { @(Get-Content -LiteralPath $log | Select-Object -Skip $priorLines) -match ' OPEN_DASHBOARD$' } 'shortcut opening the local dashboard'
+        Resolve-ShortcutChooser $before
+    }
     return $process.Id
 }
 function Stop-App {
@@ -214,6 +233,16 @@ try {
         Check ((Get-FileHash -LiteralPath $filename).Hash -eq $entry.sha256) "Installed payload differs: $($entry.path)"
     }
     Check ((Get-Content -LiteralPath (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version -eq $release.version) 'Installed version mismatch.'
+    $script:picker = $null
+    if ($ExerciseRecording -and !$HostOnly -and $env:GITHUB_ACTIONS -eq 'true' -and $env:FOCUSDESK_SMOKE_OS -eq 'windows-11-arm') {
+        Check ($origin -eq 'http://127.0.0.1:8787') 'A disposable browser choice requires the test dashboard on loopback.'
+        Check (Test-Path -LiteralPath $env:FOCUSDESK_SMOKE_BROWSER_EXECUTABLE -PathType Leaf) 'Microsoft Edge is missing.'
+        $framework = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
+        if (!(Test-Path -LiteralPath "$framework\csc.exe")) { $framework=Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319' }
+        $script:picker=Join-Path $work 'FocusDeskTestBrowserChoice.exe'
+        & "$framework\csc.exe" /nologo /target:exe "/reference:$framework\WPF\UIAutomationClient.dll" "/reference:$framework\WPF\UIAutomationTypes.dll" "/reference:$framework\WPF\WindowsBase.dll" "/out:$script:picker" (Join-Path $PSScriptRoot 'windows-smoke\BrowserChoice.cs')
+        Check ($LASTEXITCODE -eq 0) 'The disposable Windows browser chooser probe could not compile.'
+    }
     $firstPid = Start-App
     if ($PreviousInstaller) {
         Check ((Read-Overview).tasks[0].id -eq 'legacy-retain') 'Upgrading lost the old release task.'
@@ -224,9 +253,11 @@ try {
     if (-not $HostOnly) {
         $log = Join-Path $userData 'logs\launcher.log'
         $opens = @(Select-String -LiteralPath $log -SimpleMatch 'OPEN_DASHBOARD').Count
+        $before = New-ShortcutBaseline
         Start-Process -FilePath $desktopIcon
         Wait-For { @(Select-String -LiteralPath $log -SimpleMatch 'OPEN_DASHBOARD').Count -gt $opens -and @(Get-Launchers).Count -eq 1 } 'duplicate shortcut activation'
         Check (@(Get-Launchers)[0].Id -eq $firstPid) 'Duplicate shortcut did not reuse the existing launcher.'
+        Resolve-ShortcutChooser $before
         Write-Host 'PASS: both production shortcuts share one native launcher instance.'
     }
 
