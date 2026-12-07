@@ -4,6 +4,7 @@
 
 ## 2026-12-07 · Windows 0.2.1
 
+- 最终按 SHA-256 `5bee646659e61ac9037f2b31bfd579cfff2577d958644383f1cbbbf08ba26769` 复验了交付文件。[x64 实测](https://github.com/flowersea123/FocusDesk/actions/runs/47754194773/job/146413717032)通过安装、升级、录制和查看正文。[Windows 11 Arm 实测](https://github.com/flowersea123/FocusDesk/actions/runs/47754194773/job/146413716653)通过 13 项图像与文字识别检查，控制窗口正常。测试机的系统对话框仅显示一个可访问窗口节点，无法确认选项，文档录制未通过验收。
 - 可安装版本对应 [1172cfe](https://github.com/flowersea123/FocusDesk/commit/1172cfe2819c3a2133bf5c29dd4801ff10b02cf0)。[Windows x64 实测](https://github.com/flowersea123/FocusDesk/actions/runs/47751617786/job/146406267549)通过录制文档并在日回顾查看正文、待办保存、旧版升级和卸载保留数据。Windows 11 Arm 已验证安装、双入口启动、保存待办、打开邮箱和独立图片文字识别。该轮测试机在确认文档可见性时中止，Arm 前台录制仍待核实。本机应用回归通过 1,402 项，9 项按平台条件跳过。Mac 桌面入口已更新，替换前后均为录制中。
 - [Arm 桌面复核](https://github.com/flowersea123/FocusDesk/actions/runs/47752336752/job/146408615946)定位到 Windows 的应用选择窗口覆盖了文档。新的验收可以指定已交付安装包的运行编号和 SHA-256。临时 Windows 用户打开工作台时，如果系统明确询问用什么浏览器打开这次 HTTP 链接，测试会选择 Edge 的「仅一次」并验证对话框已经关闭。
 - Windows 从已允许采集的窗口画面中调用系统文字识别，把有依据的正文送入时间轴和日助手。兼容 Word、PowerPoint、Acrobat 的 Windows 进程名，避开隐私浏览和工作台自身的回顾页。遇到只能取得标题的情况会标出来源。
