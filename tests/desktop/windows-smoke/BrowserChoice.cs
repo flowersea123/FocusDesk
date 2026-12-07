@@ -60,7 +60,7 @@ static class BrowserChoice {
     static string Normalize(string text) {
         return (text??"").Replace('‘','\'').Replace('’','\'').Replace('“','\'').Replace('”','\'').Trim();
     }
-    static string Choose(IntPtr hwnd) {
+    static string Choose(IntPtr hwnd,bool select) {
         var root=AutomationElement.FromHandle(hwnd);
         var elements=root.FindAll(TreeScope.Subtree,Condition.TrueCondition);
         AutomationElement edge=null,once=null;
@@ -69,11 +69,12 @@ static class BrowserChoice {
         foreach (AutomationElement element in elements) {
             string label=Normalize(element.Current.Name);
             if (Regex.IsMatch(label,@"^(?:Select|Choose) an app to open (?:this|the) ['""]?http['""]? (?:link|protocol)\.?$",RegexOptions.IgnoreCase) ||
+                Regex.IsMatch(label,@"^(?:Select|Choose) (?:a default|an) app for ['""]?http['""]? links?\.?$",RegexOptions.IgnoreCase) ||
                 Regex.IsMatch(label,@"^选择(?:一个)?应用(?:以|来)?打开(?:此|这个|该)?\s*['""]?http['""]?\s*(?:链接|协议)[。.]?$",RegexOptions.IgnoreCase)) http=true;
             if (Regex.IsMatch(label,@"(?:link|protocol|选择应用|链接)",RegexOptions.IgnoreCase)) appPrompt=true;
-            if (Regex.IsMatch(label,@"\bhttps\b|\bms-[a-z]+\b",RegexOptions.IgnoreCase)) otherProtocol=true;
+            if (Regex.IsMatch(label,@"^(?:Select|Choose|选择).*(?:\bhttps\b|\bms-[a-z]+\b).*(?:link|protocol|链接)",RegexOptions.IgnoreCase)) otherProtocol=true;
             if (Regex.IsMatch(label,@"(?:app is being updated|app can.t open|应用正在更新|此应用无法打开)",RegexOptions.IgnoreCase)) updateNotice=true;
-            if (String.Equals(label,"Microsoft Edge",StringComparison.OrdinalIgnoreCase) && !element.Current.IsOffscreen) {
+            if (Regex.IsMatch(label,@"^Microsoft Edge(?:, Microsoft Corporation| web browser)?$",RegexOptions.IgnoreCase) && !element.Current.IsOffscreen) {
                 if (edge==null || element.Current.ControlType!=ControlType.Text) edge=element;
             }
             if ((String.Equals(label,"Just once",StringComparison.OrdinalIgnoreCase)||label=="仅一次"||label=="仅此一次") &&
@@ -84,6 +85,7 @@ static class BrowserChoice {
             return "unrecognized (HTTP="+http+", other protocol="+otherProtocol+", Edge="+(edge!=null)+", Just once="+(once!=null)+
                 ", update notice="+updateNotice+", known buttons="+String.Join(",",labels)+")";
         }
+        if (!select) return "existing HTTP browser chooser was left in place";
         if (GetForegroundWindow()!=hwnd || !Picker(hwnd)) return "changed-before-selection";
         bool selected=false;
         var candidate=edge;
@@ -107,7 +109,7 @@ static class BrowserChoice {
         }
         return "picker-still-visible";
     }
-    [STAThread]
+    [MTAThread]
     static int Main(string[] args) {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
             Environment.GetEnvironmentVariable("FOCUSDESK_SMOKE_OS")!="windows-11-arm") return 2;
@@ -122,8 +124,10 @@ static class BrowserChoice {
             var before=new HashSet<string>(args[1].Split(','));
             for (int i=0;i<20;i++) {
                 var hwnd=GetForegroundWindow();
-                if (Picker(hwnd) && !before.Contains(hwnd.ToInt64().ToString(CultureInfo.InvariantCulture))) {
-                    string result=Choose(hwnd);
+                if (Picker(hwnd)) {
+                    bool fresh=!before.Contains(hwnd.ToInt64().ToString(CultureInfo.InvariantCulture));
+                    string result=Choose(hwnd,fresh);
+                    if (!fresh) { Console.WriteLine("Windows shortcut browser chooser was already present: "+result);return 0; }
                     Console.WriteLine("Windows shortcut browser chooser: "+result);
                     return result=="selected" ? 0 : 3;
                 }

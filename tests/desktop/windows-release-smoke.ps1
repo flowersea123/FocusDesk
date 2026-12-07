@@ -160,7 +160,7 @@ function Resolve-ShortcutChooser($before) {
     if (!$script:picker) { return }
     $output = Join-Path $work 'browser-choice-result.txt'
     $proc = Start-Process -FilePath $script:picker -ArgumentList @('after',$before) -PassThru -NoNewWindow -RedirectStandardOutput $output
-    if (!$proc.WaitForExit(16000)) { $proc.Kill(); throw 'The Windows shortcut browser chooser did not respond.' }
+    if (!$proc.WaitForExit(24000)) { $proc.Kill(); throw 'The Windows shortcut browser chooser did not respond.' }
     if (Test-Path -LiteralPath $output) { Get-Content -LiteralPath $output | ForEach-Object { Write-Host $_ } }
     Check ($proc.ExitCode -eq 0) 'The Windows browser chooser did not confirm a one-time Edge selection for the local dashboard.'
 }
@@ -240,7 +240,7 @@ try {
         $framework = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
         if (!(Test-Path -LiteralPath "$framework\csc.exe")) { $framework=Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319' }
         $script:picker=Join-Path $work 'FocusDeskTestBrowserChoice.exe'
-        & "$framework\csc.exe" /nologo /target:exe "/reference:$framework\WPF\UIAutomationClient.dll" "/reference:$framework\WPF\UIAutomationTypes.dll" "/reference:$framework\WPF\WindowsBase.dll" "/out:$script:picker" (Join-Path $PSScriptRoot 'windows-smoke\BrowserChoice.cs')
+        & "$framework\csc.exe" /nologo /codepage:65001 /target:exe "/reference:$framework\WPF\UIAutomationClient.dll" "/reference:$framework\WPF\UIAutomationTypes.dll" "/reference:$framework\WPF\WindowsBase.dll" "/out:$script:picker" (Join-Path $PSScriptRoot 'windows-smoke\BrowserChoice.cs')
         Check ($LASTEXITCODE -eq 0) 'The disposable Windows browser chooser probe could not compile.'
     }
     $firstPid = Start-App

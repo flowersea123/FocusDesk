@@ -9,6 +9,8 @@ permissions:
 
 jobs:
   build:
+    if: >-
+      ${{ !contains(github.event.head_commit.message, 'Verify-Installer: ') }}
     outputs:
       packaged: ${{ steps.artifact.outcome }}
     runs-on: windows-latest
@@ -83,7 +85,7 @@ jobs:
   verify:
     name: Verify installer on ${{ matrix.os }}
     needs: build
-    if: ${{ !cancelled() && needs.build.outputs.packaged == 'success' }}
+    if: ${{ !cancelled() && (needs.build.outputs.packaged == 'success' || needs.build.result == 'skipped') }}
     permissions:
       contents: read
       actions: read
@@ -102,14 +104,19 @@ jobs:
           persist-credentials: false
       - name: Select the exact installer to verify
         id: subject
+        env:
+          VERIFY_PUBLISHED: ${{ needs.build.result == 'skipped' }}
         run: |
           $run = $env:GITHUB_RUN_ID
           $digest = ''
-          $published = git log -1 --format='%(trailers:key=Verify-Installer,valueonly)'
+          $published = (git log -1 --format='%(trailers:key=Verify-Installer,valueonly)' | Out-String).Trim()
           if ($published) {
-            if ($published -notmatch '^([0-9]+) ([a-f0-9]{64})$') { throw 'Expected the published installer run number and SHA-256.' }
-            $run = $matches[1]
-            $digest = $matches[2]
+            $reference = [regex]::Match($published, '^([0-9]+) ([a-f0-9]{64})$')
+            if (!$reference.Success) { throw 'Expected the published installer run number and SHA-256.' }
+            $run = $reference.Groups[1].Value
+            $digest = $reference.Groups[2].Value
+          } elseif ($env:VERIFY_PUBLISHED -eq 'true') {
+            throw 'A published installer must specify its run and SHA-256 in the Verify-Installer trailer.'
           }
           "run=$run" >> $env:GITHUB_OUTPUT
           "digest=$digest" >> $env:GITHUB_OUTPUT
