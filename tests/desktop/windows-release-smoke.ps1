@@ -105,7 +105,34 @@ function Check-Shortcuts {
 function Check-UserControl($process, $launchEvents) {
     if ($launchEvents -match ' CONTROL_WINDOW_SHOWN$') {
         if (-not ('FocusDeskQaWindow' -as [type])) {
-            Add-Type 'using System; using System.Runtime.InteropServices; public static class FocusDeskQaWindow { [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd); [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId); }'
+            Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class FocusDeskQaWindow {
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] private static extern IntPtr GetMenu(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] private static extern IntPtr GetSubMenu(IntPtr menu, int position);
+    [DllImport("user32.dll")] private static extern uint GetMenuState(IntPtr menu, uint id, uint flags);
+    public static bool HasEnabledTools(IntPtr hwnd) {
+        var menu = GetMenu(hwnd);
+        if (menu == IntPtr.Zero) return false;
+        for (int position = 0; position < GetMenuItemCount(menu); position++) {
+            var sub = GetSubMenu(menu, position);
+            if (sub == IntPtr.Zero) continue;
+            bool complete = true;
+            for (uint id = 102; id <= 105; id++) {
+                uint state = GetMenuState(sub, id, 0); // MF_BYCOMMAND
+                if (state == UInt32.MaxValue || (state & 3u) != 0) complete = false;
+            }
+            if (complete) return true;
+        }
+        return false;
+    }
+}
+'@
         }
         Wait-For {
             $process.Refresh()
@@ -115,7 +142,8 @@ function Check-UserControl($process, $launchEvents) {
                 [FocusDeskQaWindow]::IsWindowVisible($hwnd) -and [FocusDeskQaWindow]::IsWindowEnabled($hwnd) -and
                 [FocusDeskQaWindow]::GetWindowThreadProcessId($hwnd, [ref]$ownerPid) -ne 0 -and $ownerPid -eq $process.Id
         } 'visible and enabled FocusDesk control window belonging to the shortcut launcher'
-        Write-Host 'PASS: the running shortcut launcher has a visible, enabled FocusDesk control window.'
+        Check ([FocusDeskQaWindow]::HasEnabledTools($process.MainWindowHandle)) 'The visible control window lacks an enabled connection, import, logs or network menu command.'
+        Write-Host 'PASS: the visible FocusDesk control window exposes connection, import, logs and network commands.'
     } else {
         Check (-not ($launchEvents -match ' TRAY_UNAVAILABLE$')) 'The launcher lost the tray without displaying a control window.'
         Check ($launchEvents -match ' BACKEND_READY$') 'The native launcher did not confirm readiness.'

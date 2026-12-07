@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 
@@ -114,6 +115,12 @@ try {
       await visibleText.screenshot({ path: path.join(evidence, 'daily-review-sample.png') });
       console.log('PASS: Native capture stopped; the saved document sentence was visible after opening Daily Review in the browser.');
     } catch (error) {
+      try {
+        const script = fileURLToPath(new URL('./capture-diagnostics.ps1', import.meta.url));
+        const {stdout} = await run(ps, ['-NoProfile', '-NonInteractive', '-File', script, '-FixturePid', String(viewer.pid),
+          '-ProductRuntime', process.execPath], { windowsHide: true, timeout: 8000, maxBuffer: 4096 });
+        console.error('Windows synthetic capture environment:', JSON.stringify(JSON.parse(stdout)));
+      } catch { console.error('Windows synthetic capture environment unavailable.'); }
       const status = await get('/api/v1/recorder').catch(() => ({}));
       const { records = [] } = await get('/api/v1/checkpoints').catch(() => ({}));
       const matches = records.filter(item => item.appName?.toLowerCase() === 'coastalreader');

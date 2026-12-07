@@ -71,6 +71,12 @@ void refreshControlWindow() {
   SetWindowTextW(controlStatus, ready ? L"工作台已就绪。关闭此窗口将退出 FocusDesk。" : L"正在启动工作台…");
   EnableWindow(controlOpen, ready);
 }
+void appendTools(HMENU menu) {
+  AppendMenuW(menu, MF_STRING, CONNECT, L"设备连接");
+  AppendMenuW(menu, MF_STRING, IMPORT, L"导入旧任务…");
+  AppendMenuW(menu, MF_STRING, LOGS, L"打开日志目录");
+  AppendMenuW(menu, MF_STRING, NETWORK, L"检查专用网络访问");
+}
 bool ensureDesktopControls() {
   if (Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray)) return true;
   logEvent("TRAY_UNAVAILABLE");
@@ -80,8 +86,16 @@ bool ensureDesktopControls() {
   // Keep a visible way to open or exit the app even if the tray never appears.
   constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
   SetWindowLongPtrW(windowHandle, GWL_STYLE, style);
+  HMENU bar = CreateMenu(), tools = CreatePopupMenu();
+  if (!bar || !tools || !AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(tools), L"更多操作(&M)")) {
+    if (bar) DestroyMenu(bar);
+    if (tools) DestroyMenu(tools);
+    return false;
+  }
+  appendTools(tools);
+  if (!SetMenu(windowHandle, bar)) { DestroyMenu(bar); return false; }
   RECT bounds{0, 0, 366, 112};
-  if (!AdjustWindowRectEx(&bounds, style, FALSE, 0)) return false;
+  if (!AdjustWindowRectEx(&bounds, style, TRUE, 0)) return false;
   const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
   RECT desktop{};
   if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &desktop, 0)) return false;
@@ -196,7 +210,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
   if (message == COMMAND) { perform(static_cast<UINT>(wParam)); return 0; }
   if (message == WM_COMMAND && controlStatus && HIWORD(wParam) == BN_CLICKED) {
     const UINT action = LOWORD(wParam);
-    if (action == DASHBOARD || action == EXIT_APP) { perform(action); return 0; }
+    if (action >= DASHBOARD && action <= EXIT_APP) { perform(action); return 0; }
   }
   if (message == WM_TIMER && wParam == 1) {
     KillTimer(windowHandle, 1);
@@ -209,9 +223,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
     if (lParam == WM_LBUTTONDBLCLK) perform(DASHBOARD);
     if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
       HMENU menu = CreatePopupMenu();
-      AppendMenuW(menu, MF_STRING, DASHBOARD, L"打开 Dashboard"); AppendMenuW(menu, MF_STRING, CONNECT, L"设备连接");
-      AppendMenuW(menu, MF_STRING, IMPORT, L"导入旧任务…"); AppendMenuW(menu, MF_STRING, LOGS, L"打开日志目录");
-      AppendMenuW(menu, MF_STRING, NETWORK, L"检查专用网络访问"); AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, EXIT_APP, L"退出 FocusDesk");
+      AppendMenuW(menu, MF_STRING, DASHBOARD, L"打开 Dashboard"); appendTools(menu);
+      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr); AppendMenuW(menu, MF_STRING, EXIT_APP, L"退出 FocusDesk");
       POINT cursor{}; GetCursorPos(&cursor); SetForegroundWindow(hwnd);
       UINT selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, 0, hwnd, nullptr); DestroyMenu(menu); if (selected) perform(selected);
     } return 0;
