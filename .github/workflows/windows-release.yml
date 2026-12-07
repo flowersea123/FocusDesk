@@ -42,14 +42,20 @@ jobs:
           "FOCUSDESK_TEST_CXX=$cxx" >> $env:GITHUB_ENV
           Split-Path -Parent $cxx >> $env:GITHUB_PATH
       - name: Build the production x64 installer and verify its digest
+        id: build
         run: |
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/build-installer.mjs --compiler "$env:FOCUSDESK_TEST_CXX" --output release-output/FocusDesk-Setup.exe
+          $output = node scripts/build-installer.mjs --compiler "$env:FOCUSDESK_TEST_CXX" --output release-output/FocusDesk-Setup.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $build = $output | Out-String | ConvertFrom-Json
           $hash = (Get-FileHash release-output/FocusDesk-Setup.exe).Hash.ToLowerInvariant()
           $manifest = Get-Content release-output/FocusDesk-Setup.exe.manifest.json -Raw | ConvertFrom-Json
           if ($manifest.testBuild -or $hash -ne $manifest.installerSha256) { throw 'Production installer digest mismatch.' }
+          $launcher = Join-Path $build.staging 'launcher/FocusDesk.exe'
+          $entry = $manifest.payload | Where-Object path -eq 'launcher/FocusDesk.exe'
+          if ((Get-FileHash -LiteralPath $launcher).Hash -ne $entry.sha256) { throw 'Native test launcher differs from the release.' }
+          "FOCUSDESK_TEST_LAUNCHER=$launcher" >> $env:GITHUB_ENV
           "$hash  FocusDesk-Setup.exe" | Set-Content release-output/SHA256SUMS.txt -Encoding ascii
       - name: Identify the runner desktop
         id: desktop
@@ -61,12 +67,20 @@ jobs:
           "tray=$tray" >> $env:GITHUB_OUTPUT
           "console=$console" >> $env:GITHUB_OUTPUT
           "Windows runner session $session with tray=$tray and foreground console=$console" >> $env:GITHUB_STEP_SUMMARY
+      - name: Test native Windows OCR with a generated image and no desktop sampling
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node --test backend/tests/foreground-platform-windows.test.mjs
+      - name: Verify the packaged Windows account provider and offline mail component
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node --test experiments/mail-ai/tests/package-component.test.mjs experiments/mail-ai/tests/packaged-outlook.test.mjs
       - name: Test supervised startup, port collision and corrupt-data handling on Windows
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node --test tests/desktop/host.test.mjs tests/desktop/logs.test.mjs
       - name: Test native tray single instance, shutdown and crash recovery
-        if: steps.desktop.outputs.tray == 'True'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.desktop.outputs.tray == 'True' }}
         run: node --test tests/desktop/native.test.mjs
       - name: Verify released installer on a fresh profile and upgrade production 0.2.0
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           TRAY: ${{ steps.desktop.outputs.tray }}
           CONSOLE: ${{ steps.desktop.outputs.console }}
@@ -88,5 +102,3 @@ jobs:
             release-output/FocusDesk-Setup.exe
             release-output/FocusDesk-Setup.exe.manifest.json
             release-output/SHA256SUMS.txt
-      - name: Test native Windows OCR with a generated image and no desktop sampling
-        run: node --test backend/tests/foreground-platform-windows.test.mjs

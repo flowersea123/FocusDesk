@@ -1,7 +1,8 @@
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateNativeBinary } from '../experiments/mail-ai/package-component.mjs';
 import {
@@ -122,13 +123,21 @@ export async function compileLauncher({ projectRoot = ROOT, output, compiler = '
   const suffix = compilerName.endsWith('.exe') ? '.exe' : '';
   const prefix = compilerName.match(/^(.*?)(?:clang\+\+|g\+\+|c\+\+)(?:-[\d.]+)?(?:\.exe)?$/i)?.[1] ?? '';
   const windres = path.join(path.dirname(compiler), prefix + 'windres' + suffix);
-  const iconObject = path.resolve(path.dirname(output), 'FocusDesk-icon.o');
-  await runProcess(windres, ['-i', 'FocusDesk.rc', '-O', 'coff', '-o', iconObject], { cwd: launcherDir });
   const args = ['-municode','-mwindows','-std=c++17','-static','-static-libgcc','-static-libstdc++','-pthread',
-    path.join(launcherDir, 'FocusDesk.cpp'), iconObject, '-o', output,
+    'FocusDesk.cpp', 'icon.o', '-o', 'FocusDesk.exe',
     '-luser32','-lshell32','-lole32','-lcomdlg32','-ladvapi32'];
-  await runProcess(compiler, args, { cwd: projectRoot });
-  await regularFile(output);
+  // Some MinGW releases misread Unicode arguments even though Win32 accepts the same directory as cwd.
+  const scratch = await mkdtemp(path.join(tmpdir(), 'focusdesk-compiler-'));
+  try {
+    for (const file of ['FocusDesk.cpp', 'FocusDesk.rc', 'FocusDesk.ico']) {
+      await copyFile(path.join(launcherDir, file), path.join(scratch, file));
+    }
+    await runProcess(windres, ['-i', 'FocusDesk.rc', '-O', 'coff', '-o', 'icon.o'], { cwd: scratch });
+    await runProcess(compiler, args, { cwd: scratch });
+    await copyFile(path.join(scratch, 'FocusDesk.exe'), output);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
   return { output, compiler, arguments: args, sourceSha256: await fileSha256(path.join(projectRoot,'launcher/FocusDesk.cpp')) };
 }
 

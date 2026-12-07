@@ -37,7 +37,15 @@ async function setup(t) {
   }
   await mkdir(path.join(app, 'runtime'), { recursive: true }); await copyFile(RUNTIME, path.join(app, 'runtime/node.exe'));
   const executable = path.join(app, 'launcher/FocusDesk.exe');
-  await compileLauncher({ projectRoot: ROOT, output: executable, compiler: process.env.FOCUSDESK_TEST_CXX });
+  await mkdir(path.dirname(executable), { recursive: true });
+  let source = process.env.FOCUSDESK_TEST_LAUNCHER;
+  if (!source) {
+    const build = await mkdtemp(path.join(tmpdir(), 'focusdesk-native-build-'));
+    t.after(() => rm(build, { recursive: true, force: true }));
+    source = path.join(build, 'FocusDesk.exe');
+    await compileLauncher({ projectRoot: ROOT, output: source, compiler: process.env.FOCUSDESK_TEST_CXX });
+  }
+  await copyFile(source, executable);
   await mkdir(path.join(user, 'config'), { recursive: true }); const port = await freePort();
   await writeFile(path.join(user, 'config/focusdesk.config.json'), JSON.stringify({ host: '0.0.0.0', port }));
   function launch(extra = []) {
