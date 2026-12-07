@@ -3,9 +3,18 @@ import assert from 'node:assert/strict';
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { buildInstaller, collectPayloadSources, stagePayload } from '../../scripts/build-installer.mjs';
+import { buildInstaller, collectPayloadSources, stagePayload as realStagePayload } from '../../scripts/build-installer.mjs';
+import { WINDOWS_OCR_LOCK, windowsOcrManifest } from '../../scripts/fetch-windows-ocr.mjs';
 import { sha256 } from '../../scripts/fetch-runtime.mjs';
 
+async function fakeWindowsOcr({ destination }) {
+  await mkdir(destination, { recursive: true });
+  for (const file of WINDOWS_OCR_LOCK.files) await writeFile(path.join(destination, file.path), 'OCR_ASSET_FIXTURE');
+  await writeFile(path.join(destination, 'manifest.json'), JSON.stringify(windowsOcrManifest()));
+}
+function stagePayload(options) {
+  return realStagePayload({ windowsOcrBuilder: fakeWindowsOcr, ...options });
+}
 async function fixture(t) {
   const temporary=await mkdtemp(path.join(os.tmpdir(),'focusdesk-installer-build-'));
   t.after(async()=>{
@@ -47,7 +56,7 @@ test('payload source whitelist includes runtime modules and excludes data/privat
 test('new staging contains only approved files, runtime license and native launcher with hashes',async t=>{
   const f=await fixture(t), destination=path.join(f.temporary,'fresh payload 中文');
   const payload=await stagePayload({projectRoot:f.root,destination,runtime:f.runtime,launcher:f.launcher,version:'0.1.0',withoutOutlook:true});
-  assert.equal(payload.files.length,f.required.length+8);
+  assert.equal(payload.files.length,f.required.length+15);
   assert.equal(JSON.parse(await readFile(path.join(destination,'package.json'),'utf8')).type,'module');
   assert.equal(await readFile(path.join(destination,'runtime/LICENSE'),'utf8'),'TEST_LICENSE');
   assert.equal(await readFile(path.join(destination,'licenses/react.LICENSE.txt'),'utf8'),'react MIT LICENSE');
@@ -147,4 +156,18 @@ test('release upgrades retain the stable application identity and supplied numer
   assert.match(inno, /^ArchitecturesAllowed=x64compatible$/m);
   assert.match(inno, /^ArchitecturesInstallIn64BitMode=x64compatible$/m);
   assert.match(inno, /^MinVersion=10\.0$/m);
+});
+
+test('every payload inventories offline OCR files even when Outlook is explicitly omitted', async t => {
+  const f = await fixture(t);
+  const result = await stagePayload({ projectRoot: f.root, destination: path.join(f.temporary, 'offline OCR'),
+    runtime: f.runtime, launcher: f.launcher, version: '1.0.0', withoutOutlook: true });
+  for (const name of [...WINDOWS_OCR_LOCK.files.map(file => file.path), 'manifest.json']) {
+    const entry = result.files.find(file => file.path === 'backend/assets/windows-ocr/' + name);
+    assert.ok(entry, name);
+    if (name !== 'manifest.json') assert.equal(entry.sha256, sha256(Buffer.from('OCR_ASSET_FIXTURE')));
+  }
+  await assert.rejects(stagePayload({ projectRoot: f.root, destination: path.join(f.temporary, 'missing OCR'),
+    runtime: f.runtime, launcher: f.launcher, version: '1.0.0', withoutOutlook: true,
+    windowsOcrBuilder: async ({ destination }) => { await mkdir(destination, { recursive: true }); } }), /Windows OCR payload files/);
 });

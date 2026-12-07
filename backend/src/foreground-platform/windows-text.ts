@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WindowText } from '../foreground-mac/document-reader.ts';
+import {ocrJpeg} from './ocr-image.ts';
 
 const script = fileURLToPath(new URL('./windows-ocr.ps1', import.meta.url));
 let command: Promise<string> | undefined;
@@ -26,13 +27,15 @@ export function windowsTextLayout(value: unknown): WindowText | undefined {
   return {width:row.width,height:row.height,boxes};
 }
 
-/** Windows' local OCR reads only the JPEG already supplied by the visible recorder. */
-export async function recognizeWindowsText(image: string, signal?: AbortSignal): Promise<WindowText | undefined> {
-  if (process.platform !== 'win32' || signal?.aborted ||
-      !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/u.test(image) || image.length > 1_398_140) return;
+type NativeText = {kind:'content'; layout:WindowText} | {kind:'unavailable';reason:'api'|'language'|'blocked'|'failure';stage?:string};
+
+/** Native capability diagnostics contain no captured text or error details. */
+export async function nativeWindowsText(image:string,signal?:AbortSignal):Promise<NativeText> {
+  const jpeg=ocrJpeg(image);
+  if (process.platform !== 'win32' || signal?.aborted || !jpeg) return {kind:'unavailable',reason:'failure'};
   let source: string;
-  try { source = await (command ??= readFile(script, 'utf8')); } catch { command = undefined; return; }
-  if (signal?.aborted) return;
+  try { source = await (command ??= readFile(script, 'utf8')); } catch { command = undefined; return {kind:'unavailable',reason:'failure'}; }
+  if (signal?.aborted) return {kind:'unavailable',reason:'failure'};
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return new Promise(resolve => {
     // Run bundled commands normally; no ExecutionPolicy override, elevation or profile changes.
@@ -41,11 +44,32 @@ export async function recognizeWindowsText(image: string, signal?: AbortSignal):
     const child = execFile(powershell, ['-NoLogo','-NoProfile','-NonInteractive','-Command',source], {
       timeout:5500,killSignal:'SIGKILL',maxBuffer:120_000,signal,windowsHide:true,encoding:'utf8',
     }, (error, stdout) => {
-      if (error || signal?.aborted) return resolve(undefined);
-      try { resolve(windowsTextLayout(JSON.parse(stdout))); } catch { resolve(undefined); }
+      if (error || signal?.aborted) return resolve({kind:'unavailable',reason:'failure'});
+      try {
+        const output=JSON.parse(stdout),layout=windowsTextLayout(output);
+        if(layout&&layout.width===jpeg.width&&layout.height===jpeg.height)return resolve({kind:'content',layout});
+        if(output&&['api','language','blocked','failure'].includes(output.unavailable))
+          return resolve({kind:'unavailable',reason:output.unavailable,...(typeof output.stage==='string'?{stage:output.stage}: {})});
+      } catch { /* Malformed output is not an unavailable capability. */ }
+      resolve({kind:'unavailable',reason:'failure'});
     });
     child.stdin?.on('error', () => {});
     // Image bytes never appear in process arguments, files or diagnostic logs.
     child.stdin?.end(image.slice(image.indexOf(',') + 1));
   });
+}
+
+/** Only an absent native API/language permits the bundled, fully offline reader. */
+export async function recognizeWindowsText(image:string,signal?:AbortSignal,
+  offline?: (image:string,signal?:AbortSignal)=>Promise<WindowText|undefined>):Promise<WindowText|undefined> {
+  const native=await nativeWindowsText(image,signal);
+  return windowsTextWithFallback(native,image,signal,offline);
+}
+
+export async function windowsTextWithFallback(native:NativeText,image:string,signal?:AbortSignal,
+  offline: (image:string,signal?:AbortSignal)=>Promise<WindowText|undefined> = async (image,signal) =>
+    (await import('./offline-ocr.ts')).recognizeOfflineText(image,signal)):Promise<WindowText|undefined> {
+  if(signal?.aborted)return;
+  if(native.kind==='content')return native.layout;
+  if(native.reason==='api'||native.reason==='language')return offline(image,signal);
 }

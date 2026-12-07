@@ -66,6 +66,10 @@ function Check-Shortcuts {
 }
 function Start-App {
     Check-Shortcuts
+    if (-not $script:startedTestProfile) {
+        Check (-not (Test-Path -LiteralPath $userData)) 'A profile appeared before first launch; leaving it in place.'
+        $script:startedTestProfile = $true
+    }
     if ($HostOnly) {
         $info = New-Object System.Diagnostics.ProcessStartInfo
         $info.FileName = $runtime
@@ -95,6 +99,8 @@ function Stop-App {
     }
 }
 $ownedInstall = $false
+$script:startedTestProfile = $false
+$script:testHost = $null
 try {
     if ($PreviousInstaller) {
         Run-Setup $PreviousInstaller 'old-install.log'
@@ -164,10 +170,18 @@ try {
         Check ((Get-FileHash -LiteralPath $item).Hash -eq $hashes[$item]) "External user data changed: $item"
     }
     Write-Host 'PASS: restart retained the task; uninstall removed the program and retained task/config/backup files.'
-    Move-Item -LiteralPath $userData -Destination (Join-Path $work 'retained-profile')
 } finally {
-    if ($HostOnly) { Stop-App }
-    if ($ownedInstall -and (Test-Path -LiteralPath $uninstall)) {
-        Run-Setup $uninstall 'cleanup.log'
+    try {
+        if ($HostOnly) { Stop-App }
+    } finally {
+        if ($ownedInstall -and (Test-Path -LiteralPath $uninstall)) {
+            Run-Setup $uninstall 'cleanup.log'
+        }
+        if ($script:startedTestProfile -and (Test-Path -LiteralPath $userData)) {
+            Wait-For { -not (Test-Path -LiteralPath $launcher) -and @(Get-Launchers).Count -eq 0 } 'owned installation cleanup'
+            $profileDirectory = Get-Item -LiteralPath $userData -Force
+            Check ($profileDirectory.PSIsContainer -and -not ($profileDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected profile path; leaving it in place.'
+            Move-Item -LiteralPath $userData -Destination (Join-Path $work 'retained-profile')
+        }
     }
 }

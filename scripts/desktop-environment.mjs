@@ -13,7 +13,7 @@ export function safeLocalModel(value) {
   return null;
 }
 
-export async function desktopEnvironment(userRoot, inherited = process.env) {
+export async function desktopEnvironment(userRoot, inherited = process.env, log = () => {}) {
   const env = { ...inherited };
   for (const key of Object.keys(env)) {
     const normalized = key.toUpperCase();
@@ -23,8 +23,10 @@ export async function desktopEnvironment(userRoot, inherited = process.env) {
   try {
     const value = JSON.parse(await readFile(path.join(userRoot, 'config/local-model.json'), 'utf8'));
     configured = safeLocalModel(value);
-    if (!configured) throw Error('CONFIG_INVALID');
-  } catch (error) { if (error.code !== 'ENOENT') throw Error('CONFIG_INVALID'); }
+    if (!configured) log('LOCAL_MODEL_CONFIG_INVALID');
+  } catch (error) {
+    if (error.code !== 'ENOENT') log('LOCAL_MODEL_CONFIG_INVALID');
+  }
   env.FOCUSDESK_MODEL_URL = configured?.endpoint ?? 'disabled';
   env.FOCUSDESK_MODEL_NAME = configured?.model ?? 'focusdesk-mail';
   env.FOCUSDESK_OUTLOOK_DATA_DIR = path.join(userRoot, 'outlook');

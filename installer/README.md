@@ -11,6 +11,7 @@ npm --prefix frontend ci
 npm --prefix experiments/mail-ai ci
 npm --prefix frontend run build
 node scripts/fetch-runtime.mjs --with-inno
+node scripts/fetch-windows-ocr.mjs
 node scripts/build-installer.mjs --compiler "C:\Program Files\mingw64\bin\g++.exe"
 ```
 
@@ -29,6 +30,7 @@ backend/server.ts
 backend/src/*
 backend/public/*
 backend/optional-outlook/*
+backend/assets/windows-ocr/*
 contracts/*.ts
 frontend/dist/*
 scripts/desktop-host.mjs
@@ -42,20 +44,31 @@ package.json
 
 内置 EML 阅读器随 `backend/src/generated/mail-preview.mjs` 分发，不需要邮箱账号或 Outlook 组件。完整构建额外使用 `experiments/mail-ai/package-component.mjs` 打包 Outlook 的真实 MSAL、邮件解析依赖和单独的 `@napi-rs/keyring-win32-x64-msvc` 原生二进制。其版本必须匹配 mail 的 lock 文件，原生包必须是 Windows x64 PE。组件仅含固定八个分发文件，包含第三方许可和目标平台记录；通过 Windows Credential Manager 使用操作系统保护的凭据。不会把当前开发机的 Darwin 原生包或整个 `node_modules` 复制进发行包。`--mail-dependencies PATH` 可指定已准备的锁定依赖目录；`--without-outlook` 是明确的缩减开发包，仍保留 EML 阅读器。
 
-一般源码扫描排除个人数据、config、`.env`、密钥、邮件、模型权重、开发缓存、测试和原生二进制，以及 Swift/plist/.app 资源。`foreground-mac` 中供各平台复用的 TypeScript 文档解析器仍保留。Windows 前台录制组件的运行条件和限制由对应功能检查报告，不把源码打包等同于真机录制验收。
+一般源码扫描排除个人数据、config、`.env`、密钥、邮件、大模型权重、开发缓存、测试和原生二进制，以及 Swift/plist/.app 资源。下述离线 OCR 小型语言数据通过固定哈希单独加入，不依赖源码扫描。`foreground-mac` 中供各平台复用的 TypeScript 文档解析器仍保留。Windows 前台录制组件的运行条件和限制由对应功能检查报告，不把源码打包等同于真机录制验收。
 
-`stagePayload({projectRoot,destination,runtime:{executable,license},launcher,version,mailDependencies})` 可在其他系统对同一份已构建 UI、Windows Node 和启动器组装相同 payload。默认调用目标为 `win32/x64` 的 Outlook builder；也可显式注入 `outlookBuilder(options)`，其结果仍会检查文件白名单、目标记录和 PE 架构。Inno 最终编译和启动器执行结果单独记录。
+`stagePayload({projectRoot,destination,runtime:{executable,license},launcher,version,mailDependencies,windowsOcrAssets})` 可在其他系统对同一份已构建 UI、Windows Node 和启动器组装相同 payload。默认调用目标为 `win32/x64` 的 Outlook builder；也可显式注入 `outlookBuilder(options)`，其结果仍会检查文件白名单、目标记录和 PE 架构。Inno 最终编译和启动器执行结果单独记录。
+
+## 离线 Windows OCR 资源
+
+所有 Windows payload 必须包含 `backend/assets/windows-ocr/`，不提供省略此资源的发行开关。它只含一个无 SIMD、LSTM 专用的 Tesseract core、英文与简体中文 compact 语言数据、两份原始许可和 `manifest.json`，资源合计 9,600,792 字节。原生 Windows OCR 不可用或缺少语言时，运行适配器可使用这些本地资源；资源存在不代表原生路径、权限或识别精度已完成验收。
+
+- core：官方 npm `tesseract.js-core@6.0.0`，先核对固定 archive SHA-256 和 npm SHA-512 integrity，仅解出 `tesseract-core-lstm.js`、`tesseract-core-lstm.wasm`、`LICENSE`。JS 原样改名为 `.cjs`，让安装目录的 ESM 设置不影响加载；不打包内嵌了第二份 WASM 的 `.wasm.js`，也不携带其他 SIMD/legacy 引擎。[官方源码与许可](https://github.com/naptha/tesseract.js-core/tree/v6.0.0)。
+- 语言数据：官方 `tesseract-ocr/tessdata_fast` 固定提交 `87416418657359cb625c412a48b6e1d6d41c29bd` 的 `eng.traineddata`、`chi_sim.traineddata` 和 `LICENSE`，分别锁定 SHA-256 和大小。[官方项目](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd)。
+
+精确来源、文件名、大小、许可和哈希在 `installer/windows-ocr-lock.json`。准备命令 `node scripts/fetch-windows-ocr.mjs [--cache-dir PATH]` 仅在构建机执行，默认缓存 `.cache/m1-toolchain/windows-ocr`，其中 `assets/` 是已验证资源。解压仅选择固定 regular-file 条目，不执行下载的代码；不复制下载缓存、截图或用户文件进安装包。已有资源缺失、被改写、出现符号链接或多余文件会失败，不会静默降级成缺少 OCR 的发行版。
+
+离线构建或从导出的干净源码跨构建时，将准备好的 `assets/` 单独保留，调用 `stagePayload({...,windowsOcrAssets:ABSOLUTE_ASSETS_DIR})`，或 `node scripts/build-installer.mjs --windows-ocr-assets PATH`。省略时只在构建阶段获取固定来源。资源内 manifest 记录来源和每个资源哈希；最终安装包 manifest 同时覆盖七个文件，并记录 OCR lock 哈希、引擎版本和语言清单。macOS 应用打包器不调用这个步骤，保持原有资源和行为。
 
 ## 数据和升级
 
 应用目录为 `%LOCALAPPDATA%\Programs\FocusDesk`；任务及所有旁文件、日历、设置、日志、备份和 Outlook 状态在独立 `%LOCALAPPDATA%\FocusDesk`。首次启动仅在文件不存在时创建空任务和端口配置，不导入开发者的个人任务。升级/卸载先通过已有启动器请求安全退出并等待成功，失败时中止；不删除外置用户数据。升级仅重置应用目录内旧的可选 Outlook 组件，避免缩减包继续使用旧组件；不触及外置登录记录。
 
-推理默认关闭，不继承开发者的 `FOCUSDESK_*` 模型或邮箱环境配置。用户可在数据目录 `config/local-model.json` 显式配置 `{"endpoint":"http://127.0.0.1:PORT","model":"MODEL"}`，仅接受无凭据、无路径的本机 HTTP origin。已有 Hub host/port 配置和应用内模型连接设置按原路径保留。不会自动下载、启动模型或连接账号。
+推理默认关闭，不继承开发者的 `FOCUSDESK_*` 模型或邮箱环境配置。用户可在数据目录 `config/local-model.json` 显式配置 `{"endpoint":"http://127.0.0.1:PORT","model":"MODEL"}`，仅接受无凭据、无路径的本机 HTTP origin。已有 Hub host/port 配置和应用内模型连接设置按原路径保留。运行时不会下载 OCR 或其他模型文件、启动大模型服务或连接账号。
 
 ## 验证
 
 ```powershell
-node --test tests/installer/runtime.test.mjs tests/installer/build.test.mjs tests/desktop/environment.test.mjs tests/desktop/host.test.mjs
+node --test tests/installer/runtime.test.mjs tests/installer/build.test.mjs tests/installer/windows-ocr-assets.test.mjs tests/desktop/environment.test.mjs tests/desktop/host.test.mjs
 node --test experiments/mail-ai/tests/package-component.test.mjs experiments/mail-ai/tests/packaged-outlook.test.mjs
 ```
 

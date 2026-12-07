@@ -21,7 +21,14 @@ test('installed runtime defaults to disabled inference and isolates account stat
   assert.equal((await desktopEnvironment(root)).FOCUSDESK_MODEL_URL, 'http://127.0.0.1:12345');
   assert.equal(await readFile(file, 'utf8'), valid);
   await writeFile(file, JSON.stringify({ endpoint: 'https://example.org', model: 'external' }));
-  await assert.rejects(desktopEnvironment(root), /CONFIG_INVALID/);
+  const diagnostics = [];
+  for (const contents of [await readFile(file, 'utf8'), '{']) {
+    await writeFile(file, contents);
+    const env = await desktopEnvironment(root, inherited, code => diagnostics.push(code));
+    assert.equal(env.FOCUSDESK_MODEL_URL, 'disabled');
+    assert.equal(await readFile(file, 'utf8'), contents);
+  }
+  assert.deepEqual(diagnostics, ['LOCAL_MODEL_CONFIG_INVALID', 'LOCAL_MODEL_CONFIG_INVALID']);
 });
 test('local model settings accept only explicit credential-free loopback origins', () => {
   for (const endpoint of ['http://localhost:1234', 'http://[::1]:1234', 'http://127.0.0.1:1234'])

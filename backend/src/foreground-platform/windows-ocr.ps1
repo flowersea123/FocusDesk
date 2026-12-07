@@ -5,7 +5,13 @@ $ProgressPreference = 'SilentlyContinue'
 $stream = $null
 $bitmap = $null
 $writer = $null
+$stage = 'policy'
 try {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        [Console]::WriteLine('{"unavailable":"blocked","stage":"policy"}')
+        exit
+    }
+    $stage = 'api'
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
     $null = [Windows.Storage.Streams.DataWriter, Windows.Storage.Streams, ContentType=WindowsRuntime]
@@ -22,11 +28,22 @@ try {
         $task.Wait()
         return $task.Result
     }
+    $stage = 'input'
     $encoded = [Console]::In.ReadToEnd()
     if ($encoded.Length -gt 1398112) { throw 'Image too large' }
     $bytes = [Convert]::FromBase64String($encoded)
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-    if ($null -eq $engine) { throw 'No installed user OCR language' }
+    $stage = 'language'
+    # The bundled reader promises both English and simplified Chinese. Prefer
+    # Windows' bilingual Chinese recognizer; an English-only optional install
+    # is not a sufficient capability for an arbitrary captured document.
+    $null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime]
+    $language = New-Object Windows.Globalization.Language('zh-Hans')
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($language)
+    if ($null -eq $engine) {
+        [Console]::WriteLine('{"unavailable":"language","stage":"language"}')
+        exit
+    }
+    $stage = 'decode'
     $stream = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
     $writer = New-Object Windows.Storage.Streams.DataWriter($stream)
     $writer.WriteBytes($bytes)
@@ -40,6 +57,7 @@ try {
         $decoder.PixelHeight -gt [Windows.Media.Ocr.OcrEngine]::MaxImageDimension) { throw 'Unsupported OCR dimensions' }
     $bitmap = Await ($decoder.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8,
         [Windows.Graphics.Imaging.BitmapAlphaMode]::Ignore)) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $stage = 'recognize'
     $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
     if ($result.Lines.Count -gt 100) { throw 'Too many lines for a complete privacy check' }
     $boxes = @()
@@ -63,8 +81,17 @@ try {
     # Geometry uses the exact input JPEG dimensions and center-y, matching the shared readers.
     [Console]::WriteLine((@{width=$bitmap.PixelWidth; height=$bitmap.PixelHeight; boxes=@($boxes)} | ConvertTo-Json -Depth 5 -Compress))
 } catch {
-    # Missing language packs, unsupported Windows editions and app control all abstain locally.
-    [Console]::WriteLine('null')
+    # Only a missing API/language qualifies for offline fallback. Permission,
+    # application control and unexpected failures never switch OCR providers.
+    $reason = 'failure'
+    $code = [String]$_.FullyQualifiedErrorId
+    $cause = $_.Exception
+    while ($null -ne $cause.InnerException) { $cause = $cause.InnerException }
+    if ($cause -is [UnauthorizedAccessException] -or $cause.HResult -eq -2147024891 -or $_.Exception -is [System.Management.Automation.PSSecurityException] -or
+        $code -match 'UnauthorizedAccess|PermissionDenied|SecurityError|ConstrainedLanguage') { $reason = 'blocked' }
+    elseif ($stage -eq 'api' -and $code -match 'TypeNotFound|TYPE_NOT_FOUND|ASSEMBLY_NOT_FOUND|FileNotFound') { $reason = 'api' }
+    elseif (($stage -eq 'api' -or $stage -eq 'language') -and $cause.HResult -in @(-2147221164,-2147467263,-2147024770)) { $reason = 'api' }
+    [Console]::WriteLine((@{unavailable=$reason;stage=$stage} | ConvertTo-Json -Compress))
 } finally {
     if ($null -ne $writer) { $writer.Dispose() }
     if ($null -ne $bitmap) { $bitmap.Dispose() }

@@ -70,7 +70,7 @@ try {
   if (!logger('APPLICATION_START', { version: String(metadata.version), runtime: process.versions.node })) throw Error('LOG_WRITE_FAILED');
   await access(path.join(paths.dist, 'index.html'));
   await ensureDesktopData(paths.userRoot);
-  safeEnv = await desktopEnvironment(paths.userRoot);
+  safeEnv = await desktopEnvironment(paths.userRoot, process.env, logger);
   if (stopping) throw Error('STOPPED');
   const options = await loadRuntimeOptions(paths.appRoot, ['--config', paths.configPath]);
   // Windows can permit overlapping wildcard/specific-address TCP bindings.

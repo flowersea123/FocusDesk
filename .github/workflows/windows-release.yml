@@ -8,7 +8,9 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build:
+    outputs:
+      packaged: ${{ steps.artifact.outcome }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -57,43 +59,8 @@ jobs:
           if ((Get-FileHash -LiteralPath $launcher).Hash -ne $entry.sha256) { throw 'Native test launcher differs from the release.' }
           "FOCUSDESK_TEST_LAUNCHER=$launcher" >> $env:GITHUB_ENV
           "$hash  FocusDesk-Setup.exe" | Set-Content release-output/SHA256SUMS.txt -Encoding ascii
-      - name: Identify the runner desktop
-        id: desktop
-        run: |
-          Add-Type 'using System; using System.Runtime.InteropServices; public class QaDesktop { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); [DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
-          $session = (Get-Process -Id $PID).SessionId
-          $tray = $session -gt 0 -and [QaDesktop]::GetShellWindow() -ne [IntPtr]::Zero
-          $console = $tray -and $session -eq [QaDesktop]::WTSGetActiveConsoleSessionId() -and [QaDesktop]::GetForegroundWindow() -ne [IntPtr]::Zero
-          "tray=$tray" >> $env:GITHUB_OUTPUT
-          "console=$console" >> $env:GITHUB_OUTPUT
-          "Windows runner session $session with tray=$tray and foreground console=$console" >> $env:GITHUB_STEP_SUMMARY
-      - name: Test native Windows OCR with a generated image and no desktop sampling
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node --test backend/tests/foreground-platform-windows.test.mjs
-      - name: Verify the packaged Windows account provider and offline mail component
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node --test experiments/mail-ai/tests/package-component.test.mjs experiments/mail-ai/tests/packaged-outlook.test.mjs
-      - name: Test supervised startup, port collision and corrupt-data handling on Windows
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node --test tests/desktop/host.test.mjs tests/desktop/logs.test.mjs
-      - name: Test native tray single instance, shutdown and crash recovery
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.desktop.outputs.tray == 'True' }}
-        run: node --test tests/desktop/native.test.mjs
-      - name: Verify released installer on a fresh profile and upgrade production 0.2.0
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          TRAY: ${{ steps.desktop.outputs.tray }}
-          CONSOLE: ${{ steps.desktop.outputs.console }}
-        run: |
-          $old = Join-Path $env:RUNNER_TEMP 'FocusDesk-0.2.0-Setup.exe'
-          Invoke-WebRequest 'https://github.com/flowersea123/FocusDesk/releases/download/v0.2.0/FocusDesk-Setup.exe' -OutFile $old
-          $flags = @{ Installer='release-output/FocusDesk-Setup.exe'; DisposableWindowsUser=$true; HostOnly=($env:TRAY -ne 'True') }
-          & ./tests/desktop/windows-release-smoke.ps1 @flags
-          & ./tests/desktop/windows-release-smoke.ps1 @flags -PreviousInstaller $old -ExerciseRecording:($env:CONSOLE -eq 'True')
-          if ($env:CONSOLE -ne 'True') {
-            'Foreground window capture was unavailable on this runner. The installed dashboard was exercised through headless Edge.' >> $env:GITHUB_STEP_SUMMARY
-          }
-      - name: Upload verified installer, manifest and checksum
+      - name: Pass the exact installer and checksums to both Windows test systems
+        id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: FocusDesk-Windows-x64
@@ -102,3 +69,96 @@ jobs:
             release-output/FocusDesk-Setup.exe
             release-output/FocusDesk-Setup.exe.manifest.json
             release-output/SHA256SUMS.txt
+      - name: Check the supervised host and native single-instance launcher
+        timeout-minutes: 4
+        run: |
+          node --test tests/desktop/host.test.mjs tests/desktop/logs.test.mjs tests/desktop/environment.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $desktop = & ./tests/desktop/windows-smoke/session.ps1
+          if ($desktop.tray) {
+            node --test tests/desktop/native.test.mjs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+  verify:
+    name: Verify installer on ${{ matrix.os }}
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.packaged == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: FocusDesk-Windows-x64
+          path: release-output
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.16.0'
+          architecture: x64
+          package-manager-cache: false
+      - name: Verify the installer and identify the Windows desktop
+        id: verified
+        env:
+          TEST_OS: ${{ matrix.os }}
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          if ((node -p "process.arch") -ne 'x64') { throw 'The test must exercise the x64 application.' }
+          if ($env:TEST_OS -eq 'windows-11-arm' -and ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $arch -ne 'Arm64')) {
+            throw 'Expected a Windows 11 Arm client.'
+          }
+          $dir = 'release-output'
+          $actual = (Get-FileHash "$dir/FocusDesk-Setup.exe").Hash.ToLowerInvariant()
+          $manifest = Get-Content "$dir/FocusDesk-Setup.exe.manifest.json" -Raw | ConvertFrom-Json
+          $checksum = (Get-Content "$dir/SHA256SUMS.txt" -Raw).Trim()
+          if ($manifest.testBuild -or $manifest.architecture -ne 'x64' -or $manifest.installerSha256 -ne $actual -or $checksum -ne "$actual  FocusDesk-Setup.exe") { throw 'The installer and its release manifest must match.' }
+          $desktop = & ./tests/desktop/windows-smoke/session.ps1
+          "tray=$($desktop.tray)" >> $env:GITHUB_OUTPUT
+          "capture=$($desktop.capture)" >> $env:GITHUB_OUTPUT
+          "$($os.Caption), build $($os.BuildNumber), $arch, tray $($desktop.tray), foreground console $($desktop.capture), SHA256 $actual" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          npm ci --prefix tests/desktop/windows-smoke --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $edge = @(${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramFiles) | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Microsoft/Edge/Application/msedge.exe' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $edge) { throw 'The native desktop browser was unavailable.' }
+          "FOCUSDESK_SMOKE_BROWSER_EXECUTABLE=$edge" >> $env:GITHUB_ENV
+      - name: Validate local Windows image-to-text with generated material
+        timeout-minutes: 3
+        run: |
+          node scripts/fetch-windows-ocr.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test backend/tests/foreground-platform-windows.test.mjs
+      - name: Fresh Windows install, dashboard and recording on a synthetic document
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          TRAY: ${{ steps.verified.outputs.tray }}
+          CAPTURE: ${{ steps.verified.outputs.capture }}
+        run: |
+          & ./tests/desktop/windows-release-smoke.ps1 -Installer release-output/FocusDesk-Setup.exe -DisposableWindowsUser -HostOnly:($env:TRAY -ne 'True') -ExerciseRecording:($env:CAPTURE -eq 'True')
+          if ($env:CAPTURE -ne 'True') { 'No unlocked foreground console was available for capture on this machine.' >> $env:GITHUB_STEP_SUMMARY }
+      - name: Upgrade from the actual 0.2.0 x64 release with a saved task
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' && matrix.os == 'windows-latest' }}
+        timeout-minutes: 6
+        env:
+          TRAY: ${{ steps.verified.outputs.tray }}
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'FocusDesk-0.2.0-Setup.exe'
+          Invoke-WebRequest 'https://github.com/flowersea123/FocusDesk/releases/download/v0.2.0/FocusDesk-Setup.exe' -OutFile $old
+          & ./tests/desktop/windows-release-smoke.ps1 -Installer release-output/FocusDesk-Setup.exe -DisposableWindowsUser -PreviousInstaller $old -HostOnly:($env:TRAY -ne 'True')
+      - name: Load the native Windows account provider and test offline Outlook
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' && matrix.os == 'windows-latest' }}
+        timeout-minutes: 3
+        run: |
+          npm ci --prefix experiments/mail-ai --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test experiments/mail-ai/tests/package-component.test.mjs experiments/mail-ai/tests/packaged-outlook.test.mjs

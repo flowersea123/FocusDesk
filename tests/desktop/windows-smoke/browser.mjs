@@ -78,6 +78,16 @@ try {
       await recorder.click();
       await waitFor('stopped recorder', async () => (await get('/api/v1/recorder')).state === 'idle');
       console.log('PASS: Dashboard started and stopped native capture; OCR of the synthetic window body reached the daily review.');
+    } catch (error) {
+      const status = await get('/api/v1/recorder').catch(() => ({}));
+      const { records = [] } = await get('/api/v1/checkpoints').catch(() => ({}));
+      const matches = records.filter(item => item.appName?.toLowerCase() === 'coastalreader');
+      console.error('Synthetic document diagnostics:', JSON.stringify({
+        recorder: status.state, capture: status.captureHealth?.kind, reason: status.captureHealth?.reason,
+        recognition: status.recognitionSkip?.reason, saved: status.savedCount, documentRecords: matches.length,
+        sources: matches.map(item => item.detailSource ?? item.activityEvidence?.readingSource),
+      }));
+      throw error;
     } finally {
       await fetch(origin + '/api/v1/recorder', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(16000), body: JSON.stringify({ action: 'stop' }) }).catch(() => {});

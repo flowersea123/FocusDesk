@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import { windowsTextLayout, recognizeWindowsText } from '../src/foreground-platform/windows-text.ts';
+import { windowsTextLayout, recognizeWindowsText, nativeWindowsText, windowsTextWithFallback } from '../src/foreground-platform/windows-text.ts';
+import {recognizeOfflineText} from '../src/foreground-platform/offline-ocr.ts';
+import {ocrJpeg} from '../src/foreground-platform/ocr-image.ts';
 import { cropFromText } from '../src/visible-lesson.ts';
 import { createScreenObservationService } from '../src/screen-observation.ts';
 import { createDocumentReader } from '../src/foreground-mac/document-reader.ts';
@@ -19,6 +23,78 @@ const layout = {width:1000,height:700,boxes:[
   box('The reference marker remains above the highest water line.',90,245,440,24),
   box('A second observer records the distance from the fixed marker.',90,295,460,25),
 ]};
+const assets=path.resolve(process.env.FOCUSDESK_TEST_OCR_ASSETS||fileURLToPath(new URL('../../.cache/m1-toolchain/windows-ocr/assets/',import.meta.url)));
+let hasAssets=false;try {await access(path.join(assets,'manifest.json'));hasAssets=true;}catch{}
+const bilingualImage=async()=>'data:image/jpeg;base64,'+(await readFile(new URL('./fixtures/windows-ocr/bilingual.jpg',import.meta.url))).toString('base64');
+
+test('only a missing native API or language permits offline fallback; denials and failures never retry pixels',async()=>{
+  const calls=[];
+  const offline=async(image,signal)=>{calls.push(image);return layout;};
+  for(const reason of ['api','language'])assert.equal(await windowsTextWithFallback({kind:'unavailable',reason},image,undefined,offline),layout);
+  for(const reason of ['blocked','failure'])assert.equal(await windowsTextWithFallback({kind:'unavailable',reason},image,undefined,offline),undefined);
+  assert.equal(await windowsTextWithFallback({kind:'content',layout},image,undefined,offline),layout);
+  const stopped=new AbortController();stopped.abort();
+  assert.equal(await windowsTextWithFallback({kind:'unavailable',reason:'language'},image,stopped.signal,offline),undefined);
+  assert.equal(calls.length,2);assert.ok(calls.every(value=>value===image));
+});
+
+test('JPEG limits reject malformed data and oversized decoder allocations before native or offline OCR',async()=>{
+  assert.equal(ocrJpeg(image)?.width,2);
+  assert.equal(ocrJpeg('data:image/jpeg;base64,/9j/2Q=='),undefined);
+  const bytes=Buffer.from(image.split(',')[1],'base64');
+  const frame=bytes.indexOf(Buffer.from([0xff,0xc0]));bytes.writeUInt16BE(16000,frame+5);
+  assert.equal(ocrJpeg('data:image/jpeg;base64,'+bytes.toString('base64')),undefined);
+  assert.equal(await recognizeOfflineText('data:image/jpeg;base64,'+bytes.toString('base64')),undefined);
+});
+
+test('actual bundled scalar OCR reads English and Chinese offline and retains original JPEG geometry',{
+  skip:!hasAssets&&process.platform!=='win32',timeout:20_000,
+},async t=>{
+  assert.ok(hasAssets,'Release testing requires preacquired OCR assets; no runtime downloads');
+  const at=Date.now(),result=await recognizeOfflineText(await bilingualImage(),undefined,assets);
+  assert.ok(result,'Bundled genuine scalar LSTM OCR must read the test JPEG');
+  assert.equal(result.width,1200);assert.equal(result.height,700);
+  const text=result.boxes.map(box=>box.text).join('\n');
+  assert.match(text,/Coastal sensor calibration/u);
+  assert.match(text,/海岸传感器校准记录/u);
+  assert.match(text,/记录之前需要检查仪器的固定位置/u);
+  assert.ok(result.boxes.every(box=>box.x>=0&&box.x+box.width<=1200&&box.y-box.height/2>=0&&box.y+box.height/2<=700));
+  t.diagnostic(JSON.stringify({engine:'official scalar LSTM',languages:['eng','chi_sim'],elapsedMs:Date.now()-at,lines:result.boxes.length}));
+});
+
+test('offline OCR cancels, works from installed layout, and rejects modified bundled code before loading it',{
+  skip:!hasAssets&&process.platform!=='win32',timeout:20_000,
+},async t=>{
+  const input=await bilingualImage(),stop=new AbortController(),at=Date.now();
+  const pending=recognizeOfflineText(input,stop.signal,assets);setTimeout(()=>stop.abort(),20);
+  assert.equal(await pending,undefined);assert.ok(Date.now()-at<1500);
+  const temporary=await mkdtemp(path.join(tmpdir(),'focusdesk-ocr-assets-'));
+  t.after(()=>rm(temporary,{recursive:true,force:true}));
+  const installedAssets=path.join(temporary,'backend/assets/windows-ocr'),installedSource=path.join(temporary,'backend/src/foreground-platform');
+  await mkdir(installedSource,{recursive:true});await mkdir(path.dirname(installedAssets),{recursive:true});
+  await cp(assets,installedAssets,{recursive:true});
+  for(const file of ['offline-ocr.ts','offline-ocr-worker.mjs','windows-text.ts','ocr-image.ts'])
+    await cp(new URL('../src/foreground-platform/'+file,import.meta.url),path.join(installedSource,file));
+  await writeFile(path.join(temporary,'backend/package.json'),'{"type":"module"}');
+  const installed=await import((await import('node:url')).pathToFileURL(path.join(installedSource,'offline-ocr.ts')).href);
+  const result=await installed.recognizeOfflineText(input);
+  assert.ok(result);assert.match(result.boxes.map(box=>box.text).join(' '),/海岸传感器校准记录/u);
+  await writeFile(path.join(installedAssets,'tesseract-core-lstm.cjs'),'throw Error("modified code must not load");');
+  assert.equal(await installed.recognizeOfflineText(input),undefined);
+});
+
+test('actual offline OCR of a credential marker blocks the complete image before model inference',{
+  skip:!hasAssets&&process.platform!=='win32',timeout:20_000,
+},async()=>{
+  const input='data:image/jpeg;base64,'+(await readFile(new URL('./fixtures/windows-ocr/sensitive.jpg',import.meta.url))).toString('base64');
+  const result=await recognizeOfflineText(input,undefined,assets);
+  assert.ok(result);assert.match(result.boxes.map(box=>box.text).join(' '),/Password\s*:/iu);
+  let calls=0;
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText(result,'msedge'),
+    fetcher:async()=>{calls++;throw Error('private captured pixels must never reach a model');}});
+  assert.equal(await service.foreground(input,new AbortController().signal,undefined,{appName:'msedge'}),null);
+  assert.equal(calls,0);
+});
 
 test('Windows OCR center-y geometry retains literal text but rejects invalid/outside-frame layouts', () => {
   assert.deepEqual(windowsTextLayout(layout),layout);
@@ -68,7 +144,7 @@ test('native exclusions cover private browsing and FocusDesk reader/report/brows
   assert.equal(own.test('FocusDesk research notes - Word'),false);
 });
 
-test('built-in Windows OCR reads a generated image without desktop sampling or a model', {skip:process.platform!=='win32',timeout:20_000}, async () => {
+test('Windows native capability and installed offline fallback read a generated image without desktop sampling or a model', {skip:process.platform!=='win32',timeout:30_000}, async t => {
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
   const source = `Add-Type -AssemblyName System.Drawing
     $image = New-Object System.Drawing.Bitmap(1000,300)
@@ -81,8 +157,11 @@ test('built-in Windows OCR reads a generated image without desktop sampling or a
     [Console]::Write([Convert]::ToBase64String($bytes.ToArray()))
     $bytes.Dispose(); $font.Dispose(); $graphics.Dispose(); $image.Dispose()`;
   const {stdout} = await promisify(execFile)(powershell,['-NoLogo','-NoProfile','-NonInteractive','-Command',source],{windowsHide:true,timeout:10_000,maxBuffer:1_400_000});
-  const text = await recognizeWindowsText('data:image/jpeg;base64,'+stdout.trim(),new AbortController().signal);
-  assert.ok(text,'Requires an installed Windows user OCR language; no desktop or external OCR fallback');
+  const input='data:image/jpeg;base64,'+stdout.trim(),signal=new AbortController().signal;
+  const native=await nativeWindowsText(input,signal);
+  t.diagnostic(JSON.stringify(native.kind==='content'?{native:'available'}:{native:native.reason,stage:native.stage}));
+  const text = await recognizeWindowsText(input,signal,(image,signal)=>recognizeOfflineText(image,signal,assets));
+  assert.ok(text,'Windows release must read through native OCR or its installed local bundle, without manual dependencies');
   assert.equal(text.width,1000);assert.equal(text.height,300);
   assert.match(text.boxes.map(box=>box.text).join(' '),/Coastal sensor calibration/iu);
   assert.ok(text.boxes.every(box=>box.y-box.height/2>=0&&box.y+box.height/2<=300));

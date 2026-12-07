@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stageWindowsOcrAssets, WINDOWS_OCR_LOCK } from './fetch-windows-ocr.mjs';
 import { validateNativeBinary } from '../experiments/mail-ai/package-component.mjs';
 import {
   DEFAULT_TOOL_CACHE, ensureInnoTool, ensureNodeRuntime, fileSha256,
@@ -61,10 +62,11 @@ export async function collectPayloadSources(projectRoot = ROOT) {
 }
 
 export async function stagePayload({ projectRoot = ROOT, destination, runtime, launcher, version,
-  withoutOutlook = false, outlookBuilder, mailDependencies } = {}) {
+  withoutOutlook = false, outlookBuilder, mailDependencies, windowsOcrAssets, windowsOcrCache,
+  windowsOcrBuilder = stageWindowsOcrAssets } = {}) {
   const root = path.resolve(projectRoot);
   const target = path.resolve(destination);
-  for (const source of [...TREES, 'contracts','scripts','launcher','installer','docs','backend/data']) {
+  for (const source of [...TREES, 'contracts','scripts','launcher','installer','docs','backend/data','backend/assets']) {
     if (within(path.join(root, source), target)) throw new Error('Staging must be outside source directories.');
   }
   if (process.env.LOCALAPPDATA && within(path.join(process.env.LOCALAPPDATA,'FocusDesk'),target))
@@ -104,7 +106,16 @@ export async function stagePayload({ projectRoot = ROOT, destination, runtime, l
         metadata.nativePackage !== '@napi-rs/keyring-win32-x64-msvc') throw Error('Outlook payload is not Windows x64.');
     validateNativeBinary(await readFile(path.join(optional, 'keyring.node')), 'win32', 'x64');
   }
-  const payloadFiles = [...files, ...optionalFiles, ...FRONTEND_LICENSES.map(item=>item.target),
+  // Every production Windows payload includes offline OCR. Builder injection is for isolated boundary tests.
+  const ocrRelative = 'backend/assets/windows-ocr';
+  const ocrDirectory = path.join(target, ocrRelative);
+  await windowsOcrBuilder({ destination: ocrDirectory, assetsDir: windowsOcrAssets, cacheDir: windowsOcrCache });
+  const ocrNames = [...WINDOWS_OCR_LOCK.files.map(file => file.path), 'manifest.json'].sort();
+  if (JSON.stringify((await readdir(ocrDirectory)).sort()) !== JSON.stringify(ocrNames))
+    throw Error('Missing or unexpected Windows OCR payload files.');
+  for (const name of ocrNames) await regularFile(path.join(ocrDirectory, name));
+  const ocrFiles = ocrNames.map(name => ocrRelative + '/' + name);
+  const payloadFiles = [...files, ...optionalFiles, ...ocrFiles, ...FRONTEND_LICENSES.map(item=>item.target),
     'runtime/node.exe','runtime/LICENSE','launcher/FocusDesk.exe','package.json'].sort();
   const manifest = [];
   for (const relative of payloadFiles) {
@@ -142,14 +153,14 @@ export async function compileLauncher({ projectRoot = ROOT, output, compiler = '
 }
 
 export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DEFAULT_TOOL_CACHE,
-                                      testUserDataDir, testAppVersion, compiler, withoutOutlook = false, mailDependencies } = {}) {
+                                      testUserDataDir, testAppVersion, compiler, withoutOutlook = false, mailDependencies, windowsOcrAssets } = {}) {
   if (testAppVersion && !testUserDataDir) throw new Error('A test app version requires isolated test user data.');
   if (process.platform !== 'win32') throw new Error('Windows installer builds require Windows.');
   const root = path.resolve(projectRoot);
   const destination = path.resolve(root, output ?? '.cache/m1-dist/FocusDesk-Setup.exe');
   if (path.basename(destination).toLowerCase() !== 'focusdesk-setup.exe')
     throw new Error('Installer output filename must be FocusDesk-Setup.exe.');
-  for (const source of [...TREES,'contracts','scripts','launcher','installer','docs','backend/data'])
+  for (const source of [...TREES,'contracts','scripts','launcher','installer','docs','backend/data','backend/assets'])
     if (within(path.join(root, source), destination)) throw new Error('Installer output must be outside source and data directories.');
   const localData = process.env.LOCALAPPDATA;
   if (localData && within(path.join(localData,'FocusDesk'), destination)) throw new Error('Installer output cannot be user data.');
@@ -163,7 +174,8 @@ export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DE
   await mkdir(work, { recursive: true });
   const native = await compileLauncher({ projectRoot: root, output: path.join(work,'build/FocusDesk.exe'), compiler });
   const payload = await stagePayload({ projectRoot: root, destination: path.join(work,'payload'),
-    runtime, launcher: native.output, version, withoutOutlook, mailDependencies });
+    runtime, launcher: native.output, version, withoutOutlook, mailDependencies, windowsOcrAssets,
+    windowsOcrCache: path.join(cacheDir, 'windows-ocr') });
   const outputDir = path.join(work, 'installer-output');
   await mkdir(outputDir);
   const args = [`/DStageDir=${payload.directory}`,`/DOutputDir=${outputDir}`,`/DAppVersion=${version}`];
@@ -179,14 +191,16 @@ export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DE
   await regularFile(built);
   const manifest = {
     format: 1, app: 'FocusDesk', version, builtAt: new Date().toISOString(),
-    platform: 'win32', architecture: 'x64', outlookIncluded: !withoutOutlook, testBuild: Boolean(testUserDataDir),
+    platform: 'win32', architecture: 'x64', offlineOcr: { engine: WINDOWS_OCR_LOCK.engine, version: WINDOWS_OCR_LOCK.version,
+      languages: WINDOWS_OCR_LOCK.languages, tessdataCommit: WINDOWS_OCR_LOCK.tessdataCommit }, outlookIncluded: !withoutOutlook, testBuild: Boolean(testUserDataDir),
     runtime: { ...runtime, directory: undefined, executable: undefined, license: undefined },
     toolchain: { innoVersion: INNO_TOOL.version, innoSetupSha256: INNO_TOOL.sha256,
       innoCompilerSha256: inno.compilerSha256, launcherSourceSha256: native.sourceSha256,
       launcherCompiler: path.basename(native.compiler),
       installerScriptSha256: await fileSha256(path.join(root,'installer/FocusDesk.iss')),
       buildScriptSha256: await fileSha256(fileURLToPath(import.meta.url)),
-      runtimeLockSha256: await fileSha256(path.join(root,'installer/runtime-lock.json')) },
+      runtimeLockSha256: await fileSha256(path.join(root,'installer/runtime-lock.json')),
+      windowsOcrLockSha256: await fileSha256(path.join(root,'installer/windows-ocr-lock.json')) },
     payload: payload.files, installerSha256: await fileSha256(built),
     installerBytes: (await lstat(built)).size,
   };
@@ -219,7 +233,7 @@ async function main() {
   const args = process.argv.slice(2);
   const options = {};
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/build-installer.mjs [--output PATH/FocusDesk-Setup.exe] [--test-user-data-dir PATH] [--test-app-version X.Y.Z] [--compiler PATH] [--mail-dependencies PATH] [--without-outlook]');
+    console.log('Usage: node scripts/build-installer.mjs [--output PATH/FocusDesk-Setup.exe] [--test-user-data-dir PATH] [--test-app-version X.Y.Z] [--compiler PATH] [--mail-dependencies PATH] [--windows-ocr-assets PATH] [--without-outlook]');
     return;
   }
   for (let i=0;i<args.length;i+=2) {
@@ -228,6 +242,7 @@ async function main() {
     if (args[i]==='--output') options.output=args[i+1];
     else if (args[i]==='--test-user-data-dir') options.testUserDataDir=args[i+1];
     else if (args[i]==='--test-app-version') options.testAppVersion=args[i+1];
+    else if (args[i]==='--windows-ocr-assets') options.windowsOcrAssets=args[i+1];
     else if (args[i]==='--mail-dependencies') options.mailDependencies=args[i+1];
     else if (args[i]==='--compiler') options.compiler=args[i+1];
     else throw new Error(`Unknown build option: ${args[i]}`);
