@@ -113,6 +113,16 @@ jobs:
         run: |
           $os = Get-CimInstance Win32_OperatingSystem
           $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          if ($env:TEST_OS -eq 'windows-11-arm') {
+            # Inventory known first-logon surfaces on this disposable host before FocusDesk runs.
+            $session = (Get-Process -Id $PID).SessionId
+            $names = @('WWAHost','CloudExperienceHostBroker','StartMenuExperienceHost','SystemPropertiesPerformance')
+            foreach ($process in @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) {
+              $hasWindow = $process.MainWindowHandle -ne [IntPtr]::Zero
+              $privacyPage = $process.MainWindowTitle -eq 'Choose privacy settings for your device'
+              Write-Output "Hosted desktop before installation: $($process.ProcessName), has window $hasWindow, exact privacy page title $privacyPage"
+            }
+          }
           if ((node -p "process.arch") -ne 'x64') { throw 'The test must exercise the x64 application.' }
           if ($env:TEST_OS -eq 'windows-11-arm' -and ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $arch -ne 'Arm64')) {
             throw 'Expected a Windows 11 Arm client.'

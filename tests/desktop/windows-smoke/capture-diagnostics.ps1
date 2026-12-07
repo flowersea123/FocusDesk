@@ -10,6 +10,19 @@ $area = New-Object DesktopSurface+RECT
 $size = 'unavailable'
 if ([DesktopSurface]::SystemParametersInfo(48,0,[ref]$area,0)) { $size = "$($area.Right-$area.Left)x$($area.Bottom-$area.Top)" }
 $categories = @{}
+$details = @{}
+$hosted = $env:GITHUB_ACTIONS -eq 'true' -and $env:FOCUSDESK_SMOKE_OS -in @('windows-11-arm','windows-latest')
+$useLabels = $false
+if ($hosted) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+        $references = @([System.Windows.Automation.AutomationElement].Assembly.Location,
+            [System.Windows.Automation.ControlType].Assembly.Location, [System.Windows.DependencyObject].Assembly.Location) | Select-Object -Unique
+        Add-Type -Path (Join-Path $PSScriptRoot 'SystemSetupLabels.cs') -ReferencedAssemblies $references
+        $useLabels = $true
+    } catch { }
+}
+
 $indicatorId = 0
 $systemRoot = [IO.Path]::GetFullPath($env:SystemRoot).TrimEnd('\')
 $cloudApps = 'Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy'
@@ -19,27 +32,65 @@ function Owner-Category ([uint32]$owner) {
     if ($owner -eq $indicatorId) { return 'focusdesk' }
     if ($categories.ContainsKey($owner)) { return $categories[$owner] }
     $path, $family, $application = [DesktopSurface]::Identity($owner)
+    if (!$path) {
+        $localProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$owner" -ErrorAction SilentlyContinue
+        if ($localProcess -and $localProcess.ExecutablePath) { $path = $localProcess.ExecutablePath }
+    }
     $name = [IO.Path]::GetFileNameWithoutExtension($path)
+    if (!$name) { $name = (Get-Process -Id $owner -ErrorAction SilentlyContinue).ProcessName }
+    if (!$name -and $localProcess) { $name = [IO.Path]::GetFileNameWithoutExtension($localProcess.Name) }
     $category = 'unknown'
-    $windowsFile = $path.StartsWith("$systemRoot\",[StringComparison]::OrdinalIgnoreCase)
-    if ($windowsFile -and (($family -eq $cloudApps) -or ($application -like "$cloudApps!*") -or
-        ($path -like "$systemRoot\SystemApps\$cloudApps\*") -or
-        (($name -in @('msoobe','oobe','oobeldr','UserOOBEBroker','CloudExperienceHostBroker','OOBENetworkConnectionFlow')) -and
-         (([IO.Path]::GetDirectoryName($path)) -in @("$systemRoot\System32\OOBE","$systemRoot\System32","$systemRoot\SysWOW64\OOBE"))))) {
+    $windowsFile = $path -and $path.StartsWith("$systemRoot\",[StringComparison]::OrdinalIgnoreCase)
+    $cloud = ($family -eq $cloudApps) -or ($application -like "$cloudApps!*") -or ($path -like "$systemRoot\SystemApps\$cloudApps\*")
+    $setupBinary = ($name -in @('msoobe','oobe','oobeldr','UserOOBEBroker','CloudExperienceHostBroker','OOBENetworkConnectionFlow')) -and
+        (([IO.Path]::GetDirectoryName($path)) -in @("$systemRoot\System32\OOBE","$systemRoot\System32","$systemRoot\SysWOW64\OOBE"))
+    $sharedHost = $name -in @('WWAHost','ApplicationFrameHost','RuntimeBroker','SystemSettings','ShellExperienceHost','UserOOBEBroker')
+    $signer = 'unavailable'
+    if ($path -and ($hosted -or ($windowsFile -and ($cloud -or $setupBinary))) -and (Test-Path -LiteralPath $path -PathType Leaf)) {
         $signature = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction SilentlyContinue
-        if ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $category = 'system-onboarding' }
-    } elseif ($windowsFile -and $name -in @('LockApp','LogonUI','consent','CredentialUIBroker','winlogon')) { $category = 'protected-system' }
+        $signer = if ($signature.Status -eq 'Valid') {
+            if ($signature.SignerCertificate.Subject -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { 'microsoft-valid' } else { 'other-valid' }
+        } elseif ($signature) { $signature.Status.ToString() } else { 'unavailable' }
+    }
+    if ($windowsFile -and $signer -eq 'microsoft-valid' -and ($cloud -or $setupBinary)) { $category = 'system-onboarding' }
+    elseif ($windowsFile -and $name -in @('LockApp','LogonUI','consent','CredentialUIBroker','winlogon')) { $category = 'protected-system' }
     elseif ($windowsFile -and $name -in @('explorer','ShellExperienceHost','StartMenuExperienceHost','ShellHost')) { $category = 'taskbar-shell' }
     elseif ($name -in @('msedge','chrome','firefox','msedgewebview2')) { $category = 'browser' }
     elseif ($name -eq 'FocusDesk' -and ([IO.Path]::GetDirectoryName($path)) -ieq ([IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($ProductRuntime)) + '\launcher')) { $category = 'focusdesk' }
+    $details[$owner] = [ordered]@{
+        executable=if ($name -match '^[a-zA-Z0-9_. -]{1,72}$') { $name } else { 'unavailable' }
+        location=if ($windowsFile) { 'windows' } elseif ($path) { 'other' } else { 'unavailable' }
+        package=if ($cloud) { 'cloud-experience' } elseif ($family -or $application) { 'other' } else { 'none-or-inaccessible' }
+        signer=$signer
+        setup=if ($category -eq 'system-onboarding') { if ($cloud) { 'signed-cloud-experience' } else { 'signed-setup-binary' } } else { 'none' }
+        verifiedSetupHost=($windowsFile -and $sharedHost -and $signer -eq 'microsoft-valid')
+    }
     $categories[$owner] = $category
     return $category
 }
-function Surface-Category ([uint32[]]$owners) {
+function Surface-Category ([uint32[]]$owners, [IntPtr]$hit) {
     if (!$owners.Count) { return 'none' }
     $categoriesAtPoint = @($owners | ForEach-Object { Owner-Category $_ })
     if ($categoriesAtPoint -contains 'system-onboarding') { return 'system-onboarding' }
+    if ($useLabels -and $hit -ne [IntPtr]::Zero) {
+        foreach ($owner in $owners) {
+            if (!$details[$owner].verifiedSetupHost) { continue }
+            $evidence = [SystemSetupLabels]::Match([DesktopSurface]::Root($hit))
+            if ($evidence -ne 'none') { $details[$owner].setup = $evidence; return 'system-onboarding' }
+        }
+    }
     return $categoriesAtPoint[0]
+}
+function Describe-Window ([IntPtr]$hit) {
+    if ($hit -eq [IntPtr]::Zero) { return @{ kind='none' } }
+    $owner = [DesktopSurface]::Owner($hit)
+    $role = Owner-Category $owner
+    $class = [DesktopSurface]::ClassName($hit)
+    $summary = [ordered]@{kind=$role; class=if ($class -match '^[a-zA-Z0-9_!#. :()-]{1,128}$') { $class } else { 'other' }}
+    if ($details.ContainsKey($owner)) {
+        foreach ($key in @('executable','location','package','signer','setup')) { $summary[$key] = $details[$owner][$key] }
+    } elseif ($role -in @('fixture','focusdesk')) { $summary.executable=$role }
+    return $summary
 }
 
 $limit = [Diagnostics.Stopwatch]::StartNew()
@@ -61,7 +112,10 @@ while (!$fixture.HasExited -and $limit.Elapsed.TotalSeconds -lt 180) {
     }
     $button = [DesktopSurface]::StopButton($indicator)
     # Resolve hit owners before certificate verification, which may briefly block.
-    $fgOwners = [DesktopSurface]::Owners([DesktopSurface]::GetForegroundWindow(),$false)
+    $fg = [DesktopSurface]::GetForegroundWindow()
+    $fixtureHit = [DesktopSurface]::CenterWindow($window)
+    $stopHit = [DesktopSurface]::CenterWindow($button)
+    $fgOwners = [DesktopSurface]::Owners($fg,$false)
     $fixtureOwners = [DesktopSurface]::Owners($window,$true)
     $buttonOwners = [DesktopSurface]::Owners($button,$true)
     $buttonHit = [DesktopSurface]::OwnButtonHit($button)
@@ -71,10 +125,20 @@ while (!$fixture.HasExited -and $limit.Elapsed.TotalSeconds -lt 180) {
         windowStation=[DesktopSurface]::WindowStation(); threadDesktop=[DesktopSurface]::ThreadDesktop()
         inputDesktop=[DesktopSurface]::InputDesktop(); monitors=[DesktopSurface]::GetSystemMetrics(80); workArea=$size
         fixturePresent=($window -ne [IntPtr]::Zero); stopPresent=($button -ne [IntPtr]::Zero); ownStopHit=$buttonHit
-        foreground=(Surface-Category $fgOwners); foregroundCoversFixture=$covers
-        fixtureCenter=(Surface-Category $fixtureOwners); stopButtonCenter=(Surface-Category $buttonOwners)
+        foreground=(Surface-Category $fgOwners $fg); foregroundCoversFixture=$covers
+        fixtureCenter=(Surface-Category $fixtureOwners $fixtureHit); stopButtonCenter=(Surface-Category $buttonOwners $stopHit)
     }
-    [Console]::Out.WriteLine(($sample | ConvertTo-Json -Compress))
+    if ($hosted) {
+        $root = [DesktopSurface]::Root($fixtureHit)
+        $sample.hostedSources = [ordered]@{
+            foreground=(Describe-Window $fg); fixturePoint=(Describe-Window $fixtureHit)
+            fixturePointRoot=(Describe-Window $root); stopPoint=(Describe-Window $stopHit)
+            sameRootAsForeground=($fg -ne [IntPtr]::Zero -and $root -eq [DesktopSurface]::Root($fg))
+            fixturePointIsRoot=($fixtureHit -ne [IntPtr]::Zero -and $root -eq $fixtureHit)
+            fixedSetupLabelProbe=$useLabels
+        }
+    }
+    [Console]::Out.WriteLine(($sample | ConvertTo-Json -Compress -Depth 5))
     [Console]::Out.Flush()
     Start-Sleep -Milliseconds 200
 }

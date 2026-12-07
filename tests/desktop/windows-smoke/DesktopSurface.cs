@@ -62,7 +62,7 @@ public static class DesktopSurface {
             return new string[] { path, package, GetApplicationUserModelId(handle,ref length,identity)==0 ? identity.ToString() : "" };
         } finally { CloseHandle(handle); }
     }
-    static string ClassName(IntPtr window) {
+    public static string ClassName(IntPtr window) {
         var name=new StringBuilder(128);
         GetClassName(window,name,name.Capacity);
         return name.ToString();
@@ -85,6 +85,15 @@ public static class DesktopSurface {
         },IntPtr.Zero);
         return button;
     }
+    public static IntPtr CenterWindow(IntPtr target) {
+        RECT rect;
+        if (!Visible(target) || !GetWindowRect(target,out rect) || rect.Left>=rect.Right || rect.Top>=rect.Bottom) return IntPtr.Zero;
+        return WindowFromPhysicalPoint(new POINT {X=rect.Left+(rect.Right-rect.Left)/2,Y=rect.Top+(rect.Bottom-rect.Top)/2});
+    }
+    public static uint Owner(IntPtr window) {
+        uint pid; GetWindowThreadProcessId(window,out pid); return pid;
+    }
+    public static IntPtr Root(IntPtr window) { return GetAncestor(window,2); }
     public static bool OwnButtonHit(IntPtr button) {
         RECT rect;
         if (!Visible(button) || !GetWindowRect(button,out rect)) return false;
