@@ -19,6 +19,7 @@ namespace {
 constexpr UINT PIPE_LINE = WM_APP + 1, PIPE_END = WM_APP + 2, TRAY = WM_APP + 3, COMMAND = WM_APP + 10;
 constexpr UINT DASHBOARD = 101, CONNECT = 102, LOGS = 103, IMPORT = 104, NETWORK = 105, EXIT_APP = 106;
 HWND windowHandle{}; HANDLE job{}, host{}, inputPipe{}, instanceMutex{};
+HWND controlStatus{}, controlOpen{};
 NOTIFYICONDATAW tray{}; std::wstring root, userRoot, windowClass;
 bool quitting = false, ready = false, testMode = false; unsigned port = 8787; int resultCode = 0;
 HANDLE reader{};
@@ -64,6 +65,44 @@ void testState(const char* phase) {
   if (!testMode) return;
   FILE* out = _wfopen((userRoot + L"\\logs\\test-state.json").c_str(), L"wb");
   if (out) { std::fprintf(out, "{\"pid\":%lu,\"phase\":\"%s\",\"port\":%u}", GetCurrentProcessId(), phase, port); std::fclose(out); }
+}
+void refreshControlWindow() {
+  if (!controlStatus) return;
+  SetWindowTextW(controlStatus, ready ? L"工作台已就绪。关闭此窗口将退出 FocusDesk。" : L"正在启动工作台…");
+  EnableWindow(controlOpen, ready);
+}
+bool ensureDesktopControls() {
+  if (Shell_NotifyIconW(NIM_ADD, &tray) || Shell_NotifyIconW(NIM_MODIFY, &tray)) return true;
+  logEvent("TRAY_UNAVAILABLE");
+  if (controlStatus) return IsWindowVisible(windowHandle) != FALSE;
+
+  // Explorer can have a desktop before its notification area accepts icons.
+  // Keep a visible way to open or exit the app even if the tray never appears.
+  constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+  SetWindowLongPtrW(windowHandle, GWL_STYLE, style);
+  RECT bounds{0, 0, 366, 112};
+  if (!AdjustWindowRectEx(&bounds, style, FALSE, 0)) return false;
+  const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+  RECT desktop{};
+  if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &desktop, 0)) return false;
+  if (!SetWindowPos(windowHandle, nullptr, (desktop.left + desktop.right - width) / 2,
+                    (desktop.top + desktop.bottom - height) / 2, width, height,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)) return false;
+  auto child = [](const wchar_t* type, const wchar_t* label, DWORD extra, int x, int y, int w, int h, UINT action) {
+    HWND handle = CreateWindowExW(0, type, label, WS_CHILD | WS_VISIBLE | extra, x, y, w, h, windowHandle,
+                                  reinterpret_cast<HMENU>(static_cast<UINT_PTR>(action)), GetModuleHandleW(nullptr), nullptr);
+    if (handle) SendMessageW(handle, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+    return handle;
+  };
+  controlStatus = child(L"STATIC", L"", 0, 16, 16, 338, 30, 0);
+  controlOpen = child(L"BUTTON", L"打开工作台", WS_TABSTOP | BS_DEFPUSHBUTTON, 16, 63, 152, 32, DASHBOARD);
+  const HWND exitButton = child(L"BUTTON", L"退出 FocusDesk", WS_TABSTOP, 180, 63, 152, 32, EXIT_APP);
+  if (!controlStatus || !controlOpen || !exitButton) return false;
+  refreshControlWindow();
+  ShowWindow(windowHandle, SW_SHOWNORMAL);
+  if (!IsWindowVisible(windowHandle)) return false;
+  logEvent("CONTROL_WINDOW_SHOWN");
+  return true;
 }
 void tell(const std::wstring& text, bool error = false) {
   if (!testMode) MessageBoxW(windowHandle, text.c_str(), L"FocusDesk", MB_OK | (error ? MB_ICONERROR : MB_ICONINFORMATION));
@@ -123,7 +162,7 @@ void onLine(const std::string& line) {
     const auto value = line.substr(6);
     if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) return;
     unsigned long number = std::strtoul(value.c_str(), nullptr, 10); if (!number || number > 65535) return;
-    port = static_cast<unsigned>(number); ready = true; KillTimer(windowHandle, 1);
+    port = static_cast<unsigned>(number); ready = true; KillTimer(windowHandle, 1); refreshControlWindow();
     logEvent("BACKEND_READY"); testState("ready"); openUrl(L"");
   } else if (line.rfind("ERROR|", 0) == 0) {
     KillTimer(windowHandle, 1);
@@ -155,6 +194,10 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
   if (message == PIPE_LINE) { auto* line = reinterpret_cast<std::string*>(lParam); if (!quitting) onLine(*line); delete line; return 0; }
   if (message == PIPE_END) { if (!quitting) { logEvent("HOST_UNEXPECTED_EXIT"); resultCode = 1; tell(L"FocusDesk 后台服务已停止，请查看日志后重新启动。", true); stopHost(); } return 0; }
   if (message == COMMAND) { perform(static_cast<UINT>(wParam)); return 0; }
+  if (message == WM_COMMAND && controlStatus && HIWORD(wParam) == BN_CLICKED) {
+    const UINT action = LOWORD(wParam);
+    if (action == DASHBOARD || action == EXIT_APP) { perform(action); return 0; }
+  }
   if (message == WM_TIMER && wParam == 1) {
     KillTimer(windowHandle, 1);
     if (!ready && !quitting) {
@@ -178,7 +221,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
   if (message == WM_CLOSE) { stopHost(); return 0; }
   if (message == WM_DESTROY) { PostQuitMessage(0); return 0; }
   if (message == RegisterWindowMessageW(L"TaskbarCreated")) {
-    if (!quitting && !Shell_NotifyIconW(NIM_ADD, &tray)) { logEvent("TRAY_UNAVAILABLE"); resultCode = 1; tell(L"无法恢复 FocusDesk 托盘入口，应用将安全退出。", true); stopHost(); }
+    if (!quitting && !ensureDesktopControls()) { resultCode = 1; tell(L"无法恢复 FocusDesk 的桌面入口。请重新打开应用。", true); stopHost(); }
     return 0;
   }
   return DefWindowProcW(hwnd, message, wParam, lParam);
@@ -275,14 +318,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   if (!windowHandle) return 1;
   tray.cbSize = sizeof(tray); tray.hWnd = windowHandle; tray.uID = 1; tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
   tray.uCallbackMessage = TRAY; tray.hIcon = klass.hIcon; lstrcpynW(tray.szTip, L"FocusDesk — 右键打开菜单", 128);
-  if (!Shell_NotifyIconW(NIM_ADD, &tray)) {
-    logEvent("TRAY_UNAVAILABLE"); tell(L"无法创建 FocusDesk 托盘图标，因此没有启动后台服务。请检查 Windows 通知区域后重新启动。", true);
+  if (!ensureDesktopControls()) {
+    logEvent("CONTROLS_UNAVAILABLE"); tell(L"无法打开 FocusDesk 桌面控制窗口。请检查 Windows 桌面后重新启动。", true);
     DestroyWindow(windowHandle); ReleaseMutex(instanceMutex); CloseHandle(instanceMutex); return 1;
   }
   logEvent("APPLICATION_START"); testState("starting");
   if (!startHost()) { resultCode = 1; logEvent("HOST_START_FAILED"); tell(explanation("RUNTIME_MISSING"), true); stopHost(); }
   else SetTimer(windowHandle, 1, 30000, nullptr);
-  MSG message{}; while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
+  MSG message{}; while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+    if (controlStatus && (message.message == WM_KEYDOWN || message.message == WM_KEYUP) && IsDialogMessageW(windowHandle, &message)) continue;
+    TranslateMessage(&message); DispatchMessageW(&message);
+  }
   if (host) CloseHandle(host);
   ReleaseMutex(instanceMutex); CloseHandle(instanceMutex); return resultCode;
 }

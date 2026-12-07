@@ -102,6 +102,26 @@ function Check-Shortcuts {
         Check ($target.TargetPath -ieq $launcher -and -not $target.Arguments) "Unexpected shortcut target $link"
     }
 }
+function Check-UserControl($process, $launchEvents) {
+    if ($launchEvents -match ' CONTROL_WINDOW_SHOWN$') {
+        if (-not ('FocusDeskQaWindow' -as [type])) {
+            Add-Type 'using System; using System.Runtime.InteropServices; public static class FocusDeskQaWindow { [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd); [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId); }'
+        }
+        Wait-For {
+            $process.Refresh()
+            $hwnd = $process.MainWindowHandle
+            [uint32]$ownerPid = 0
+            $hwnd -ne [IntPtr]::Zero -and $process.MainWindowTitle -ceq 'FocusDesk' -and
+                [FocusDeskQaWindow]::IsWindowVisible($hwnd) -and [FocusDeskQaWindow]::IsWindowEnabled($hwnd) -and
+                [FocusDeskQaWindow]::GetWindowThreadProcessId($hwnd, [ref]$ownerPid) -ne 0 -and $ownerPid -eq $process.Id
+        } 'visible and enabled FocusDesk control window belonging to the shortcut launcher'
+        Write-Host 'PASS: the running shortcut launcher has a visible, enabled FocusDesk control window.'
+    } else {
+        Check (-not ($launchEvents -match ' TRAY_UNAVAILABLE$')) 'The launcher lost the tray without displaying a control window.'
+        Check ($launchEvents -match ' BACKEND_READY$') 'The native launcher did not confirm readiness.'
+        Write-Host 'PASS: native notification area startup completed.'
+    }
+}
 function Start-App {
     Check-Shortcuts
     if (-not $script:startedTestProfile) {
@@ -120,9 +140,15 @@ function Start-App {
         Wait-For { -not $script:testHost.HasExited -and (Read-Overview).revision } 'installed host startup'
         return $script:testHost.Id
     }
+    $log = Join-Path $userData 'logs\launcher.log'
+    $priorLines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue).Count
     Start-Process -FilePath $shortcut
     Wait-For { (Read-Overview).revision -and @(Get-Launchers).Count -eq 1 } 'normal startup from the production shortcut'
-    return @(Get-Launchers)[0].Id
+    Wait-For { @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-Object -Skip $priorLines) -match ' BACKEND_READY$' } 'native launcher readiness'
+    $process = @(Get-Launchers)[0]
+    $events = @(Get-Content -LiteralPath $log | Select-Object -Skip $priorLines)
+    Check-UserControl $process $events
+    return $process.Id
 }
 function Stop-App {
     if ($HostOnly) {
@@ -173,7 +199,7 @@ try {
         Start-Process -FilePath $desktopIcon
         Wait-For { @(Select-String -LiteralPath $log -SimpleMatch 'OPEN_DASHBOARD').Count -gt $opens -and @(Get-Launchers).Count -eq 1 } 'duplicate shortcut activation'
         Check (@(Get-Launchers)[0].Id -eq $firstPid) 'Duplicate shortcut did not reuse the existing launcher.'
-        Write-Host 'PASS: both production shortcuts share one native tray instance.'
+        Write-Host 'PASS: both production shortcuts share one native launcher instance.'
     }
 
     $browserScript = Join-Path $PSScriptRoot 'windows-smoke\browser.mjs'
