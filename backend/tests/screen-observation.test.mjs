@@ -11,6 +11,7 @@ import { createScreenObservationHandler, createScreenObservationService } from '
 import { cropFromText } from '../src/visible-lesson.ts';
 import { attributedTask, namedReadingOwner, paperVisitOwner } from '../src/reading-attribution.ts';
 import { createDemoServer } from '../src/service.ts';
+import { createForegroundRecorder } from '../src/foreground-recorder.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // A two-pixel square re-encoded by the browser's JPEG encoder.
@@ -1067,6 +1068,8 @@ test('a native chat crop reads the visible reply or bilingual draft, never conve
   assert.equal(draft.taskId,null);
   assert.deepEqual(draft.completedParts,[]);
   assert.equal(await inspect(sidebar),null);
+  // Unattributed invitation text can be a user input/draft; a generic label
+  // is not permission to retain it without a read-only turn or crop boundary.
   assert.equal(await inspect([...sidebar,box('ChatGPT',320,100,140),...english]),null);
   assert.equal(await inspect([...sidebar,box('翻译',320,159,55),...english]),null);
   assert.equal(await inspect([...sidebar,{...cn,x:20},...chinese,en,...english]),null);
@@ -1090,4 +1093,654 @@ test('an OCR-verified document in a crop retains its own title and measured posi
   assert.deepEqual(matched.readingPosition,document.position);
   assert.deepEqual(matched.completedParts,[]);
   assert.equal(matched.progress,null);
+});
+
+test('native chat material without an author is recorded from actual full and cropped body text without assigning speech or task progress',async()=>{
+  const box=(text,x,y,width=540,height=16)=>({text,x,y,width,height});
+  let rows=[box('Process reward model evaluation',300,90,380,25),
+    box('PRMBench evaluates fine-grained process reward models on reasoning steps.',300,150),
+    box('Earliest Invalid Step identifies the first incorrect transition in a solution.',300,180),
+    box('The evaluation compares local errors with validity of the complete reasoning path.',300,210),
+    box('A structured review separates benchmark observations from future research plans.',300,240)];
+  let calls=0;
+  const service=createScreenObservationService({getTasks:async()=>[{id:'prm',title:'Research PRMBench'}],
+    readCrop:async()=>cropFromText({width:900,height:650,boxes:rows},'Gemini'),
+    fetcher:async(_url,options)=>{calls++;return completion(JSON.parse(options.body).response_format.json_schema.name==='visible_activity_topic' ? {screenObjects:[{text:'process reward models',row:1,use:'subject-matter'}]} : {...output,surfaceKind:'other',completedParts:[]})}});
+  for (const partial of [true,undefined]) {
+    const seen=await service.foreground(image,new AbortController().signal,'prm',{appName:'Gemini',...(partial?{partial}: {})});
+    assert.equal(seen.taskId,null);
+    assert.equal(seen.activityEvidence.readingSource,'visible-content');
+    assert.equal(seen.activityEvidence.title,'Process reward model evaluation');
+    assert.match(seen.activityEvidence.visibleLines.join(' · '),/PRMBench.*Earliest Invalid Step/);
+    assert.match(seen.summary,/可见文字/);
+    assert.doesNotMatch(seen.summary,/AI 回复|已发送|完成任务/);
+    assert.deepEqual(seen.completedParts,[]);assert.equal(seen.progress,null);assert.equal(seen.nextStep,'');
+    assert.ok(seen.summary.length<=400);
+  }
+  rows=rows.slice(1); // Scrolling past the heading must not invent it from an old frame.
+  const scrolled=await service.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  assert.equal(scrolled.activityEvidence.title,'本屏可见 · process reward models');
+  assert.equal(scrolled.activityEvidence.titleSource,'fragment-label');
+  assert.deepEqual(scrolled.activityEvidence.visibleLines,rows.map(row=>row.text));
+  assert.equal(calls,1);
+  rows=[];
+  assert.ok(await service.foreground(image,new AbortController().signal,undefined,{appName:'Gemini'}));
+  assert.equal(calls,2); // An inconclusive full OCR scan preserves existing full-window extraction.
+});
+
+test('an unnamed structured IDE crop records attested material without a task, completion or local model',async()=>{
+  const box=(text,x,y,width,height=16)=>({text,x,y,width,height});
+  let rows=[box('Earliest Invalid Step identifies local reasoning validity',60,150,370,22),
+    box('The first invalid transition is distinct from a final wrong answer.',60,182,390),
+    box('PRMBench compares process reward model judgments',60,330,370,22),
+    box('Different benchmarks evaluate different kinds of reasoning errors.',60,362,390),
+    box('Local reasoning error taxonomy',520,200,210,24),box('Process reward evaluation methods',520,340,240,24)];
+  const service=createScreenObservationService({getTasks:async()=>[{id:'prm',title:'Research PRMBench'}],
+    readCrop:async()=>cropFromText({width:900,height:600,boxes:rows},'Antigravity IDE'),
+    endpoint:'https://untrusted.invalid',fetcher:async()=>assert.fail('attested material does not need model access')});
+  const inspect=()=>service.foreground(image,new AbortController().signal,'prm',{appName:'Antigravity IDE',partial:true});
+  const seen=await inspect();
+  assert.equal(seen.taskId,null);assert.equal(seen.activityEvidence.readingSource,'visible-content');
+  assert.match(seen.activityEvidence.visibleLines.join(' · '),/Earliest Invalid Step.*PRMBench/);
+  assert.deepEqual(seen.completedParts,[]);assert.equal(seen.progress,null);assert.equal(seen.nextStep,'');
+  rows.push(box('Private Browsing',30,40,180));
+  assert.equal(await inspect(),null);
+});
+
+test('recognition skips report a safe reason without replacing the null result or exposing text',async()=>{
+  let crop={lines:[]}, reason;
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>crop,
+    fetcher:async()=>completion({taskLabel:'unseen',workLine:'unseen',bodyQuote:'unseen',surfaceKind:'other'})});
+  const see=(app='Gemini')=>service.foreground(image,new AbortController().signal,undefined,{appName:app,partial:true},value=>{reason=value});
+  assert.equal(await see(),null);assert.equal(reason,'unreadable-text');
+  crop={lines:['Recent conversations','Yesterday']};
+  assert.equal(await see(),null);assert.equal(reason,'chat-layout');
+  crop={lines:['An unnamed content pane','A substantive line that the model cannot corroborate']};
+  assert.equal(await see('Antigravity'),null);assert.equal(reason,'unverified-content');
+});
+
+test('an unassigned browser article retains its independently quoted body while a sidebar or search result remains weak',async()=>{
+  const box=(text,x,y,width,height=16)=>({text,x,y,width,height});
+  const title='Coastal measurement methods';
+  const first='The survey team compared the tidal height recorded at three stations.';
+  const second='Each gauge captured the same rise before the next high tide.';
+  let rows=[box(title,90,112,370,28),box(first,90,172,488),box(second,90,195,458)];
+  const service=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:800,height:600,boxes:rows},'Chrome'),
+    fetcher:async()=>completion({taskLabel:title,workLine:first,bodyQuote:second,surfaceKind:'reading'})});
+  const see=(crop)=>service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true,...(crop?{crop}: {})});
+  const observed=await see();
+  assert.equal(observed.activityEvidence.readingSource,'visible-content');
+  assert.deepEqual(observed.activityEvidence.visibleLines,[first,second]);
+  assert.equal(observed.taskId,null);assert.equal(observed.progress,null);assert.deepEqual(observed.completedParts,[]);
+  rows=[...rows,box('Search results',20,50,180)];
+  assert.notEqual((await see()).activityEvidence?.readingSource,'visible-content');
+  rows=rows.filter(row=>row.text!=='Search results');
+  assert.notEqual((await see({x:1600,y:50,width:390,height:650,windowWidth:2000,windowHeight:900})).activityEvidence?.readingSource,'visible-content');
+});
+
+test('browser conversations retain multilingual mathematics with or without crop metadata and reject raw clipped secrets',async()=>{
+  const box=(text,x,y,width,height=30)=>({text,x,y,width,height});
+  let rows=[box('Gemini Pro',70,150,170,25),box('由定义可知这个变量服从标准正态分布。',160,280,340,32),
+    box('下面分别考虑两个独立变量所满足的条件：',130,440,350),box('条件一（来自 Lemma 4）：W=',190,590,380),
+    box('独立性条件（来自 Lemma 4）用于后续推导',190,670,430),box('Y - EY',450,830,100),box('s / √m',450,875,100),
+    box('Supplementary worksheet.pdf',150,1070,290,25),box('请解释这里的变量与公式有什么关系',130,1180,410),box('问问 Gemini',250,1300,180,28)];
+  const service=createScreenObservationService({getTasks:async()=>[{id:'math',title:'Study probability'}],
+    readCrop:async()=>cropFromText({width:657,height:1440,boxes:rows},'Google Chrome'),
+    endpoint:'https://untrusted.invalid',fetcher:async()=>assert.fail('visible mathematics uses no model')});
+  const crop={x:2,y:2,width:413,height:905,windowWidth:882,windowHeight:909};
+  for (const context of [{partial:true},{partial:true,crop},{pageTitle:'General mathematical explanation - Google Gemini'}]) {
+    const observed=await service.foreground(image,new AbortController().signal,'math',{appName:'Google Chrome',...context});
+    assert.equal(observed.activityEvidence.readingSource,'visible-content');
+    assert.equal(observed.activityEvidence.title,'可见答复片段');
+    assert.match(observed.activityEvidence.visibleLines.join(' · '),/标准正态分布/);
+    assert.match(observed.activityEvidence.visibleLines.join(' · '),/Lemma 4/);
+    assert.doesNotMatch(observed.summary,/worksheet|请解释|AI 回复/);
+    assert.equal(observed.taskId,null);assert.equal(observed.progress,null);assert.deepEqual(observed.completedParts,[]);
+  }
+  rows.push(box('Password: clipped-fixture-value',0,60,656));
+  assert.equal(await service.foreground(image,new AbortController().signal,undefined,{appName:'Google Chrome',partial:true}),null);
+});
+
+test('sparse crop OCR keeps raw address identity transient and promotes only independently agreed interior lesson phrases',async()=>{
+  const box=(text,x,y,width,height=30)=>({text,x,y,width,height});
+  const rows=[box('Gemini Pro',70,150,170,25),box('https://gemini.google.com/app/example',202,100,453,25),
+    {...box('这两个向量在平面上彼此正交',130,350,310),interior:true},
+    {...box('向量长度保持不变而方向发生旋转',130,560,350),interior:true},
+    {...box('将坐标轴旋转后可以得到新的表示',130,780,360),interior:true}];
+  const service=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:657,height:1440,boxes:rows},'Google Chrome'),
+    endpoint:'https://untrusted.invalid',fetcher:async()=>assert.fail('agreed interior text has no model dependency')});
+  const seen=await service.foreground(image,new AbortController().signal,undefined,{appName:'Google Chrome',partial:true});
+  assert.equal(seen.activityEvidence.readingSource,'visible-content');
+  assert.deepEqual(seen.activityEvidence.visibleLines,rows.slice(2).map(row=>row.text));
+  assert.doesNotMatch(JSON.stringify(seen),/https|gemini.google.com|rawLayout|interior/);
+  assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+});
+
+test('formal conversation facts work offline and local semantic spans never bypass source ambiguity',async()=>{
+  const box=(text,x,y,width,height=30)=>({text,x,y,width,height});
+  const left=[box('Rotor period and angular speed',130,350,350),box('Measured rotation length',130,420,350),
+    box('T = 2π √(L/g)',150,510,280),box('ω = 2π / T',150,590,280)];
+  const right=[box('Stored power and charge balance',800,350,350),box('Measured electrical resistance',800,420,350),
+    box('Q = C × V',820,510,280),box('E = Q × V / 2',820,590,280)];
+  const header=[box('Gemini Pro',70,150,170,25),box('gemini.google.com/app/example',100,70,400)];
+  let rows=[...header,...left],calls=0,spans=left.map(row=>row.text);
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:1200,height:1440,boxes:rows},'Chrome'),
+    fetcher:async(_url,options)=>{calls++;const request=JSON.parse(options.body);
+      if(request.response_format.json_schema.name==='visible_activity_topic') return completion({screenObjects:[{text:'Rotor period',row:1,use:'subject-matter'},{text:'rotation length',row:2,use:'subject-matter'}]});
+      assert.ok(request.response_format.json_schema.schema.properties.spans);
+      return completion({taskLabel:'',workLine:'Unverified merged content',bodyQuote:'A merged unverified sentence.',surfaceKind:'other',spans})}});
+  const see=()=>service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true});
+  assert.equal((await see()).activityEvidence.readingSource,'visible-content');assert.equal(calls,1);
+  rows.push(...right);
+  assert.equal(await see(),null);assert.equal(calls,1);
+  const suffix=' additional visible explanatory material'.repeat(5).slice(0,151);
+  rows=[...header,...left.map(row=>({...row,text:row.text+suffix}))];
+  const selected=await see();
+  assert.equal(calls,3);assert.equal(selected.activityEvidence.title,'本屏可见 · Rotor period');
+  assert.equal(selected.activityEvidence.titleSource,'fragment-label');
+  assert.deepEqual(selected.activityEvidence.visibleLines,left.map(row=>row.text));
+  spans=['An invented physical law','A fabricated formula = 123'];
+  assert.equal(await see(),null);
+});
+
+test('all service fallbacks use allowed conversation regions and never reintroduce an explicit user or draft through model text',async()=>{
+  const box=(text,x,y,width,height=28)=>({text,x,y,width,height});
+  const header=[box('Gemini Pro',60,140,160,25),box('gemini.google.com/app/example',85,65,400,20)];
+  const answer=[box('Rotor period and angular speed',130,260,420),box('Measured rotation length',130,330,400),
+    box('T = 2π √(L/g)',150,410,300),box('ω = 2π / T',150,490,300)];
+  let rows=[...header,box('编辑消息',130,240,300),...answer.map(row=>({...row,y:row.y+150}))],calls=0;
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:1000,height:1400,boxes:rows},'Chrome'),
+    fetcher:async()=>{calls++;return completion({taskLabel:answer[0].text,workLine:answer[1].text,bodyQuote:answer[2].text,surfaceKind:'reading',spans:answer.map(row=>row.text)})}});
+  for (const appName of ['Chrome','Gemini']) for (const partial of [true,undefined]) {
+    assert.equal(await service.foreground(image,new AbortController().signal,undefined,{appName,...(partial?{partial}: {}),pageTitle:'Lesson - Google Gemini'}),null);
+  }
+  assert.equal(calls,0);
+  rows=[...header,...answer,box('Edit prompt',130,650,300),box('Unsent user equation = 999',130,720,430)];
+  const earlier=await service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true});
+  assert.equal(earlier.activityEvidence.title,'可见答复片段');
+  assert.deepEqual(earlier.activityEvidence.visibleLines,answer.map(row=>row.text));
+  assert.doesNotMatch(JSON.stringify(earlier),/Unsent|999|Edit prompt/);
+  rows=[...header,box('Your message',130,240,300),...answer.map(row=>({...row,y:row.y+150}))];
+  assert.equal(await service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true}),null);
+  assert.equal(calls,1); // Only the earlier permitted body reached text-only naming.
+});
+
+test('visible content removes punctuation-only ROI duplicates and title repetitions before store validation',async()=>{
+  const {validActivityEvidence}=await import('../../contracts/screen-checkpoint.ts');
+  const box=(text,x,y,width,height=28)=>({text,x,y,width,height});
+  const statements=['连续观测能够说明水温的变化规律。','各个观测点采用相同的测量与记录方法。','比较不同日期的数据可以减少偶然误差。'];
+  const rows=[box('Gemini Pro',60,140,160,25),box('gemini.google.com/app/example',85,65,400,20),
+    ...statements.flatMap((text,i)=>[box(text,130,350+i*190,460),{...box(text.replace(/。$/u,''),130,351+i*190,460),interior:true,parentText:text}])];
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:850,height:1200,boxes:rows},'Chrome'),
+    endpoint:'https://untrusted.invalid',fetcher:async()=>assert.fail('verified visible prose does not need a model')});
+  const seen=await service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true});
+  assert.equal(validActivityEvidence(seen.activityEvidence),true);
+  assert.equal(seen.activityEvidence.visibleLines.length,3);
+  assert.ok(seen.activityEvidence.visibleLines.every(line=>line!==seen.activityEvidence.title));
+  const draft=[...rows.slice(0,2),box('修改提问',124,240,260),...rows.slice(2),box('放弃',120,988,120),box('保存并提交',590,988,210)];
+  const blocked=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:850,height:1200,boxes:draft},'Chrome'),
+    fetcher:async()=>assert.fail('explicit Chinese edit region must never reach the model')});
+  assert.equal(await blocked.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true}),null);
+});
+
+test('an unfamiliar foreground viewer keeps an OCR-proven short body without model naming, task attribution or completion',async()=>{
+  const rows=[{text:'Field notes',x:20,y:30,width:160,height:18},
+    {text:'风速记录的校准',x:90,y:170,width:300,height:34},
+    {text:'记录之前需要检查仪器的固定位置。',x:90,y:245,width:440,height:24},
+    {text:'每组测量结束后重新核对参考刻度。',x:90,y:295,width:460,height:25}];
+  const service=createScreenObservationService({getTasks:async()=>[{id:'owned',title:'风速记录的校准'}],
+    readCrop:async()=>cropFromText({width:1000,height:700,boxes:rows},'Unknown Viewer'),
+    fetcher:async()=>assert.fail('the visible heading and independent OCR sentences need no model judgment')});
+  for(const partial of [true,undefined]) {
+    const seen=await service.foreground(image,new AbortController().signal,'owned',{appName:'Unknown Viewer',...(partial?{partial}: {})});
+    assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+    assert.equal(seen.activityEvidence.readingSource,'visible-content');assert.equal(seen.activityEvidence.title,'风速记录的校准');
+    assert.deepEqual(seen.activityEvidence.visibleLines,rows.slice(2).map(row=>row.text));
+    assert.match(seen.summary,/可见文字/);assert.doesNotMatch(seen.summary,/已完成|已发送/);
+  }
+});
+
+test('native chat crops try shared provenance-checked short prose before layout abstention',async()=>{
+  const box=(text,x,y,width,height)=>({text,x,y,width,height});
+  const title='风向计校准';
+  const lines=['检查前需要断开设备的外部电源。','确认传感器读数稳定后再开始采样。'];
+  for(const appName of ['Gemini','ChatGPT','Claude','Codex']) {
+    const rows=[box(appName,24,40,150,18),box(title,100,170,380,36),
+      ...lines.map((text,i)=>box(text,100,245+i*55,440,24))];
+    const layout={width:1000,height:700,boxes:rows};
+    const service=createScreenObservationService({getTasks:async()=>[{id:'owned',title}],
+      readCrop:async()=>cropFromText(layout,appName),
+      fetcher:async()=>assert.fail('short literal prose must not fall through to free-form vision')});
+    const seen=await service.foreground(image,new AbortController().signal,'owned',{appName,partial:true});
+    assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+    assert.equal(seen.activityEvidence.readingSource,'visible-content');
+    assert.deepEqual(seen.activityEvidence.visibleLines,lines);
+    assert.doesNotMatch(seen.summary,/AI 回复|AI 讲解|已完成|已发送/);
+    for(const label of ['Draft','User:','Conversation history','API key: hidden-value']) {
+      const blocked=createScreenObservationService({getTasks:async()=>[],
+        readCrop:async()=>cropFromText({...layout,boxes:[rows[0],box(label,80,110,300,24),...rows.slice(1)]},appName),
+        fetcher:async()=>assert.fail('a blocked native crop must not reach the model')});
+      assert.equal(await blocked.foreground(image,new AbortController().signal,undefined,{appName,partial:true}),null,label);
+    }
+  }
+});
+
+test('UI collection and account roles never fall through to a model-written body or card',async()=>{
+  const box=(text,y,height=24)=>({text,x:80,y,width:700,height});
+  for(const [heading,lines] of [
+    ['Saved pages',['The reference covers measurements from several coastal sites.','The handbook describes the next generation of sampling equipment.']],
+    ['Account status',['Your subscription expires at the end of this period.','Renew your plan to keep access to additional storage.']],
+  ]) {
+    const layout={width:1000,height:700,boxes:[box(heading,160,34),...lines.map((text,i)=>box(text,245+i*80))]};
+    const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText(layout,'Unknown Viewer'),
+      fetcher:async()=>assert.fail('UI role evidence cannot be turned back into a body by the model')});
+    assert.equal(await service.foreground(image,new AbortController().signal,undefined,{appName:'Unknown Viewer',partial:true}),null);
+  }
+});
+
+test('embedded credential fields block the complete image before any model call outside password applications',async()=>{
+  const layout={width:1000,height:700,boxes:[{text:'Restore access',x:120,y:150,width:300,height:34},
+    {text:'Email address',x:140,y:240,width:200,height:24},
+    {text:'Verification code',x:140,y:320,width:220,height:24}]};
+  const service=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText(layout,'Notebook Viewer'),
+    fetcher:async()=>assert.fail('an embedded account form must never be sent to vision')});
+  assert.equal(await service.foreground(image,new AbortController().signal,undefined,{appName:'Notebook Viewer',partial:true}),null);
+});
+
+test('a timed-out normal vision request releases the slot while capture continues and the next page can be saved',async t=>{
+  let started;
+  const requested=new Promise(resolve=>{started=resolve;});
+  const model=createServer((req,_res)=>{req.resume();req.once('end',()=>started());});
+  model.listen(0,'127.0.0.1');await once(model,'listening');
+  t.after(()=>{model.closeAllConnections();model.close();});
+  const lines=['The reference marker remains above the highest water line.',
+    'A second observer records the distance from the fixed marker.'];
+  const layout={width:1000,height:700,boxes:[{text:'Estuary measurements',x:80,y:170,width:400,height:34},
+    ...lines.map((text,i)=>({text,x:80,y:245+i*55,width:700,height:24}))]};
+  const observer=createScreenObservationService({getTasks:async()=>[],timeoutMs:80,
+    endpoint:'http://127.0.0.1:'+model.address().port,
+    readCrop:async(_image,_signal,app)=>app==='Waiting viewer'
+      ? {lines:['Reference panel','Incomplete source sentence']} : cropFromText(layout,app)});
+  let app='Waiting viewer',captures=0;const saved=[];
+  const recorder=createForegroundRecorder({platform:'darwin',support:async()=>({supported:true,message:''}),pollMs:3,samePageMs:45000,
+    open:async()=>({capture:async()=>{captures++;return {app,image,pageKey:app,partial:true};},close(){}}),
+    analyze:observer.foreground,save:async row=>{saved.push(row);}});
+  t.after(()=>recorder.close());
+  const before=performance.now();recorder.start();
+  await Promise.race([requested,delay(1000).then(()=>assert.fail('normal vision request did not start'))]);
+  const initialCaptures=captures;app='Other viewer';
+  while(!saved.length&&performance.now()-before<1500)await delay(5);
+  assert.equal(saved.length,1);assert.ok(captures>initialCaptures,'capture kept sampling during the blocked request');
+  assert.equal(saved[0].activityEvidence.title,'Estuary measurements');
+  assert.deepEqual(saved[0].activityEvidence.visibleLines,lines);
+  assert.equal((await recorder.readStatus()).state,'recording');
+  assert.ok(performance.now()-before<1500,'bounded model timeout must not stall the next observation');
+  recorder.stop();await recorder.close();assert.equal((await recorder.readStatus()).state,'idle');
+});
+
+
+test('a partial conversation gets a cited short subject from filtered text only, keeping the first original body row',async()=>{
+  const box=(text,x,y,width,height=28)=>({text,x,y,width,height});
+  const prose=['Salt marsh plants buffer wave energy before it reaches the shore.',
+    'Wave energy falls as it passes through dense salt marsh plants.',
+    'Coastal restoration compares the vegetation width at each site.'];
+  const rows=[box('Gemini Pro',60,140,170,25),box('gemini.google.com/app/example',90,65,400,20),
+    ...prose.map((text,i)=>box(text,160,350+i*90,650)),box('Edit prompt',160,700,250),
+    box('Never copy this unsent project 90210',160,760,450)];
+  let calls=0,reply={screenObjects:[{text:'Salt marsh plants',row:1,use:'subject-matter'},{text:'Wave energy',row:2,use:'subject-matter'}]};
+  const service=createScreenObservationService({getTasks:async()=>[{id:'unrelated',title:'Complete restoration plan'}],
+    readCrop:async()=>cropFromText({width:1000,height:1200,boxes:rows},'Chrome'),
+    fetcher:async(url,options)=>{
+      calls++;assert.equal(url,'http://127.0.0.1:18187/v1/chat/completions');
+      const request=JSON.parse(options.body);assert.equal(request.response_format.json_schema.name,'visible_activity_topic');
+      assert.equal(typeof request.messages[1].content,'string');
+      const evidence=JSON.parse(request.messages[1].content);
+      assert.deepEqual(evidence.map(row=>row.text),prose);
+      assert.doesNotMatch(options.body,/90210|unsent|image_url|data:image|gemini.google.com/);
+      return completion(reply);
+    }});
+  const inspect=()=>service.foreground(image,new AbortController().signal,undefined,{appName:'Chrome',partial:true});
+  const seen=await inspect();assert.equal(calls,1);
+  assert.equal(seen.activityEvidence.title,'Salt marsh plants · Wave energy');
+  assert.deepEqual(seen.activityEvidence.visibleLines,prose);
+  assert.match(seen.summary,/查看可见答复片段/);assert.equal(seen.taskId,null);
+  assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+  reply={screenObjects:[{text:'Invented shoreline project',row:1,use:'subject-matter'}]};
+  const unsupported=await inspect();assert.equal(unsupported.activityEvidence.title,'可见答复片段');
+  assert.deepEqual(unsupported.activityEvidence.visibleLines,prose);
+});
+
+test('cancelled text-only naming releases the observer for the next normal sample',async()=>{
+  const rows=['One observation compares coastal winds with harbor pressure.',
+    'Another comparison links harbor pressure with changing coastal winds.',
+    'The same stations keep their measuring method unchanged.'].map((text,i)=>({text,x:300,y:180+i*35,width:550,height:18}));
+  let cancel=true;
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1000,height:650,boxes:rows},'Gemini'),
+    fetcher:async(_url,{signal})=>{
+      if(cancel)return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+      return completion({screenObjects:[{text:'harbor pressure',row:1,use:'subject-matter'}]});
+    }});
+  const controller=new AbortController();const pending=observer.foreground(image,controller.signal,undefined,{appName:'Gemini',partial:true});
+  setTimeout(()=>controller.abort(new Error('synthetic user cancellation')),10);
+  await assert.rejects(pending,/synthetic user cancellation/);
+  cancel=false;const next=await observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  assert.equal(next.activityEvidence.title,'harbor pressure');
+});
+
+
+function distinctEncodedFrame(tag) {
+  // Unit-test frame identity; OCR remains an explicit injected fixture. This
+  // does not claim pixel/OCR coverage, which is independently replayed by QA.
+  const bytes=Buffer.from(image.split(',')[1],'base64'),comment=Buffer.from(tag);
+  return 'data:image/jpeg;base64,'+Buffer.concat([bytes.subarray(0,2),Buffer.from([255,254,0,comment.length+2]),comment,bytes.subarray(2)]).toString('base64');
+}
+
+test('normal foreground entry accumulates two distinct weak frames of one visit with original per-frame times and no invented completion',async()=>{
+  const visit=randomUUID(),clock=Date.now();
+  const lines=['The harbor pressure changes before the next coastal storm.',
+    'The harbor pressure rises as a storm moves toward the shore.'];
+  let current=0,calls=0;
+  const observer=createScreenObservationService({getTasks:async()=>[{id:'unrelated',title:'Complete the harbor plan'}],
+    readCrop:async()=>cropFromText({width:900,height:650,boxes:[{text:lines[current],x:280,y:220,width:530,height:18}]},'Gemini'),
+    fetcher:async(_url,options)=>{
+      calls++;const request=JSON.parse(options.body);assert.equal(request.response_format.json_schema.name,'conversation_frame_focus');
+      const source=JSON.parse(request.messages[1].content);assert.deepEqual(source.map(row=>row.text),[lines[calls-1]]);
+      assert.doesNotMatch(options.body,/image_url|data:image/);
+      return completion({object:'harbor pressure',use:'subject-matter',evidence:[1]});
+    }});
+  const context=index=>({appName:'Gemini',partial:true,crop:{x:220,y:60,width:900,height:650,windowWidth:1300,windowHeight:900},screenVisitId:visit,capturedAt:new Date(clock+index*1000).toISOString()});
+  const first=await observer.foreground(distinctEncodedFrame('first'),new AbortController().signal,undefined,context(0));
+  assert.equal(first.activityEvidence.titleSource,'fragment-label');assert.deepEqual(first.activityEvidence.visibleLines,[lines[0]]);
+  assert.equal(calls,0);current=1;
+  const result=await observer.foreground(distinctEncodedFrame('second'),new AbortController().signal,undefined,context(1));
+  assert.equal(calls,2);assert.equal(result.activityEvidence.title,'harbor pressure');
+  assert.equal(result.activityEvidence.titleSource,'excerpt-topic');
+  assert.deepEqual(result.activityEvidence.visibleLines,lines);
+  assert.deepEqual(result.activityEvidence.visibleFrames,lines.map((line,index)=>({capturedAt:context(index).capturedAt,lines:[line]})));
+  assert.match(result.summary,/连续画面/);assert.equal(result.taskId,null);assert.equal(result.progress,null);assert.deepEqual(result.completedParts,[]);
+  const repeated=await observer.foreground(distinctEncodedFrame('second'),new AbortController().signal,undefined,context(2));
+  assert.equal(repeated.activityEvidence.titleSource,'fragment-label');assert.equal(repeated.activityEvidence.visibleFrames,undefined);
+  assert.equal(calls,2); // Static evidence cannot create another strong fragment.
+  const dir=await mkdtemp(join(tmpdir(),'focusdesk-multiframe-store-'));
+  try {
+    const file=join(dir,'tasks.json'),id=randomUUID(),stored={id,source:'automatic',appName:'Gemini',
+      capturedAt:context(1).capturedAt,screenVisitId:visit,...result};
+    await createCheckpointStore(file).add(stored);
+    const saved=(await createCheckpointStore(file).read()).records[0];
+    assert.deepEqual(saved.activityEvidence.visibleFrames,result.activityEvidence.visibleFrames);
+    assert.deepEqual(saved.activityEvidence.visibleLines,lines);
+    assert.throws(()=>createCheckpointStore(file).add({...stored,id:randomUUID(),capturedAt:context(0).capturedAt}),{status:400});
+  } finally {await rm(dir,{recursive:true,force:true});}
+});
+
+test('a visit change, duplicate pixels, private interlude and unrelated topic cannot supply the missing second frame',async()=>{
+  const clock=Date.now()-20_000,visit=randomUUID(),other=randomUUID();let frame=0,calls=0,blocked=false;
+  const text=['The harbor pressure changes before the next coastal storm.',
+    'Coral colonies shelter small fish near the offshore reef.'];
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:900,height:650,boxes:[{text:text[frame],x:280,y:220,width:530,height:18},
+      ...(blocked?[{text:'Account password',x:100,y:100,width:250,height:20},{text:'Recovery code',x:100,y:150,width:250,height:20}]:[])]},'Gemini'),
+    fetcher:async()=>{calls++;return completion({sameSubject:true,parts:[{text:'harbor pressure',row:1}],evidence:[1,2]})}});
+  let sequence=0;
+  const see=(id=visit,pixels='A')=>observer.foreground(distinctEncodedFrame(pixels),new AbortController().signal,undefined,
+    {appName:'Gemini',partial:true,crop:{x:220,y:60,width:900,height:650,windowWidth:1300,windowHeight:900},screenVisitId:id,capturedAt:new Date(clock+sequence++*1000).toISOString()});
+  const weak=record=>{assert.equal(record.activityEvidence.titleSource,'fragment-label');assert.equal(record.activityEvidence.visibleFrames,undefined);};
+  weak(await see());frame=1;weak(await see(visit,'A'));assert.equal(calls,0);
+  weak(await see(other,'B'));assert.equal(calls,0);
+  frame=0;weak(await see(visit,'C'));assert.equal(calls,0);
+  blocked=true;assert.equal(await see(visit,'D'),null);assert.equal(calls,0);
+  blocked=false;frame=1;weak(await see(visit,'E'));assert.equal(calls,0);
+  frame=0;weak(await see(visit,'F'));assert.equal(calls,1); // Model guess cannot bridge unrelated original sentences.
+});
+
+
+test('offline and timed-out accumulated naming never turn weak frames into a fact, and cancellation discards old candidates',async()=>{
+  const clock=Date.now()-10_000,visit=randomUUID();let current=0,calls=0,pending=true;
+  const lines=['The harbor pressure changes as coastal winds approach the storm.',
+    'The coastal winds strengthen while the harbor pressure rises offshore.',
+    'The harbor pressure falls as the coastal winds leave the coast.'];
+  const options={getTasks:async()=>[],timeoutMs:35,
+    readCrop:async()=>cropFromText({width:900,height:650,boxes:[{text:lines[current],x:280,y:220,width:530,height:18}]},'Gemini'),
+    fetcher:async(_url,{signal})=>{calls++;if(pending)return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+      return completion({object:'harbor pressure',use:'subject-matter',evidence:[1]});}};
+  let seq=0;const run=(observer)=>observer.foreground(distinctEncodedFrame('time-'+seq),new AbortController().signal,undefined,
+    {appName:'Gemini',partial:true,crop:{x:220,y:60,width:900,height:650,windowWidth:1300,windowHeight:900},screenVisitId:visit,capturedAt:new Date(clock+seq++*1000).toISOString()});
+  const offline=createScreenObservationService({...options,endpoint:'https://untrusted.invalid'});
+  assert.equal((await run(offline)).activityEvidence.titleSource,'fragment-label');current=1;
+  assert.equal((await run(offline)).activityEvidence.visibleFrames,undefined);assert.equal(calls,0);
+  current=0;const observer=createScreenObservationService(options);assert.equal((await run(observer)).activityEvidence.titleSource,'fragment-label');
+  current=1;await assert.rejects(run(observer));assert.equal(calls,1);
+  pending=false;current=2;assert.equal((await run(observer)).activityEvidence.titleSource,'fragment-label');assert.equal(calls,1);
+});
+
+test('two complete main-pane sentences retain their recurring subject offline without borrowing old sidebar topics',async()=>{
+  const rows=[{text:'Gemini',x:28,y:33,width:80,height:24},
+    {text:'Recent conversations',x:18,y:109,width:170,height:23},
+    {text:'Unrelated aurora reading',x:18,y:182,width:180,height:20},{text:'Old rainfall estimates',x:18,y:226,width:170,height:20},
+    {text:'彗尾偏振度可以从不同观测角度分别测定。',x:298,y:237,width:402,height:34},
+    {text:'彗尾偏振度随尘埃颗粒的尺度分布而变化。',x:298,y:301,width:474,height:30}];
+  const observer=createScreenObservationService({getTasks:async()=>[],endpoint:'https://untrusted.invalid',
+    readCrop:async()=>cropFromText({width:1100,height:680,boxes:rows},'Gemini'),
+    fetcher:async()=>assert.fail('independent literal subject recurrence needs no model')});
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  assert.equal(seen.activityEvidence.title,'彗尾偏振度');assert.equal(seen.activityEvidence.titleSource,'excerpt-topic');
+  assert.deepEqual(seen.activityEvidence.visibleLines,rows.slice(-2).map(row=>row.text));
+  assert.doesNotMatch(JSON.stringify(seen),/aurora|rainfall/);assert.equal(seen.taskId,null);assert.equal(seen.progress,null);
+});
+
+test('a clipped answer with no recurring subject keeps its original excerpts under an explicit generic label despite a local model collage',async()=>{
+  const lines=['认文档中的位置，但没有完整的原始标题。','取正文仍可能在另一处被丢弃。','到区域仍看不到完整的可核对内容。'];
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:900,height:650,boxes:lines.map((text,index)=>({text,x:280,y:190+index*55,width:500,height:20}))},'ChatGPT'),
+    fetcher:async()=>completion({screenObjects:[{text:'文档中的位置',row:1,use:'subject-matter'},{text:'可核对内容',row:3,use:'subject-matter'}]})});
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,{appName:'ChatGPT',partial:true});
+  assert.equal(seen.activityEvidence.title,'可见答复片段');assert.equal(seen.activityEvidence.titleSource,'fragment-label');
+  assert.deepEqual(seen.activityEvidence.visibleLines,lines);assert.equal(seen.taskId,null);assert.deepEqual(seen.completedParts,[]);
+});
+
+async function independentFramePair(lines,objects,uses=['subject-matter','subject-matter']) {
+  let frame=0,calls=0;const visit=randomUUID(),clock=Date.now()-1000;
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1100,height:680,boxes:[{text:lines[frame],x:312,y:237,width:650,height:30}]},'Gemini'),
+    fetcher:async(_url,options)=>{
+      const request=JSON.parse(options.body);assert.equal(request.response_format.json_schema.name,'conversation_frame_focus');
+      const rows=JSON.parse(request.messages[1].content);assert.deepEqual(rows.map(row=>row.text),[lines[calls]]);
+      const index=calls++;return completion({object:objects[index],use:uses[index],evidence:[1]});
+    }});
+  const context=index=>({appName:'Gemini',partial:true,screenVisitId:visit,capturedAt:new Date(clock+index*1000).toISOString(),
+    crop:{x:220,y:90,width:1100,height:680,windowWidth:1560,windowHeight:900}});
+  const first=await observer.foreground(distinctEncodedFrame('independent-first'),new AbortController().signal,undefined,context(0));
+  assert.equal(first.activityEvidence.titleSource,'fragment-label');assert.deepEqual(first.activityEvidence.visibleLines,[lines[0]]);assert.equal(calls,0);
+  frame=1;const second=await observer.foreground(distinctEncodedFrame('independent-second'),new AbortController().signal,undefined,context(1));
+  return {first,second,calls};
+}
+
+test('independent frame judgments can retain an explicitly named entity with its possessive property, without inventing a common substring',async()=>{
+  const lines=['晶格振动频率随温度升高而略微变化。','晶格振动频率的温度系数描述这一变化的斜率。'];
+  const {second,calls}=await independentFramePair(lines,['晶格振动频率','晶格振动频率的温度系数']);
+  assert.equal(calls,2);assert.equal(second.activityEvidence.title,'晶格振动频率');
+  assert.equal(second.activityEvidence.titleSource,'excerpt-topic');assert.deepEqual(second.activityEvidence.visibleLines,lines);
+  assert.equal(second.activityEvidence.visibleFrames.length,2);assert.equal(second.taskId,null);assert.equal(second.progress,null);
+});
+
+test('a model cannot promote shared instructional wording or a name used as a formatting example into one work object',async()=>{
+  for(const example of [
+    {lines:['限制条件需要说明滑轨支点允许的转动方向。','限制条件需要说明光导两端的出射角度。'],objects:['限制条件','限制条件']},
+    {lines:['本节用辐射传热率作为排版示例说明表格层级。','辐射传热率可以由温差和接触面积分别估算。'],objects:['辐射传热率','辐射传热率']},
+    {lines:['晶格振动频率的温度系数描述该曲线斜率。','晶格振动频率的误差范围描述这次测量精度。'],objects:['晶格振动频率的温度系数','晶格振动频率的误差范围']}
+  ]) {
+    const {second}=await independentFramePair(example.lines,example.objects);
+    assert.equal(second.activityEvidence.titleSource,'fragment-label');assert.equal(second.activityEvidence.visibleFrames,undefined);
+    assert.deepEqual(second.activityEvidence.visibleLines,[example.lines[1]]);assert.equal(second.taskId,null);assert.deepEqual(second.completedParts,[]);
+  }
+});
+
+test('an explicit input region never becomes a weak excerpt, even between a send button and an assistant-looking typed line',async()=>{
+  const text='We would like to meet next week to discuss the new course.';
+  const rows=[{text:'Gemini',x:28,y:33,width:80,height:24},{text:'输入消息',x:312,y:130,width:180,height:28},
+    {text:'Assistant:',x:312,y:180,width:180,height:26},{text,x:312,y:237,width:650,height:30},
+    {text:'We will send an invitation if that time is convenient.',x:312,y:301,width:650,height:30},
+    {text:'Send',x:650,y:600,width:120,height:26}];
+  let calls=0;const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1100,height:680,boxes:rows},'Gemini'),
+    fetcher:async()=>{calls++;assert.fail('input text must not reach naming or vision')}});
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true,
+    screenVisitId:randomUUID(),capturedAt:new Date().toISOString(),crop:{x:220,y:90,width:1100,height:680,windowWidth:1560,windowHeight:900}});
+  assert.equal(seen,null);assert.equal(calls,0);
+});
+
+test('screen-local object cues retain source rows without turning a single mention into a visit topic or task',async()=>{
+  const lines=['The waxy leaf cuticle reduces water loss during dry conditions.',
+    'Guard cells close when the air becomes too dry.',
+    'Microscopy records the exposed surface at several magnifications.'];
+  const rows=lines.map((text,i)=>({text,x:300,y:185+i*55,width:600,height:24}));
+  let proposal={screenObjects:[{text:'waxy leaf cuticle',row:1,use:'subject-matter'},{text:'Guard cells',row:2,use:'subject-matter'}]};
+  const observer=createScreenObservationService({getTasks:async()=>[{id:'task',title:'Finish plant biology'}],
+    readCrop:async()=>cropFromText({width:1000,height:650,boxes:rows},'Gemini'),
+    fetcher:async(_url,options)=>{
+      const request=JSON.parse(options.body);assert.equal(request.response_format.json_schema.name,'visible_activity_topic');
+      assert.doesNotMatch(options.body,/image_url|Finish plant biology/);
+      return completion(proposal);
+    }});
+  const run=()=>observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  const seen=await run();
+  assert.equal(seen.activityEvidence.title,'本屏可见 · waxy leaf cuticle / Guard cells');
+  assert.equal(seen.activityEvidence.titleSource,'fragment-label');assert.equal(seen.activityEvidence.visibleFrames,undefined);
+  assert.deepEqual(seen.activityEvidence.visibleLines,lines);assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+  assert.match(seen.summary,/本屏可见 · waxy leaf cuticle \/ Guard cells/);
+  proposal={screenObjects:[{text:'waxy leaf cuticle',row:2,use:'subject-matter'},{text:'Invented course',row:1,use:'subject-matter'}]};
+  assert.equal((await run()).activityEvidence.title,'可见答复片段');
+  proposal={screenObjects:[{text:'waxy leaf cuticle',row:1,use:'example-name'},{text:'Guard cells',row:2,use:'meta-or-interface'}]};
+  assert.equal((await run()).activityEvidence.title,'可见答复片段');
+});
+
+test('normal foreground math keeps the independently readable formula instead of only introductory prose',async()=>{
+  const lines=['Two independently observed groups are described in this answer.',
+    'The notation below names the expected difference only.',
+    'No missing right hand expression is supplied here.',
+    'E[X−Y]','Var(X−Y)'];
+  const rows=lines.map((text,i)=>({text,x:312,y:130+i*48,width:i<3?650:240,height:22}));
+  const service=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1100,height:680,boxes:rows},'Gemini'),
+    fetcher:async()=>assert.fail('the literal formula cue does not need semantic invention')});
+  const seen=await service.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true,
+    crop:{x:220,y:90,width:1100,height:680,windowWidth:1560,windowHeight:900}});
+  assert.equal(seen.activityEvidence.title,'本屏可见 · E[X−Y]');assert.equal(seen.activityEvidence.titleSource,'fragment-label');
+  assert.ok(seen.activityEvidence.visibleLines.includes('E[X−Y]'));assert.ok(seen.activityEvidence.visibleLines.includes('Var(X−Y)'));
+  assert.equal(seen.activityEvidence.visibleLines.length,4);assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+  assert.doesNotMatch(JSON.stringify(seen),/variance formula|expected value formula|= 0/);
+});
+
+for(const repeated of [true,false]) test(`schema-compliant screen objects ${repeated?'recover a strong subject from independent source hits':'retain a single mention only as a screen-local cue'}`,async()=>{
+  const lines=['Observation compares canopy temperature with surface moisture,',
+    repeated?'Further checks link canopy temperature to evaporation,':'Further checks link wind direction to evaporation,',
+    'The stations retain identical calibration throughout the survey.'];
+  const rows=lines.map((text,i)=>({text,x:300,y:180+i*55,width:600,height:24}));
+  let calls=0;
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1000,height:650,boxes:rows},'Gemini'),
+    fetcher:async(_url,options)=>{
+      calls++;const request=JSON.parse(options.body),schema=request.response_format.json_schema.schema;
+      assert.deepEqual(schema.required,['screenObjects']);assert.equal(schema.additionalProperties,false);
+      assert.deepEqual(Object.keys(schema.properties),['screenObjects']);
+      const response={screenObjects:[{text:'canopy temperature',row:1,use:'subject-matter'}]};
+      assert.deepEqual(Object.keys(response),schema.required);
+      return completion(response);
+    }});
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  assert.equal(calls,1,'the normal wire-schema path really executes exactly one model request');
+  assert.equal(seen.activityEvidence.title,repeated?'canopy temperature':'本屏可见 · canopy temperature');
+  assert.equal(seen.activityEvidence.titleSource,repeated?'excerpt-topic':'fragment-label');
+  assert.deepEqual(seen.activityEvidence.visibleLines,lines);assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+});
+
+test('a one-off second screen object cannot erase an independently recurring first object',async()=>{
+  const lines=['Observation compares canopy temperature with surface moisture,',
+    'Further checks link canopy temperature to evaporation,',
+    'The stations retain identical calibration throughout the survey.'];
+  const observer=createScreenObservationService({getTasks:async()=>[],
+    readCrop:async()=>cropFromText({width:1000,height:650,boxes:lines.map((text,i)=>({text,x:300,y:180+i*55,width:600,height:24}))},'Gemini'),
+    fetcher:async()=>completion({screenObjects:[{text:'canopy temperature',row:1,use:'subject-matter'},{text:'identical calibration',row:3,use:'subject-matter'}]})});
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,{appName:'Gemini',partial:true});
+  assert.equal(seen.activityEvidence.title,'canopy temperature');assert.equal(seen.activityEvidence.titleSource,'excerpt-topic');
+  assert.deepEqual(seen.activityEvidence.visibleLines,lines);
+});
+
+test('the normal partial-chat path retains a verified two-row wrapped paragraph and keeps real layout and privacy rejections',async()=>{
+  const texts=['深海沉积物中的微生物群落受到氧浓度和温度的共同影响，',
+    '研究人员在相同取样深度比较不同海域中群落组成的变化，'];
+  let rows=texts.map((text,i)=>({text,x:312,y:220+i*36,width:650,height:24}));
+  const observer=createScreenObservationService({getTasks:async()=>[],readCrop:async()=>cropFromText({width:1100,height:680,boxes:rows},'Gemini'),
+    fetcher:async()=>assert.fail('weak original paragraph rows require no model')});
+  const context={appName:'Gemini',partial:true,crop:{x:220,y:90,width:1100,height:680,windowWidth:1560,windowHeight:900}};
+  const seen=await observer.foreground(image,new AbortController().signal,undefined,context);
+  assert.deepEqual(seen.activityEvidence.visibleLines,texts);assert.equal(seen.activityEvidence.titleSource,'fragment-label');
+  assert.equal(seen.activityEvidence.title,'可见画面摘录');assert.equal(seen.taskId,null);assert.equal(seen.progress,null);assert.deepEqual(seen.completedParts,[]);
+  rows=[{text:'输入消息',x:312,y:180,width:200,height:24},...rows];
+  assert.equal(await observer.foreground(image,new AbortController().signal,undefined,context),null);
+  rows=[{text:'Account password',x:312,y:180,width:300,height:24},{text:'Recovery code',x:312,y:220,width:300,height:24}];
+  assert.equal(await observer.foreground(image,new AbortController().signal,undefined,context),null);
+  rows=[{text:'Unrelated heading',x:312,y:180,width:250,height:24},{text:'Another short label',x:312,y:220,width:260,height:24}];
+  let reason;
+  assert.equal(await observer.foreground(image,new AbortController().signal,undefined,context,value=>{reason=value;}),null);assert.equal(reason,'chat-layout');
+  assert.equal(observer.isBusy(),false);
+});
+
+test('isBusy reflects the foreground analysis slot and releases it after cancellation',async()=>{
+  let entered,release;
+  const ready=new Promise(resolve=>{entered=resolve;});
+  const observer=createScreenObservationService({getTasks:async()=>[],readCrop:async(_image,signal)=>{
+    entered();await new Promise(resolve=>{release=resolve;});signal.throwIfAborted();return {lines:[]};
+  }});
+  const abort=new AbortController();assert.equal(observer.isBusy(),false);
+  const pending=observer.foreground(image,abort.signal,undefined,{appName:'Gemini',partial:true});
+  await ready;assert.equal(observer.isBusy(),true);abort.abort(new Error('synthetic cancellation'));release();
+  await assert.rejects(pending,/synthetic cancellation/);assert.equal(observer.isBusy(),false);
+});
+
+const desktopScopeCrop={x:200,y:80,width:1000,height:700,windowWidth:1500,windowHeight:1000};
+const desktopScopeLines=['地表土壤在连续的降雨期间逐渐吸收水分。','较大的土壤颗粒之间保留了一些可以流动的空气。'];
+function desktopScopeLayout(){return {width:1000,height:700,boxes:[{text:'Field observations',x:260,y:145,width:400,height:32},
+  ...desktopScopeLines.map((text,i)=>({text,x:260,y:210+i*32,width:610,height:22}))]};}
+
+test('visible-desktop takes the early OCR-only branch without application, task, reader, paper or model inference',async()=>{
+  let reads=0;const no=()=>assert.fail('desktop OCR must not inspect task, document, focus or model services');
+  const observer=createScreenObservationService({getTasks:async()=>no(),getKnownDocuments:async()=>no(),getDocumentOwners:async()=>no(),getFocusTaskId:async()=>no(),fetcher:async()=>no(),
+    readCrop:async(_image,_signal,app,scope)=>{reads++;assert.equal(app,undefined);assert.equal(scope,'visible-desktop');
+      return {...cropFromText(desktopScopeLayout()),document:{title:'Forged reference',source:'arxiv',position:{page:8,total:12}}};}});
+  const result=await observer.foreground(image,new AbortController().signal,'unrelated-task',{sourceScope:'visible-desktop',partial:true,crop:desktopScopeCrop,
+    appName:'Gemini',pageTitle:'A fabricated author and task',visibleDocument:{title:'Forged reference',source:'arxiv'},screenVisitId:randomUUID()});
+  assert.equal(reads,1);assert.equal(result.taskId,null);assert.equal(result.activityEvidence.titleSource,'fragment-label');
+  assert.equal(result.activityEvidence.readingSource,'visible-content');assert.deepEqual(result.activityEvidence.visibleLines,desktopScopeLines);
+  assert.equal(result.summary,'桌面可见原文：\n'+desktopScopeLines.join('\n'));
+  assert.deepEqual(Object.keys(result).sort(),['activityEvidence','completedParts','nextStep','progress','taskId'].concat('summary').sort());
+  assert.deepEqual(result.completedParts,[]);assert.equal(result.nextStep,'');assert.equal(result.progress,null);
+  assert.deepEqual(Object.keys(result.activityEvidence).sort(),['kind','readingSource','title','titleSource','visibleLines'].sort());
+});
+
+test('desktop abstention never reaches a model, including absent geometry, unclear OCR, sensitive text and input roles',async()=>{
+  let reads=0;let crop=cropFromText(desktopScopeLayout());const skips=[];
+  const observer=createScreenObservationService({getTasks:async()=>assert.fail('no tasks'),fetcher:async()=>assert.fail('no model'),readCrop:async()=>{reads++;return crop;}});
+  const see=context=>observer.foreground(image,new AbortController().signal,undefined,context,reason=>skips.push(reason));
+  assert.equal(await see({sourceScope:'visible-desktop',partial:true}),null);assert.equal(reads,0);
+  assert.equal(await see({sourceScope:'visible-desktop',crop:desktopScopeCrop}),null);assert.equal(reads,0);
+  const context={sourceScope:'visible-desktop',partial:true,crop:desktopScopeCrop,appName:'Gemini'};
+  for(const change of [()=>({lines:[]}),()=>({...cropFromText(desktopScopeLayout()),privacyBlocked:true}),
+    ()=>{const p=cropFromText(desktopScopeLayout());p.rawLayout=structuredClone(p.rawLayout);p.rawLayout.boxes[1].text+=' disagreement';return p;},
+    ()=>{const layout=desktopScopeLayout();layout.boxes.push({text:'Message input',x:200,y:620,width:220,height:18});return cropFromText(layout);}]) {
+    crop=change();assert.equal(await see(context),null);
+  }
+  assert.equal(skips.length,6);assert.ok(skips.every(reason=>['unverified-content','unreadable-text'].includes(reason)));
+});
+
+test('cancelling desktop OCR releases the normal foreground slot without any model fallback',async()=>{
+  let entered,release;const ready=new Promise(resolve=>{entered=resolve;});
+  const observer=createScreenObservationService({getTasks:async()=>assert.fail('no tasks'),fetcher:async()=>assert.fail('no model'),
+    readCrop:async(_image,signal)=>{entered();await new Promise(resolve=>{release=resolve;});signal.throwIfAborted();return {lines:[]};}});
+  const abort=new AbortController(),pending=observer.foreground(image,abort.signal,undefined,{sourceScope:'visible-desktop',partial:true,crop:desktopScopeCrop});
+  await ready;assert.equal(observer.isBusy(),true);abort.abort(new Error('desktop cancelled'));release();
+  await assert.rejects(pending,/desktop cancelled/);assert.equal(observer.isBusy(),false);
 });

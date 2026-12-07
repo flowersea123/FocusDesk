@@ -1,10 +1,12 @@
+import {projectReviewEcho} from '../../contracts/review-echo';
+import {activityDayBounds,dayForegroundCoverage} from '../../contracts/day-activity';
 import ActivityAttribution from './ActivityAttribution';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { readableAiSession, type RecorderControls } from './ForegroundRecord';
+import { hasCurrentObservation, readableAiSession, type RecorderControls } from './ForegroundRecord';
 import type { Task } from '../../contracts/daily-overview';
 import type { AiSession, FocusReview, ReviewObservation } from '../../contracts/focus-review';
 import { groupAiConversations, conversationSessionOnDay, type AiConversation } from '../../contracts/ai-conversations';
-import { checkpointSourceLabel, PAPER_READER } from '../../contracts/screen-checkpoint';
+import { checkpointSourceLabel, isReaderObservation, PAPER_READER } from '../../contracts/screen-checkpoint';
 import ActivityOverview from './ActivityOverview';
 import { onlyPartialObservation } from './activity-content';
 import { formatActivityDuration, intervalPixels, minimumBarWidth } from './timeline-scale';
@@ -55,22 +57,7 @@ const observationGap = 60_000;
 const colors = ['#4b78c4', '#8472bb', '#7189c9', '#9e7fc3', '#5978b5', '#8272aa', '#786bb1', '#9a7ba5'];
 const endLabels = {running:'计时中', stopped:'提前结束', expired:'自然到期', unobserved:'计至最后一次确认', continued:'延续至次日'};
 
-function dayBounds(date: string, zone: string) {
-  const calendar = new Intl.DateTimeFormat('sv-SE', {timeZone:zone, year:'numeric', month:'2-digit', day:'2-digit'});
-  // Find the first actual instant of each local date, including days with offset changes.
-  function startOf(utcDate: number) {
-    const label = new Date(utcDate).toISOString().slice(0, 10);
-    let before = utcDate - DAY * 2, after = utcDate + DAY * 2;
-    while (after - before > 1) {
-      const mid = Math.floor((before + after) / 2);
-      if (calendar.format(mid) < label) before = mid;
-      else after = mid;
-    }
-    return after;
-  }
-  const midnight = Date.parse(date + 'T00:00:00Z');
-  return {begin:startOf(midnight), end:startOf(midnight + DAY)};
-}
+function dayBounds(date:string,zone:string) {const range=activityDayBounds(date,zone);return {begin:range.from,end:range.to};}
 
 function buildTracks(review: FocusReview, day: ReturnType<typeof dayBounds>) {
   const tracks = new Map<string, Track>();
@@ -112,7 +99,7 @@ function buildTracks(review: FocusReview, day: ReturnType<typeof dayBounds>) {
     ...(review.appSessions ?? []).map(s => ({name:s.appName.trim(), from:Date.parse(s.from), to:Date.parse(s.to)})),
     ...(review.captureGaps ?? []).map(s => ({name:null, from:Date.parse(s.from), to:Date.parse(s.to)})),
   ].sort((a,b) => a.from - b.from);
-  const observations = review.observations.map(o => ({o, at:Date.parse(o.at)})).filter(({at}) => at >= day.begin && at < day.end)
+  const observations = review.observations.flatMap(row=>{const kept=projectReviewEcho(row);return kept?[kept]:[];}).map(o => ({o, at:Date.parse(o.at)})).filter(({at}) => at >= day.begin && at < day.end)
     .sort((a,b) => a.at - b.at);
   let previous: {at:number; name:string; group:string; task?:string | null} | undefined;
   let spanIndex = 0;
@@ -295,7 +282,7 @@ function Chart({review, tasks, revealApp, revealAi, handledAi, handled, historic
     <p className="activity-range-note">这一天尚无自动记录的前台活动。AI 可在后台运行，无法据此判断当时查看的内容。</p>);
   if (view === 'stories' || !hasRows) return <>
     {missingNotice}<ActivityStorylines views={modes} date={review.date} storylines={review.storylines ?? {goals:[],unknownCount:0}} timezone={review.timezone}
-      sessions={review.sessions} captureGaps={review.captureGaps}/>{captureNotice}
+      sessions={review.sessions} captureGaps={review.captureGaps} excerptSubjects={review.excerptSubjects} foregroundCoverage={review.foregroundCoverage??dayForegroundCoverage(review)}/>{captureNotice}
   </>;
 
   let earliest = day.end, latest = day.begin;
@@ -551,6 +538,11 @@ export default function ActivityTimeline({review, tasks, revealApp, revealAi, er
   const health = recorder?.status?.captureHealth;
   const liveGap = !historical && state === 'recording' && !recorder?.readError && !aiOnly &&
     health?.kind === 'unavailable' && isCaptureGapReason(health.reason) ? {since:health.since, reason:health.reason} : undefined;
+  const frontSpans = review?.appSessions?.length ?? 0;
+  const screenPoints = review?.observations.filter(row => row.source === 'automatic' && !isReaderObservation(row)) ?? [];
+  const titlesOnly = screenPoints.length > 0 && screenPoints.every(row => row.detailSource === 'window-title');
+  const edge = !historical && !recorder?.readError && state === 'recording' && !aiOnly &&
+    health?.frameArea === 'edge' && !hasCurrentObservation(recorder?.status);
   return <section className="activity-timeline" aria-labelledby={heading}>
     <header className="activity-header"><h2 id={heading} lang="en">{historical ? 'Activity Timeline' : 'Today’s Activity'}</h2>
       {review && <span><time dateTime={review.date}>{review.date}</time> · {review.timezone}</span>}
@@ -558,6 +550,10 @@ export default function ActivityTimeline({review, tasks, revealApp, revealAi, er
     {error && <p role="alert" className="activity-error">活动记录读取失败。{error} {onRetry &&
       <button type="button" className="activity-more" onClick={onRetry}>重试</button>}</p>}
     {review?.aiUnavailable && <p className="activity-error" role="status">AI 活动记录暂时无法读取。</p>}
+    {!error && frontSpans > 0 && (!screenPoints.length || titlesOnly) && <p className="activity-capture-note" role="status">
+      当天已记录 {frontSpans} 段前台时长，{titlesOnly ? '屏幕记录只保存了窗口标题。' : '尚无已保存的屏幕内容。'}
+      {edge && <span>{health?.app ? '当前的 '+health.app+' 只截到窗口边缘。' : '当前只截到窗口边缘。'}</span>}
+    </p>}
     {review ? <Chart key={review.date + review.timezone} review={review} historical={historical}
         recording={!historical && recording && !recorder?.readError}
         aiStatusUnconfirmed={!!error || !!recorder?.readError || review.aiUnavailable}

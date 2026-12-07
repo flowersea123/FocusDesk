@@ -11,11 +11,14 @@ type Command = { action: Action; taskId?: string | null } | { action: 'set-captu
 const states = ['idle', 'starting', 'recording', 'stopping', 'error', 'unavailable'];
 const validDate = (value: unknown) => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 
-function validCaptureInfo({captureRules: rules, captureHealth: health}: RecorderStatus) {
+function validCaptureInfo({captureRules: rules, captureHealth: health, recognitionSkip}: RecorderStatus) {
+  if (recognitionSkip !== undefined && (!recognitionSkip || typeof recognitionSkip.at !== 'string' || !validDate(recognitionSkip.at) ||
+    typeof recognitionSkip.partial !== 'boolean' || !Object.hasOwn(skippedRecognition,recognitionSkip.reason))) return false;
   if (rules !== undefined && (!Array.isArray(rules) || rules.length > CAPTURE_RULE_LIMIT ||
       !rules.every(rule => rule && validCaptureApp(rule.app) && ['detail','time-only','skip'].includes(rule.mode)))) return false;
   if (health === undefined) return true;
   return health && ['content','app-only','unavailable'].includes(health.kind) &&
+    (health.frameArea === undefined || (health.kind === 'content' && ['window','crop','edge'].includes(health.frameArea))) &&
     typeof health.since === 'string' && validDate(health.since) && validDate(health.lastContentAt) &&
     (health.app === undefined || validCaptureApp(health.app));
 }
@@ -149,6 +152,12 @@ const stateLabel = {
 export function captureStateLabel(status: RecorderStatus) {
   if (status.mode === 'ai') return '仅记录 AI 状态';
   const health = status.captureHealth;
+  if (health?.frameArea === 'edge' && !hasCurrentObservation(status)) return '只截到窗口边缘';
+  if (health?.kind === 'content' && status.recognitionSkip) return '最近画面仅记时长';
+  if (health?.kind === 'content') {
+    if (hasCurrentObservation(status)) return '屏幕记录中';
+    return status.savedCount ? '正在识别画面' : '等待首条屏幕记录';
+  }
   if (health?.kind === 'app-only') return health.reason === 'policy' ? '仅记前台时长' : '前台可见，正文暂不可读';
   if (health?.kind === 'unavailable') {
     if (health.reason === 'window-timeout') return '刚才的窗口读取超时，正在重试';
@@ -167,12 +176,18 @@ export function RecorderIndicator({ recorder, onInspect }: {recorder: RecorderCo
   let tone = 'neutral';
   if (readError) {
     label = '记录状态待确认'; compact = '状态待确认'; tone = 'warning';
+  } else if (status?.pendingWrites && state==='recording') {
+    label='记录待写入';compact='待写入';tone='warning';
   } else if (status && state === 'recording') {
     const health = status.captureHealth?.kind;
     if (status.mode === 'ai') {
       label = '仅记录 AI 状态'; compact = '仅记 AI'; tone = 'live';
     } else if (health === 'content') {
-      label = '屏幕记录中'; compact = '屏幕记录中'; tone = 'live';
+      label = captureStateLabel(status);
+      if (hasCurrentObservation(status)) { compact = label; tone = 'live'; }
+      else if (status.captureHealth?.frameArea === 'edge') { compact = '仅窗口边缘'; tone = 'warning'; }
+      else if (status.recognitionSkip) { compact = '仅记时长'; tone = 'warning'; }
+      else { compact = '等待识别'; }
     } else {
       label = health ? captureStateLabel(status) : '已开启，等待画面状态';
       compact = health === 'app-only' ? '仅记窗口' : '等待画面';
@@ -186,6 +201,22 @@ export function RecorderIndicator({ recorder, onInspect }: {recorder: RecorderCo
   }
   return <button type="button" className="desk-source" data-tone={tone} data-compact={compact} title={label + '，查看记录控制'}
     aria-label={label + '，查看记录控制'} onClick={onInspect}><i aria-hidden="true"/><span>{label}</span></button>;
+}
+
+const skippedRecognition = {
+  'unreadable-text':'未能读出足够的画面文字',
+  'chat-layout':'未能分清聊天正文、侧栏和输入框',
+  'unverified-content':'可见文字不足以确认当前材料',
+  'model-unavailable':'本机识别暂时不可用',
+} as const;
+
+export function recognitionMessage(status:RecorderStatus) {
+  if (status.captureHealth?.frameArea === 'edge' && !hasCurrentObservation(status))
+    return '当前只截到窗口边缘，尚未从这张画面确认正文。';
+  const skip=status.recognitionSkip;
+  if (skip && status.captureHealth?.kind==='content') return (skip.partial ? '最近一次仅取得局部画面。' : '最近一次已取得画面。') +
+    skippedRecognition[skip.reason]+'，该次只记录使用时段。';
+  return status.captureHealth?.kind==='content' ? '已取得画面，正在核对内容' : '等待识别当前画面…';
 }
 
 export function hasCurrentObservation(status?: RecorderStatus | null) {
@@ -255,15 +286,17 @@ export function RecorderStatusLine({ recorder, timezone }: { recorder: RecorderC
   const { status, readError } = recorder;
   const state = status?.state;
   const stop = state === 'recording' || state === 'starting' || state === 'stopping';
-  const label = readError ? '状态待确认' : status?.state === 'recording' ? captureStateLabel(status) : state ? stateLabel[state] : '正在读取状态…';
+  const label = readError ? '状态待确认' : status?.pendingWrites && state==='recording' ? '记录待写入' : status?.state === 'recording' ? captureStateLabel(status) : state ? stateLabel[state] : '正在读取状态…';
   const health = !readError && status?.state === 'recording' && status.mode !== 'ai' ? status.captureHealth : undefined;
   const time = (value: string) => workspaceClock(timezone).format(new Date(value));
 
   return <div className="recorder-status" aria-live="polite" aria-atomic="true">
-      <span className={'recorder-state' + (state === 'recording' && !readError ? health && health.kind !== 'content' ? ' is-limited' : ' is-live' : '')}>
+      <span className={'recorder-state' + (state === 'recording' && !readError ?
+        (status?.mode === 'ai' || (hasCurrentObservation(status) && !status?.pendingWrites)) ? ' is-live' : ' is-limited' : '')}>
         <i aria-hidden="true" />{label}
       </span>
       {health && <span>{health.app && <>{health.app} · </>}<time dateTime={health.since}>{time(health.since)}</time> 起</span>}
+      {health?.kind === 'app-only' && health.reason === 'obscured' && <span>当前无法确认哪块画面属于这个窗口，仅记录前台时长。</span>}
       {health?.reason === 'screen-locked' && <span>解锁后会自动尝试读取画面</span>}
       {health?.lastContentAt && health.kind !== 'content' && <span>上次读到画面 <time dateTime={health.lastContentAt}>{time(health.lastContentAt)}</time></span>}
       {status?.sessionStartedAt && stop && <span>开始于 <time dateTime={status.sessionStartedAt}>{time(status.sessionStartedAt)}</time></span>}

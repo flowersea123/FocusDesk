@@ -1,10 +1,11 @@
+import {dayForegroundCoverage} from '../../contracts/day-activity.ts';
 import { createHash } from 'node:crypto';
 import type { ProjectStatus } from '../../contracts/project-progress.ts';
 import { calendarDay, type CalendarEntry } from '../../contracts/calendar.ts';
 import { conversationEvidenceOnDay, groupAiConversations } from '../../contracts/ai-conversations.ts';
 import type { Task } from '../../contracts/daily-overview.ts';
 import type { DayContext, DayEvidence, DayEvidenceKind, DayEvidencePage, DayTopic } from '../../contracts/day-assistant.ts';
-import { isPartialWindowFallback, reviewObservationSummary, type FocusReview, type ReviewObservation } from '../../contracts/focus-review.ts';
+import { isPartialWindowFallback, reviewObservationSummary, screenExcerptCaption, screenExcerptPreview, screenReviewObservations, type FocusReview, type ReviewObservation } from '../../contracts/focus-review.ts';
 import { isScreenTextOnly } from '../../contracts/visible-topic.ts';
 import { buildActivityStorylines, safeStorylineText } from './activity-storylines.ts';
 
@@ -37,6 +38,10 @@ function observationContent(row: ReviewObservation): {kind: DayEvidenceKind; tex
   const summary = reviewObservationSummary(row);
   if (isScreenTextOnly(row)) return {kind:'visible-text',text:summary || '画面中没有可辨识的主题。'};
   const detail = row.activityEvidence;
+  if (detail?.readingSource === 'visible-content' && detail.visibleLines?.length) {
+    const caption=screenExcerptCaption(detail);
+    return {kind:caption.weak ? 'visible-text' : 'screen-observation',text:[caption.weak&&caption.text==='画面摘录'?screenExcerptPreview(detail.visibleLines):caption.text,...detail.visibleLines].join('\n')};
+  }
   if (row.source === 'automatic' && isPartialWindowFallback(row.summary) && !detail && !row.paper && !row.readingDocument) {
     return row.pageTitle ? {kind:'window-title',text:'仅记录窗口标题：' + row.pageTitle} :
       {kind:'foreground-only',text:'记录到应用，具体活动未知。'};
@@ -134,16 +139,31 @@ export function buildDayContext(review: FocusReview, tasks: readonly Task[],
     buildActivityStorylines(datedReview,review.sessions.filter(timer=>forDay(Date.parse(timer.from)))
       .map(timer=>({id:timer.taskId,title:timer.title})));
   const observationTopics = new Map<string,string>();
+  const excerptIds = new Set<string>();
+  const namedExcerptTopics = new Set<string>();
   const aiTopics = new Map<string,string>();
   for (const goal of stories.goals) {
     const group = topic(goal.id,goal.title);
     for (const segment of goal.segments) for (const point of segment.evidence) {
       if (point.id.startsWith('o:')) observationTopics.set(point.id.slice(2),group);
+      if (goal.evidenceKind === 'screen-text' && point.id.startsWith('o:')) excerptIds.add(point.id);
       if (point.sourceRunId && point.basis) aiTopics.set(key(point.source,point.sourceRunId,point.basis,Date.parse(point.at)),group);
     }
   }
 
-  for (const row of review.observations) {
+  for (const subject of review.excerptSubjects ?? []) {
+    const ids = subject.evidenceIds;
+    // Only re-label existing screen excerpts. Their kind, timestamps, source
+    // and citations stay intact, as do verified tasks and manual corrections.
+    if (!ids.length || !ids.every(id => excerptIds.has(id))) continue;
+    const label = clean(subject.title);
+    if (!label || label !== subject.title) continue;
+    const group = topic('excerpt:' + key(label, [...ids].sort()), label);
+    namedExcerptTopics.add(group);
+    for (const id of ids) observationTopics.set(id.slice(2), group);
+  }
+
+  for (const row of screenReviewObservations(review.observations,review)) {
     const at = Date.parse(row.at);
     if (!forDay(at)) continue;
     const {kind,text} = observationContent(row);
@@ -180,12 +200,20 @@ export function buildDayContext(review: FocusReview, tasks: readonly Task[],
       seconds:timer.seconds,status:timer.end,taskId:taskKey(timer.taskId)});
   }
   const foreground = new Map<string,number>();
-  for (const session of review.appSessions ?? []) {
-    const time = interval(session.from,session.to);
-    if (!time) continue;
-    const app = title(session.appName);
-    foreground.set(app,(foreground.get(app) ?? 0) + session.seconds);
-    add(['app',session.appName],{kind:'foreground-only',source:app,text:app + ' 位于前台，具体活动未知。',...time,seconds:session.seconds});
+  const measured=review.foregroundCoverage??dayForegroundCoverage(review);
+  for (const period of measured?.periods??[]) {
+    const time=interval(period.from,period.to);
+    if(!time)continue;
+    if(period.kind==='foreground') {
+      const app=title(period.appName!);
+      foreground.set(app,(foreground.get(app)??0)+period.seconds);
+      const content=period.bodyEvidence.length ? [...new Set(period.bodyEvidence.map(point=>clock.format(Date.parse(point.at))))].slice(0,3).join('、')+' 留有正文摘录。' : '这段前台记录没有取得可核对的正文，具体活动未知。';
+      const titles=period.titles.map(row=>'窗口题名出现于 '+clock.format(Date.parse(row.at))+'：'+row.title+'（仅题名，不代表阅读）').join('；');
+      add(['app',period.appName],{kind:'foreground-only',source:app,text:app+' 位于前台。'+content+(titles?' '+titles:''),...time,seconds:period.seconds});
+    } else if(period.kind==='unobserved') {
+      add(['unobserved',period.reason??'no-witness'],{kind:'coverage',source:'前台记录范围',
+        text:period.reason==='conflicting-apps'?'前台来源记录互相冲突，具体活动未知。':'这段时间没有连续的前台记录，具体活动未知。',...time,seconds:period.seconds});
+    }
   }
   let captureGapCount = 0;
   for (const gap of review.captureGaps ?? []) {
@@ -272,7 +300,8 @@ export function buildDayContext(review: FocusReview, tasks: readonly Task[],
       item.firstObservedAt ??= row.at;
       item.lastObservedAt = row.at;
     }
-    if (topicContentKinds.has(row.kind) && (!row.part || row.part === 1)) {
+    const namedScreenText = row.kind === 'visible-text' && namedExcerptTopics.has(row.topicId);
+    if ((topicContentKinds.has(row.kind) || namedScreenText) && (!row.part || row.part === 1)) {
       item.support = 'content';
       item.orderedContentIds.push(row.id);
       item.contentCount++;

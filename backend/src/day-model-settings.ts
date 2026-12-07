@@ -4,17 +4,23 @@ import { DEFAULT_DAY_MODEL_PROFILES, type DayModelProfile, type DayModelSettings
 import { askDayModel, DayModelError, type DayModel } from './day-assistant-model.ts';
 import { createApiDayModel } from './day-model-api.ts';
 import { isLoopback } from './write-policy.ts';
+import {createMemberIdentityProbe,type MemberIdentityProbe} from './member-identity.ts';
 
 type Connection = Omit<DayModelProfile,'hasApiKey'> & {apiKey?:string};
-type State = {revision:string;selected:string;profiles:Connection[]};
+type State = {revision:string;selected:string;profiles:Connection[];memberFingerprint?:string|null};
 const limit = 32;
 const builtins:Connection[] = DEFAULT_DAY_MODEL_PROFILES.map(({hasApiKey:_,...p})=>
   p.provider === 'codex' ? {...p,model:process.env.FOCUSDESK_DAY_MODEL?.trim() || p.model} : p);
-const initial:State = {revision:'initial',selected:'codex',profiles:builtins};
+const freshState = ():State => ({revision:randomUUID(),selected:'codex',profiles:builtins.map(p=>({...p,conversationScope:randomUUID()}))});
 const invalid = (message:string) => new DayModelError(400,message);
-const conflict = () => new DayModelError(409,'模型连接已在其他窗口变更。请重新读取，核对接收方后再发送。');
+const conflict = () => Object.assign(new DayModelError(409,'模型连接或会员账户已变更。请重新读取，核对接收方后再发送。'),{code:'MODEL_CONNECTION_CHANGED'});
 function publicSettings(state:State):DayModelSettings {
-  return {revision:state.revision,selected:state.selected,profiles:state.profiles.map(({apiKey,...p})=>({...p,hasApiKey:!!apiKey}))};
+  return {revision:state.revision,selected:state.selected,profiles:state.profiles.map(({apiKey,...p})=>{
+    if(p.provider!=='codex')return {...p,hasApiKey:!!apiKey};
+    const {conversationScope,...profile}=p;
+    return {...profile,hasApiKey:false,memberIdentity:state.memberFingerprint ? 'verified' as const : 'unverified' as const,
+      ...(state.memberFingerprint ? {conversationScope} : {})};
+  })};
 }
 function plain(value:unknown, max:number) {
   return typeof value === 'string' && !!value.trim() && value.length<=max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
@@ -43,7 +49,8 @@ function edited(input:Record<string,unknown>, previous?:Connection):Connection {
   // Never forward an existing credential to an edited destination, including another gateway path.
   const apiKey=(input.apiKey as string|undefined)?.trim() ||
     ((!input.clearKey && previous?.baseUrl===baseUrl) ? previous.apiKey : undefined);
-  return {id:previous?.id ?? randomUUID(),provider,label:(input.label as string).trim(),
+  const unchanged=previous && previous.provider===provider && previous.baseUrl===baseUrl && previous.model===(input.model as string).trim() && previous.apiKey===apiKey;
+  return {id:previous?.id ?? randomUUID(),conversationScope:unchanged ? previous.conversationScope ?? randomUUID() : randomUUID(),provider,label:(input.label as string).trim(),
     model:(input.model as string).trim(),baseUrl,...(apiKey ? {apiKey} : {})};
 }
 
@@ -57,29 +64,61 @@ function loadState(raw:string):State {
     ids.add(row.id);
     const preset=builtins.find(p=>p.id===row.id);
     if (preset && preset.provider!==row.provider) throw bad();
-    if (row.provider==='codex') { if (row.id!=='codex') throw bad(); return builtins[0]; }
-    return {...edited(row),id:row.id};
+    if (row.provider==='codex') { if (row.id!=='codex') throw bad(); return {...builtins[0],conversationScope:plain(row.conversationScope,100) ? row.conversationScope : randomUUID()}; }
+    return {...edited(row),id:row.id,conversationScope:plain(row.conversationScope,100) ? row.conversationScope : randomUUID()};
   });
   if (!ids.has(value.selected) || builtins.some(p=>!ids.has(p.id))) throw bad();
-  return {revision:value.revision,selected:value.selected,profiles};
+  if(value.memberFingerprint!==undefined && value.memberFingerprint!==null && !/^[a-f0-9]{64}$/u.test(value.memberFingerprint))throw bad();
+  return {revision:value.revision,selected:value.selected,profiles,...(value.memberFingerprint!==undefined ? {memberFingerprint:value.memberFingerprint} : {})};
 }
 
-export function createDayModelSettings(dataPath:string, member:DayModel=askDayModel) {
+export function createDayModelSettings(dataPath:string, member:DayModel=askDayModel, memberIdentity?:MemberIdentityProbe) {
+  const fixedMember=member!==askDayModel && !memberIdentity;
+  const identity:MemberIdentityProbe=memberIdentity ?? (fixedMember ? async()=> '0'.repeat(64) : createMemberIdentityProbe());
   const filename=dataPath+'.day-models.json';
   let cached:State|undefined;
   let writes=Promise.resolve();
-  async function current():Promise<State> {
+  let loading:Promise<State>|undefined;
+  async function load():Promise<State> {
     if (cached) return cached;
-    try { const loaded=loadState(await readFile(filename,'utf8')); return cached ??= loaded; }
+    try {
+      const raw=await readFile(filename,'utf8'), loaded=loadState(raw);
+      // Persist newly allocated scopes before exposing them, including legacy settings.
+      if (JSON.stringify(loaded)!==raw) await persist(loaded);
+      return cached ??= loaded;
+    }
     catch(error) {
-      if ((error as NodeJS.ErrnoException).code==='ENOENT') return cached ??= initial;
+      if ((error as NodeJS.ErrnoException).code==='ENOENT') {
+        const created=freshState();await persist(created);return cached ??= created;
+      }
       throw new DayModelError(503,'本机的模型设置无法读取，请检查配置文件。');
     }
   }
 
+  async function current():Promise<State> {return cached ?? (loading ??= load().catch(error=>{loading=undefined;throw error;}));}
+
+  async function persist(next:State) {
+    const temp=filename+'.'+randomUUID()+'.tmp';
+    try {await writeFile(temp,JSON.stringify(next),{mode:0o600,flag:'wx'});await rename(temp,filename);}
+    catch {throw new DayModelError(503,'模型设置未能保存，请检查本机文件权限后重试。');}
+    finally {await rm(temp,{force:true}).catch(()=>{});}
+  }
+
+  async function refreshIdentity(state:State):Promise<State> {
+    const observed=await identity().catch(()=>null),fingerprint=observed && /^[a-f0-9]{64}$/u.test(observed) ? observed : null;
+    if(state.memberFingerprint===fingerprint)return state;
+    const next={...state,memberFingerprint:fingerprint,revision:randomUUID(),
+      profiles:state.profiles.map(p=>p.provider==='codex' ? {...p,conversationScope:randomUUID()} : p)};
+    await persist(next);cached=next;return next;
+  }
+  function synchronized() {
+    const operation=writes.then(async()=>refreshIdentity(await current()));
+    writes=operation.then(()=>{},()=>{});return operation;
+  }
+
   function update(input:Record<string,unknown>, remove=false) {
     const operation=writes.then(async()=>{
-      const state=await current();
+      const state=await refreshIdentity(await current());
       if (input.revision!==state.revision) throw conflict();
       const previous=state.profiles.find(p=>p.id===input.id);
       if (input.id!==undefined && !previous) throw invalid('找不到这个模型连接。');
@@ -91,7 +130,7 @@ export function createDayModelSettings(dataPath:string, member:DayModel=askDayMo
         else {
           if (previous.provider==='codex') throw invalid('会员登录是内置连接。');
           const preset=builtins.find(p=>p.id===previous.id);
-          profiles=preset ? profiles.map(p=>p.id===previous.id ? preset : p) : profiles.filter(p=>p.id!==previous.id);
+          profiles=preset ? profiles.map(p=>p.id===previous.id ? {...preset,conversationScope:randomUUID()} : p) : profiles.filter(p=>p.id!==previous.id);
           if (previous.id===selected) selected='codex';
         }
       } else {
@@ -102,13 +141,8 @@ export function createDayModelSettings(dataPath:string, member:DayModel=askDayMo
         selected=result.id;
       }
       if (selected===state.selected && profiles===state.profiles) return publicSettings(state);
-      const next={selected,profiles,revision:randomUUID()};
-      const temp=filename+'.'+next.revision+'.tmp';
-      try {
-        await writeFile(temp,JSON.stringify(next),{mode:0o600,flag:'wx'});
-        await rename(temp,filename);
-      } catch { throw new DayModelError(503,'模型设置未能保存，请检查本机文件权限后重试。'); }
-      finally { await rm(temp,{force:true}).catch(()=>{}); }
+      const next={...state,selected,profiles,revision:randomUUID()};
+      await persist(next);
       cached=next;
       return publicSettings(next);
     });
@@ -117,15 +151,40 @@ export function createDayModelSettings(dataPath:string, member:DayModel=askDayMo
   }
 
   async function resolve(revision:string,id?:string):Promise<DayModel> {
-    const state=await current();
+    const state=await synchronized();
     if (state.revision!==revision) throw conflict();
     const connection=state.profiles.find(p=>p.id===(id ?? state.selected));
     if (!connection) throw invalid('找不到这个模型连接。');
     const {provider,baseUrl,model,apiKey}=connection;
-    if (provider==='codex') return member;
+    if (provider==='codex') {
+      const guard=async()=>{
+        const latest=await synchronized(), selected=latest.profiles.find(p=>p.id===connection.id)!;
+        if(latest.revision!==state.revision || latest.memberFingerprint!==state.memberFingerprint || selected.conversationScope!==connection.conversationScope)throw conflict();
+        if(identity.executionBinding) {
+          const binding=await identity.executionBinding();
+          if((binding?.fingerprint ?? null)!==state.memberFingerprint) {await synchronized();throw conflict();}
+          if(binding)return {workspaceId:binding.workspaceId};
+        }
+      };
+      const bound:DayModel=async input=>{
+        await guard();
+        if(!state.memberFingerprint && input.history.length)throw conflict();
+        const answer=await member({...input,beforeMemberExecute:guard});
+        await guard();return answer;
+      };
+      Object.defineProperty(bound,'requestBudget',{get:()=>member.requestBudget});
+      bound.requestSize=member.requestSize?.bind(member);
+      if(member.prepareCapacity)bound.prepareCapacity=async signal=>{await guard();await member.prepareCapacity!(signal);await guard();};
+      return bound;
+    }
     const official=builtins.some(p=>p.provider===provider && p.baseUrl===baseUrl);
     if (official && !apiKey) throw invalid('请在模型设置中填写此服务的 API 密钥，再测试或发送。');
     return createApiDayModel({provider,baseUrl,model,apiKey});
   }
-  return {read:async()=>publicSettings(await current()),update,resolve};
+  async function checkBinding(revision:string,scope:string) {
+    const state=await synchronized(), profile=state.profiles.find(p=>p.id===state.selected)!;
+    if (revision!==state.revision || !scope || scope!==profile.conversationScope || (profile.provider==='codex' && !state.memberFingerprint)) throw conflict();
+    return profile;
+  }
+  return {read:async()=>publicSettings(await synchronized()),update,resolve,checkBinding,fixedMember};
 }

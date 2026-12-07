@@ -1,6 +1,6 @@
 import { dayActivityBlocks, dayActivityReading } from './day-activity.ts';
 import { isScreenTextOnly, observedScreenTopic } from './visible-topic.ts';
-import type { DailyWorkActivity, FocusReview, ReviewObservation } from './focus-review.ts';
+import { screenReviewObservations, type DailyWorkActivity, type FocusReview, type ReviewObservation } from './focus-review.ts';
 
 export interface SynthesisObservation extends ReviewObservation {
   sourceLabel?: string;
@@ -43,11 +43,12 @@ function workEvidence(review: Pick<FocusReview, 'observations' | 'workActivities
   return [...records.values()].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 }
 
-type Review = Pick<FocusReview,'observations'|'workActivities'|'storylines'|'captureGaps'> & Partial<Pick<FocusReview,'sessions'>>;
+type Review = Pick<FocusReview,'observations'|'workActivities'|'storylines'|'captureGaps'> & Partial<Pick<FocusReview,'sessions'|'date'|'timezone'>>;
 
 /** The dashboard and Hub hash the same evidence. Archived reviews without a
  * storyline projection retain their original citations and revision. */
 export function synthesisEvidence(review: Review): SynthesisObservation[] {
+  review = {...review,observations:screenReviewObservations(review.observations,review)};
   const rows = workEvidence(review);
   if (!review.storylines) return rows;
 

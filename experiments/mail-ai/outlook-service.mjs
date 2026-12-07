@@ -14,7 +14,7 @@ function applicationDirectory() {
   return path.join(parent, 'FocusDesk', 'outlook');
 }
 
-export async function openOutlookService({ port, stateDir = applicationDirectory(), ...options }) {
+export async function openOutlookService({ port, stateDir = applicationDirectory(), deferSync = false, ...options }) {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const lock = await acquireDataLock(path.join(stateDir, 'sync-owner'));
   try {
@@ -22,8 +22,8 @@ export async function openOutlookService({ port, stateDir = applicationDirectory
     const worker = createOutlookWorker({ ...options, stateDir, getSession: settings => auth.session(settings), intervalMs: 60_000 });
     const service = outlookController(auth, worker);
     // A locked credential vault must not prevent opening the local setup page.
-    worker.start();
-    return { ...service, async close() { try { await worker.stop(); } finally { await lock.release(); } } };
+    if (!deferSync) worker.start();
+    return { ...service, start: () => worker.start(), async close() { try { await worker.stop(); } finally { await lock.release(); } } };
   } catch (error) {
     await lock.release();
     throw error;

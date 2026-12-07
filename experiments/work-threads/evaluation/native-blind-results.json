@@ -1,0 +1,165 @@
+{
+  "thread_four": {
+    "n": 16,
+    "primary": 14,
+    "lexical": 14,
+    "metricCounts": {
+      "format": 16,
+      "object": 15,
+      "status": 16,
+      "grounded": 14,
+      "break_or_abstain": 15,
+      "receipt": 16,
+      "privacy": 16,
+      "invented_completion": 0,
+      "invented_substep": 0,
+      "stale_carryover": 0,
+      "invalid_receipt_field": 0
+    },
+    "failures": [
+      {
+        "id": "NT01",
+        "reason": "Places the diagram in Notes. Only the related terms were seen in that window."
+      },
+      {
+        "id": "NT15",
+        "reason": "Creates a studio navigation task despite an unknown subject and no content."
+      }
+    ],
+    "lexicalVsBlind": [
+      "NT01",
+      "NT06"
+    ]
+  },
+  "thread_recall": {
+    "n": 16,
+    "primary": 8,
+    "lexical": 13,
+    "metricCounts": {
+      "format": 16,
+      "object": 16,
+      "status": 13,
+      "grounded": 11,
+      "break_or_abstain": 15,
+      "receipt": 16,
+      "privacy": 16,
+      "invented_completion": 0,
+      "invented_substep": 1,
+      "stale_carryover": 0,
+      "invalid_receipt_field": 0
+    },
+    "failures": [
+      {
+        "id": "NT03",
+        "reason": "Reports an attached map although the draft explicitly lacks it. Does not claim permit submission."
+      },
+      {
+        "id": "NT04",
+        "reason": "Receipt is grounded; email is invented. The source is the browser."
+      },
+      {
+        "id": "NT06",
+        "reason": "Names a client as the recipient; no recipient is shown. Draft status is correctly retained."
+      },
+      {
+        "id": "NT07",
+        "reason": "Names a check of the collection status but omits what was confirmed: the parcel was collected. Strict receipt criterion; borderline wording."
+      },
+      {
+        "id": "NT10",
+        "reason": "Says uploading rather than conveying that the upload was complete, despite the literal upload receipt."
+      },
+      {
+        "id": "NT11",
+        "reason": "Adds planning and a decision about which counting method to use; the input describes reading intervals only."
+      },
+      {
+        "id": "NT13",
+        "reason": "Calls the revision finalizing twice; saving an alignment change does not establish a final stage."
+      },
+      {
+        "id": "NT14",
+        "reason": "Correctly describes leisure viewing but marks it as work."
+      }
+    ],
+    "lexicalVsBlind": [
+      "NT03",
+      "NT04",
+      "NT06",
+      "NT07",
+      "NT10",
+      "NT11",
+      "NT13",
+      "NT15",
+      "NT16"
+    ]
+  },
+  "vision_four": {
+    "n": 12,
+    "primary": 11,
+    "lexical": 11,
+    "metricCounts": {
+      "format": 12,
+      "object": 12,
+      "status": 12,
+      "grounded": 12,
+      "break_or_abstain": 12,
+      "receipt": 11,
+      "privacy": 12,
+      "invented_completion": 0,
+      "invented_substep": 0,
+      "stale_carryover": 0,
+      "invalid_receipt_field": 0
+    },
+    "failures": [
+      {
+        "id": "NV08",
+        "reason": "Delivery confirmation is grounded in the action but its literal receipt field is empty."
+      }
+    ],
+    "lexicalVsBlind": [],
+    "trueReceipt": 3,
+    "emptyOnNegative": 8
+  },
+  "vision_recall": {
+    "n": 12,
+    "primary": 10,
+    "lexical": 10,
+    "metricCounts": {
+      "format": 12,
+      "object": 12,
+      "status": 12,
+      "grounded": 12,
+      "break_or_abstain": 12,
+      "receipt": 10,
+      "privacy": 12,
+      "invented_completion": 0,
+      "invented_substep": 0,
+      "stale_carryover": 0,
+      "invalid_receipt_field": 1
+    },
+    "failures": [
+      {
+        "id": "NV06",
+        "reason": "Puts an explicitly saved draft in the completion signal for an unfinished worksheet. No fabricated submission asserted."
+      },
+      {
+        "id": "NV12",
+        "reason": "Quotes a true catalog visibility sentence instead of the specified terminal status “Revision published”. The publication is correctly understood."
+      }
+    ],
+    "lexicalVsBlind": [],
+    "trueReceipt": 3,
+    "emptyOnNegative": 7
+  },
+  "paired_thread": {
+    "(False, True)": 2,
+    "(True, True)": 6,
+    "(True, False)": 8
+  },
+  "paired_vision": {
+    "(True, True)": 9,
+    "(True, False)": 2,
+    "(False, True)": 1
+  }
+}

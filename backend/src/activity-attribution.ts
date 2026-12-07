@@ -6,7 +6,7 @@ import type { AiSession } from '../../contracts/focus-review.ts';
 import type { ScreenCheckpoint } from '../../contracts/screen-checkpoint.ts';
 import { paperVisitOwner, type ObservationTask } from './reading-attribution.ts';
 import { paperIdKey, paperWindowTitle, recordedPaper } from './arxiv-paper.ts';
-import { CheckpointError } from './checkpoint-store.ts';
+import { CheckpointError, CheckpointWriteError } from './checkpoint-store.ts';
 import { attributedStudyRecords } from './study-material.ts';
 
 type Choice = { taskId?: string | null };
@@ -160,7 +160,7 @@ export function createActivityAttribution(dataPath: string) {
       try { await file.writeFile(JSON.stringify({version:1,edits:[...new Set(state.values())]})); await file.sync(); }
       finally { await file.close(); }
       await rename(tmp,filename);
-    } catch { throw new CheckpointError(503,'活动归属修改未保存。'); }
+    } catch(error) { throw new CheckpointWriteError(error); }
     finally { await rm(tmp,{force:true}).catch(()=>{}); }
   }
   function protectedIds(state: AttributionState) {

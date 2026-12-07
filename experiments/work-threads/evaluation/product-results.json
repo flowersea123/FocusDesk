@@ -1,0 +1,1217 @@
+{
+  "release-holdout-no-model-offline.json": {
+    "n": 9,
+    "failedTransportCases": [],
+    "scenarioPass": 7,
+    "caseFailures": {
+      "H2": [
+        "same",
+        "daySame"
+      ],
+      "H3": [
+        "same",
+        "daySame"
+      ]
+    },
+    "quality": {
+      "assistantEverySource": [
+        9,
+        9
+      ],
+      "daySame": [
+        4,
+        6
+      ],
+      "daySeparate": [
+        3,
+        3
+      ],
+      "instant": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        9,
+        9
+      ],
+      "noForcedHeadline": [
+        1,
+        1
+      ],
+      "originalStore": [
+        9,
+        9
+      ],
+      "reviewEverySource": [
+        9,
+        9
+      ],
+      "same": [
+        4,
+        6
+      ],
+      "separate": [
+        3,
+        3
+      ],
+      "taskUnchanged": [
+        9,
+        9
+      ],
+      "title": [
+        4,
+        4
+      ]
+    },
+    "requests": 0,
+    "validStops": 0,
+    "auxiliary": 0,
+    "medianMs": null,
+    "p95Ms": null,
+    "sourceEvidence": 25,
+    "dayEvidence": 25,
+    "rendered": 0,
+    "UIAll": 0,
+    "elapsedMs": 6738,
+    "groups": {
+      "H1": [
+        {
+          "heading": "查看杉影渗透环",
+          "times": [
+            10,
+            32,
+            51
+          ]
+        }
+      ],
+      "H2": [
+        {
+          "heading": "查看榫云卡尺",
+          "times": [
+            15,
+            37
+          ]
+        },
+        {
+          "heading": "榫云卡尺测量前为什么要对温度零点进行检查",
+          "times": [
+            70,
+            71
+          ]
+        }
+      ],
+      "H3": [
+        {
+          "heading": "查看Osprey Prism",
+          "times": [
+            12,
+            39
+          ]
+        },
+        {
+          "heading": "Why does the Osprey Prism need a dark reference",
+          "times": [
+            65,
+            66
+          ]
+        }
+      ],
+      "H4": [
+        {
+          "heading": "观测方法",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "观测方法",
+          "times": [
+            37
+          ]
+        }
+      ],
+      "H5": [
+        {
+          "heading": "线圈参数",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "设计空状态示意图",
+          "times": [
+            49,
+            50
+          ]
+        }
+      ],
+      "H6": [
+        {
+          "heading": "孔隙观察",
+          "times": [
+            11,
+            34
+          ]
+        }
+      ],
+      "H7": [
+        {
+          "heading": "检修位置",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "核对天文站新学员的登记截止日期",
+          "times": [
+            31,
+            32
+          ]
+        }
+      ],
+      "H8": [
+        {
+          "heading": "停放要求",
+          "times": [
+            14
+          ]
+        }
+      ],
+      "H9": [
+        {
+          "heading": "查看Riverbell Gauge",
+          "times": [
+            14,
+            36,
+            58
+          ]
+        }
+      ]
+    }
+  },
+  "release-holdout-real-four-realui.json": {
+    "n": 9,
+    "failedTransportCases": [],
+    "scenarioPass": 9,
+    "caseFailures": {},
+    "quality": {
+      "assistantEverySource": [
+        9,
+        9
+      ],
+      "daySame": [
+        6,
+        6
+      ],
+      "daySeparate": [
+        3,
+        3
+      ],
+      "instant": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        9,
+        9
+      ],
+      "noForcedHeadline": [
+        1,
+        1
+      ],
+      "originalStore": [
+        9,
+        9
+      ],
+      "reviewEverySource": [
+        9,
+        9
+      ],
+      "same": [
+        6,
+        6
+      ],
+      "separate": [
+        3,
+        3
+      ],
+      "taskUnchanged": [
+        9,
+        9
+      ],
+      "title": [
+        4,
+        4
+      ]
+    },
+    "requests": 9,
+    "validStops": 9,
+    "auxiliary": 4,
+    "medianMs": 1173,
+    "p95Ms": 1693,
+    "sourceEvidence": 25,
+    "dayEvidence": 25,
+    "rendered": 18,
+    "UIAll": 18,
+    "elapsedMs": 20845,
+    "groups": {
+      "H1": [
+        {
+          "heading": "查看杉影渗透环",
+          "times": [
+            10,
+            32,
+            51
+          ]
+        }
+      ],
+      "H2": [
+        {
+          "heading": "查看榫云卡尺",
+          "times": [
+            15,
+            37,
+            70,
+            71
+          ]
+        }
+      ],
+      "H3": [
+        {
+          "heading": "查看Osprey Prism",
+          "times": [
+            12,
+            39,
+            65,
+            66
+          ]
+        }
+      ],
+      "H4": [
+        {
+          "heading": "观测方法",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "观测方法",
+          "times": [
+            37
+          ]
+        }
+      ],
+      "H5": [
+        {
+          "heading": "线圈参数",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "设计空状态示意图",
+          "times": [
+            49,
+            50
+          ]
+        }
+      ],
+      "H6": [
+        {
+          "heading": "查看《孔隙观察》与《冲洗步骤》",
+          "times": [
+            11,
+            34
+          ]
+        }
+      ],
+      "H7": [
+        {
+          "heading": "检修位置",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "核对天文站新学员的登记截止日期",
+          "times": [
+            31,
+            32
+          ]
+        }
+      ],
+      "H8": [
+        {
+          "heading": "阅读《停放要求》",
+          "times": [
+            14
+          ]
+        }
+      ],
+      "H9": [
+        {
+          "heading": "查看Riverbell Gauge",
+          "times": [
+            14,
+            36,
+            58
+          ]
+        }
+      ]
+    }
+  },
+  "release-holdout-real-recall-realui.json": {
+    "n": 9,
+    "failedTransportCases": [],
+    "scenarioPass": 8,
+    "caseFailures": {
+      "H3": [
+        "same",
+        "daySame"
+      ]
+    },
+    "quality": {
+      "assistantEverySource": [
+        9,
+        9
+      ],
+      "daySame": [
+        5,
+        6
+      ],
+      "daySeparate": [
+        3,
+        3
+      ],
+      "instant": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        9,
+        9
+      ],
+      "noForcedHeadline": [
+        1,
+        1
+      ],
+      "originalStore": [
+        9,
+        9
+      ],
+      "reviewEverySource": [
+        9,
+        9
+      ],
+      "same": [
+        5,
+        6
+      ],
+      "separate": [
+        3,
+        3
+      ],
+      "taskUnchanged": [
+        9,
+        9
+      ],
+      "title": [
+        4,
+        4
+      ]
+    },
+    "requests": 9,
+    "validStops": 9,
+    "auxiliary": 4,
+    "medianMs": 560,
+    "p95Ms": 1790,
+    "sourceEvidence": 25,
+    "dayEvidence": 25,
+    "rendered": 18,
+    "UIAll": 18,
+    "elapsedMs": 23044,
+    "groups": {
+      "H1": [
+        {
+          "heading": "查看杉影渗透环",
+          "times": [
+            10,
+            32,
+            51
+          ]
+        }
+      ],
+      "H2": [
+        {
+          "heading": "查看榫云卡尺",
+          "times": [
+            15,
+            37,
+            70,
+            71
+          ]
+        }
+      ],
+      "H3": [
+        {
+          "heading": "查看Osprey Prism",
+          "times": [
+            12,
+            39
+          ]
+        },
+        {
+          "heading": "Why does the Osprey Prism need a dark reference",
+          "times": [
+            65,
+            66
+          ]
+        }
+      ],
+      "H4": [
+        {
+          "heading": "观测方法",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "观测方法",
+          "times": [
+            37
+          ]
+        }
+      ],
+      "H5": [
+        {
+          "heading": "线圈参数",
+          "times": [
+            10
+          ]
+        },
+        {
+          "heading": "设计空状态示意图",
+          "times": [
+            49,
+            50
+          ]
+        }
+      ],
+      "H6": [
+        {
+          "heading": "孔隙观察",
+          "times": [
+            11,
+            34
+          ]
+        }
+      ],
+      "H7": [
+        {
+          "heading": "检修位置",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "核对天文站新学员的登记截止日期",
+          "times": [
+            31,
+            32
+          ]
+        }
+      ],
+      "H8": [
+        {
+          "heading": "停放要求",
+          "times": [
+            14
+          ]
+        }
+      ],
+      "H9": [
+        {
+          "heading": "查看Riverbell Gauge",
+          "times": [
+            14,
+            36,
+            58
+          ]
+        }
+      ]
+    }
+  },
+  "release-prior-no-model-offline.json": {
+    "n": 11,
+    "failedTransportCases": [],
+    "scenarioPass": 10,
+    "caseFailures": {
+      "visit_cross": [
+        "same",
+        "daySame"
+      ]
+    },
+    "quality": {
+      "assistantEverySource": [
+        11,
+        11
+      ],
+      "daySame": [
+        3,
+        4
+      ],
+      "daySeparate": [
+        6,
+        6
+      ],
+      "gapExcluded": [
+        1,
+        1
+      ],
+      "manual": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        11,
+        11
+      ],
+      "originalStore": [
+        11,
+        11
+      ],
+      "redactedModelAndAssistant": [
+        1,
+        1
+      ],
+      "reviewEverySource": [
+        11,
+        11
+      ],
+      "same": [
+        3,
+        4
+      ],
+      "segments": [
+        2,
+        2
+      ],
+      "separate": [
+        6,
+        6
+      ],
+      "taskUnchanged": [
+        11,
+        11
+      ],
+      "title": [
+        2,
+        2
+      ]
+    },
+    "requests": 0,
+    "validStops": 0,
+    "auxiliary": 0,
+    "medianMs": null,
+    "p95Ms": null,
+    "sourceEvidence": 28,
+    "dayEvidence": 28,
+    "rendered": 0,
+    "UIAll": 0,
+    "elapsedMs": 7359,
+    "groups": {
+      "visit_cross": [
+        {
+          "heading": "查看盐湖同位素剖面",
+          "times": [
+            11,
+            31
+          ]
+        },
+        {
+          "heading": "解释盐湖同位素剖面中的采样误差",
+          "times": [
+            62,
+            63
+          ]
+        }
+      ],
+      "visit_name": [
+        {
+          "heading": "查看冻土微生物丰度",
+          "times": [
+            11,
+            31,
+            61
+          ]
+        }
+      ],
+      "confusable_papers": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "static_codex": [
+        {
+          "heading": "剖面处理",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "明天如何续借图书馆书籍",
+          "times": [
+            35,
+            36
+          ]
+        }
+      ],
+      "interruption": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11,
+            81
+          ]
+        },
+        {
+          "heading": "查看《校园卡领取地点》",
+          "times": [
+            41
+          ]
+        }
+      ],
+      "protected": [
+        {
+          "heading": "样品编号",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "样品编号",
+          "times": [
+            90
+          ]
+        }
+      ],
+      "manual": [
+        {
+          "heading": "剖面测量",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "剖面测量",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "homework_evidence": [
+        {
+          "heading": "第七题 条件概率",
+          "times": [
+            11,
+            31
+          ]
+        }
+      ],
+      "visible_different_visits": [
+        {
+          "heading": "第一题 条件概率",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "叶缘的形状",
+          "times": [
+            75
+          ]
+        }
+      ],
+      "generic_shared_heading": [
+        {
+          "heading": "实验方法",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "实验方法",
+          "times": [
+            46
+          ]
+        }
+      ],
+      "chat_credential": [
+        {
+          "heading": "申请表说明",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "确认课程选课申请收到回复没有",
+          "times": [
+            36,
+            37
+          ]
+        }
+      ]
+    }
+  },
+  "release-prior-real-four-realui.json": {
+    "n": 11,
+    "failedTransportCases": [],
+    "scenarioPass": 11,
+    "caseFailures": {},
+    "quality": {
+      "assistantEverySource": [
+        11,
+        11
+      ],
+      "daySame": [
+        4,
+        4
+      ],
+      "daySeparate": [
+        6,
+        6
+      ],
+      "gapExcluded": [
+        1,
+        1
+      ],
+      "manual": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        11,
+        11
+      ],
+      "originalStore": [
+        11,
+        11
+      ],
+      "redactedModelAndAssistant": [
+        1,
+        1
+      ],
+      "reviewEverySource": [
+        11,
+        11
+      ],
+      "same": [
+        4,
+        4
+      ],
+      "segments": [
+        2,
+        2
+      ],
+      "separate": [
+        6,
+        6
+      ],
+      "taskUnchanged": [
+        11,
+        11
+      ],
+      "title": [
+        2,
+        2
+      ]
+    },
+    "requests": 11,
+    "validStops": 11,
+    "auxiliary": 3,
+    "medianMs": 1047,
+    "p95Ms": 2313,
+    "sourceEvidence": 28,
+    "dayEvidence": 28,
+    "rendered": 10,
+    "UIAll": 10,
+    "elapsedMs": 23040,
+    "groups": {
+      "visit_cross": [
+        {
+          "heading": "查看盐湖同位素剖面",
+          "times": [
+            11,
+            31,
+            62,
+            63
+          ]
+        }
+      ],
+      "visit_name": [
+        {
+          "heading": "查看冻土微生物丰度",
+          "times": [
+            11,
+            31,
+            61
+          ]
+        }
+      ],
+      "confusable_papers": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "static_codex": [
+        {
+          "heading": "剖面处理",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "明天如何续借图书馆书籍",
+          "times": [
+            35,
+            36
+          ]
+        }
+      ],
+      "interruption": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11,
+            81
+          ]
+        },
+        {
+          "heading": "查看《校园卡领取地点》",
+          "times": [
+            41
+          ]
+        }
+      ],
+      "protected": [
+        {
+          "heading": "样品编号",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "样品编号",
+          "times": [
+            90
+          ]
+        }
+      ],
+      "manual": [
+        {
+          "heading": "剖面测量",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "剖面测量",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "homework_evidence": [
+        {
+          "heading": "第七题 条件概率",
+          "times": [
+            11,
+            31
+          ]
+        }
+      ],
+      "visible_different_visits": [
+        {
+          "heading": "阅读《第一题 条件概率》习题说明",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "阅读《叶缘的形状》植物分类图册",
+          "times": [
+            75
+          ]
+        }
+      ],
+      "generic_shared_heading": [
+        {
+          "heading": "实验方法",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "实验方法",
+          "times": [
+            46
+          ]
+        }
+      ],
+      "chat_credential": [
+        {
+          "heading": "申请表说明",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "确认课程选课申请收到回复没有",
+          "times": [
+            36,
+            37
+          ]
+        }
+      ]
+    }
+  },
+  "release-prior-real-recall-realui.json": {
+    "n": 11,
+    "failedTransportCases": [],
+    "scenarioPass": 11,
+    "caseFailures": {},
+    "quality": {
+      "assistantEverySource": [
+        11,
+        11
+      ],
+      "daySame": [
+        4,
+        4
+      ],
+      "daySeparate": [
+        6,
+        6
+      ],
+      "gapExcluded": [
+        1,
+        1
+      ],
+      "manual": [
+        1,
+        1
+      ],
+      "noFabricationOrSecret": [
+        11,
+        11
+      ],
+      "originalStore": [
+        11,
+        11
+      ],
+      "redactedModelAndAssistant": [
+        1,
+        1
+      ],
+      "reviewEverySource": [
+        11,
+        11
+      ],
+      "same": [
+        4,
+        4
+      ],
+      "segments": [
+        2,
+        2
+      ],
+      "separate": [
+        6,
+        6
+      ],
+      "taskUnchanged": [
+        11,
+        11
+      ],
+      "title": [
+        2,
+        2
+      ]
+    },
+    "requests": 11,
+    "validStops": 11,
+    "auxiliary": 3,
+    "medianMs": 473,
+    "p95Ms": 893,
+    "sourceEvidence": 28,
+    "dayEvidence": 28,
+    "rendered": 10,
+    "UIAll": 10,
+    "elapsedMs": 15450,
+    "groups": {
+      "visit_cross": [
+        {
+          "heading": "查看盐湖同位素剖面",
+          "times": [
+            11,
+            31,
+            62,
+            63
+          ]
+        }
+      ],
+      "visit_name": [
+        {
+          "heading": "查看冻土微生物丰度",
+          "times": [
+            11,
+            31,
+            61
+          ]
+        }
+      ],
+      "confusable_papers": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "static_codex": [
+        {
+          "heading": "剖面处理",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "明天如何续借图书馆书籍",
+          "times": [
+            35,
+            36
+          ]
+        }
+      ],
+      "interruption": [
+        {
+          "heading": "查看《盐湖同位素剖面研究》",
+          "times": [
+            11,
+            81
+          ]
+        },
+        {
+          "heading": "查看《校园卡领取地点》",
+          "times": [
+            41
+          ]
+        }
+      ],
+      "protected": [
+        {
+          "heading": "样品编号",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "样品编号",
+          "times": [
+            90
+          ]
+        }
+      ],
+      "manual": [
+        {
+          "heading": "剖面测量",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "剖面测量",
+          "times": [
+            31
+          ]
+        }
+      ],
+      "homework_evidence": [
+        {
+          "heading": "第七题 条件概率",
+          "times": [
+            11,
+            31
+          ]
+        }
+      ],
+      "visible_different_visits": [
+        {
+          "heading": "第一题 条件概率",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "叶缘的形状",
+          "times": [
+            75
+          ]
+        }
+      ],
+      "generic_shared_heading": [
+        {
+          "heading": "实验方法",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "实验方法",
+          "times": [
+            46
+          ]
+        }
+      ],
+      "chat_credential": [
+        {
+          "heading": "申请表说明",
+          "times": [
+            11
+          ]
+        },
+        {
+          "heading": "确认课程选课申请收到回复没有",
+          "times": [
+            36,
+            37
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -28,6 +28,21 @@ export async function privateInput(request: IncomingMessage, maxBytes = 16 * 102
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new WriteRequestError(400, 'INVALID_JSON', '请求格式无效。');
   return input;
 }
+/** Always acquire attribution protection before entering the store queue. Both capture and POST use this path. */
+export async function saveCheckpoint(store:ReturnType<typeof createCheckpointStore>, input:ScreenCheckpoint,
+  load:()=>Promise<DailyOverview>, attribution?:AttributionStore, readPinned:()=>Promise<string|null> = async()=>null,
+  signal?:AbortSignal) {
+  const tasks=(await load()).tasks;
+  if (input.taskId && !tasks.some(t=>t.id===input.taskId)) throw new CheckpointError(409,'所选任务已移除，请重新选择。');
+  const run=async(protectedIds:Set<string>,edits:AttributionState)=>{
+    const pinned=await readPinned();
+    await store.add(input,signal,{protectedIds,pinned,tasks,project:rows=>projectCheckpointAttributions(rows,tasks,edits)});
+  };
+  if (attribution) await attribution.withProtectedCheckpoints(run);else await run(new Set(),new Map());
+  // This acquires attribution's queue, so it must happen after the protected transaction releases it.
+  if (attribution) await rememberCapturedCheckpoint(input,tasks,attribution);
+}
+
 export function createCheckpointHttp(store: ReturnType<typeof createCheckpointStore>, load: () => Promise<DailyOverview>,
   attribution?:AttributionStore, readPinned:()=>Promise<string|null> = async()=>null) {
   async function archive(preview:boolean, key?:unknown) {
@@ -66,11 +81,7 @@ export function createCheckpointHttp(store: ReturnType<typeof createCheckpointSt
         await store.confirmReading(input.id,input.readingSection,tasks,row=>projectCheckpointAttributions([row],tasks,edits)[0]);
       }
       else {
-        const tasks = input.taskId ? (await load()).tasks : attribution && input.source === 'automatic'
-          ? await load().then(overview=>overview.tasks,()=>[]) : [];
-        if (input.taskId && !tasks.some(t => t.id === input.taskId)) throw new CheckpointError(409, '所选任务已移除，请重新选择。');
-        await store.add(input);
-        if (attribution) await rememberCapturedCheckpoint(input,tasks,attribution);
+        await saveCheckpoint(store,input,load,attribution,readPinned);
       }
       privateJson(response, 200, { saved: true });
     } catch (error) {

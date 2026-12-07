@@ -1,4 +1,4 @@
-import { createActivityAttribution, rememberCapturedCheckpoint, resolveCheckpointAttributions, resolveAiAttributions } from './activity-attribution.ts';
+import { createActivityAttribution, resolveCheckpointAttributions, resolveAiAttributions } from './activity-attribution.ts';
 import { resolveCodexConversations } from './codex-conversations.ts';
 import { attributeStudyDiscussions } from './study-discussions.ts';
 import { deviceTaskLabel } from '../../contracts/device-task-label.ts';
@@ -10,10 +10,13 @@ import type { AiActivitySource } from './ai-activity-types.ts';
 import { createReviewHttp } from './focus-review-http.ts';
 import { projectStatus } from '../../contracts/project-progress.ts';
 import type { DayModel } from './day-assistant-model.ts';
+import { createDayConversations } from './day-assistant-conversations.ts';
 import { createDayModelSettings } from './day-model-settings.ts';
+import type {MemberIdentityProbe} from './member-identity.ts';
 import { createCodexHandoff, createCodexHandoffHttp } from './codex-handoff.ts';
 import { createToolLookup, createToolLookupHttp } from './tool-lookup.ts';
 import { createStorylineSemantics } from './storyline-semantics.ts';
+import { createExcerptSubjects } from './excerpt-subjects.ts';
 import { createConversationSummaries } from './conversation-summary.ts';
 import { createProjectProgress } from './project-progress.ts';
 import { createServer, type ServerResponse } from 'node:http';
@@ -29,10 +32,11 @@ import { buildDisplaySnapshot, buildProjectDisplay } from '../../contracts/displ
 import { checkWritePolicy, isLocalRequest, isLoopback, readUpdateBody, WriteRequestError } from './write-policy.ts';
 import { getServerInfo } from './network-info.ts';
 import { createDisplayAppearance } from './display-appearance.ts';
-import { availableMailPage, builtInMailPreview } from './mail-launch.ts';
+import { availableMailPage, builtInMailPreview, packagedOutlook } from './mail-launch.ts';
 import { fileURLToPath } from 'node:url';
+import type {ScreenCheckpoint} from '../../contracts/screen-checkpoint.ts';
 import { createCheckpointStore } from './checkpoint-store.ts';
-import { checkPrivateRequest, createAttributionHttp, createCheckpointHttp, privateInput, privateJson } from './checkpoint-http.ts';
+import { checkPrivateRequest, createAttributionHttp, createCheckpointHttp, saveCheckpoint, privateInput, privateJson } from './checkpoint-http.ts';
 import { calendarDay, CalendarError } from '../../contracts/calendar.ts';
 import { createScreenObservationService } from './screen-observation.ts';
 import { createForegroundRecorder, type RecorderOptions } from './foreground-recorder.ts';
@@ -87,12 +91,13 @@ function within(root: string, target: string): boolean {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-type RecorderDriver = Pick<RecorderOptions, 'support' | 'open' | 'pollMs' | 'samePageMs'>;
-export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, now, loader: sharedLoader, recorderDriver, aiSourceFactory, aiPollMs, dayAssistantModel }: {
+type RecorderDriver = Pick<RecorderOptions, 'support' | 'open' | 'pollMs' | 'samePageMs' | 'storageRetryMs'>;
+export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, now, loader: sharedLoader, recorderDriver, aiSourceFactory, aiPollMs, dayAssistantModel, memberIdentity }: {
   dataPath: string; distPath: string; writeTimeoutMs?: number; now?: () => number;
   loader?: ReturnType<typeof createOverviewLoader>; recorderDriver?: RecorderDriver;
   aiSourceFactory?: (signal: AbortSignal) => AiActivitySource; aiPollMs?: number;
   dayAssistantModel?: DayModel;
+  memberIdentity?:MemberIdentityProbe;
 }) {
   const loader = sharedLoader ?? createOverviewLoader(dataPath, { now });
   const root = path.resolve(distPath);
@@ -105,19 +110,21 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
   // Closing the Hub also releases in-flight local inference and any queued summary fetch.
   const lifetime = new AbortController();
   const mailPreview = builtInMailPreview(lifetime.signal);
+  const outlook = packagedOutlook(lifetime.signal);
   const codexHandoffHttp = createCodexHandoffHttp(createCodexHandoff({signal:lifetime.signal}));
   const toolLookupHttp = createToolLookupHttp(createToolLookup({signal:lifetime.signal}));
   const backgroundFetch:typeof fetch = (url, init) => fetch(url, {...init, signal:init?.signal
     ? AbortSignal.any([lifetime.signal,init.signal]) : lifetime.signal});
   const summarizeChats = createConversationSummaries({fetcher:backgroundFetch});
+  const excerptSubjects = createExcerptSubjects({fetcher:backgroundFetch, canInfer:() => !screenObservation.isBusy()});
   const reviewHttp = createReviewHttp(reviews, checkpoints, () => loader.load(), attribution, now, summarizeChats,
     createStorylineSemantics({fetcher:backgroundFetch}), {
-      model:dayAssistantModel, models:createDayModelSettings(dataPath,dayAssistantModel), signal:lifetime.signal,
+      model:dayAssistantModel, models:createDayModelSettings(dataPath,dayAssistantModel,memberIdentity), conversations:createDayConversations(dataPath), signal:lifetime.signal,
       async taskContext(overview, records) {
         const [config, calendar] = await Promise.all([projects.readConfig(), loader.readCalendar()]);
         return {projects:overview.tasks.map(task => projectStatus(task,config.plans.find(plan => plan.taskId === task.id),records)), calendar:calendar.entries};
       },
-    });
+    }, excerptSubjects);
   const attributionHttp = createAttributionHttp(checkpoints,attribution,() => loader.load(),() => {
     const at = (now ?? Date.now)();
     return reviews.aiActivity.read(0,at,at);
@@ -160,6 +167,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
   });
   const platform = process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'other';
   const driver = () => platform === 'darwin' ? import('./foreground-mac/adapter.ts') : import('./foreground-platform/index.ts');
+  const captureSnapshots=new WeakMap<ScreenCheckpoint,DailyOverview>();
   const recorder = createForegroundRecorder({
     platform, preferences:createCapturePreferences(dataPath),
     support: async () => (await driver()).foregroundSupport(),
@@ -190,8 +198,11 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       return {title,taskId:owner?.id ?? null,ambiguous:!owner && candidates.length > 1};
     },
     save: async (record, signal) => {
-      const tasks = record.taskId ? (await loader.load()).tasks : await loader.load().then(overview=>overview.tasks,()=>[]);
-      if (record.taskId && !tasks.some(task => task.id === record.taskId && task.status === 'todo')) {
+      let captured=captureSnapshots.get(record);
+      const first=!captured;
+      if (!captured) {captured=await loader.load();captureSnapshots.set(record,captured);}
+      const tasks=captured.tasks;
+      if (first && record.taskId && !tasks.some(task => task.id === record.taskId && task.status === 'todo')) {
         record.taskId = null;
         record.progress = null;
         record.completedParts = [];
@@ -199,8 +210,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         delete record.readingDocument;
         delete record.readingPosition;
       }
-      await checkpoints.add(record, signal);
-      await rememberCapturedCheckpoint(record,tasks,attribution);
+      await saveCheckpoint(checkpoints,record,async()=>captured!,attribution,()=>projects.pinnedTaskId(),signal);
     },
   });
   const recorderHttp = createRecorderHttp(recorder, async id => (await loader.load()).tasks.some(t => t.id === id && t.status === 'todo'));
@@ -241,7 +251,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       if (pathname === '/api/v1/focus-review/codex-handoff') { await codexHandoffHttp(request, response); return; }
       if (pathname === '/api/v1/focus-review/tool-lookup') { await toolLookupHttp(request, response); return; }
       if (['/api/v1/focus-review', '/api/v1/focus-review/experiment', '/api/v1/focus-review/synthesis', '/api/v1/day-assistant',
-        '/api/v1/day-assistant/models','/api/v1/day-assistant/models/test'].includes(pathname)) {
+        '/api/v1/day-assistant/models','/api/v1/day-assistant/models/test','/api/v1/day-assistant/conversation'].includes(pathname)) {
         await reviewHttp(request, response);
         return;
       }
@@ -288,6 +298,18 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         }
         return;
       }
+      if (pathname === '/mail/connect' && request.method === 'POST') {
+        try {
+          const page = await outlook.submit(request);
+          response.writeHead(303, { Location:page, 'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer' });
+          response.end();
+        } catch (error) {
+          response.setHeader('Connection','close');
+          if (error instanceof WriteRequestError) json(response,error.status,error.code,error.message,false);
+          else send(response,503,'邮箱连接组件启动失败。请检查是否已有另一份组件正在运行，然后返回上一页重试。','text/plain; charset=utf-8',false);
+        }
+        return;
+      }
       if (request.method !== 'GET' && !head) {
         response.setHeader('Allow', 'GET, HEAD');
         json(response, 405, 'METHOD_NOT_ALLOWED', 'Only GET and HEAD are supported.', head);
@@ -308,7 +330,15 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
           json(response, 403, 'LOCAL_ONLY', '请在运行 FocusDesk 的电脑上打开邮件组件。', head);
           return;
         }
-        let page = pathname === '/mail/preview' ? null : await availableMailPage();
+        const installed = pathname !== '/mail/preview' && await outlook.installed();
+        let page: string | null | undefined;
+        if (installed) page = await outlook.current()?.catch(() => undefined);
+        else if (pathname !== '/mail/preview') page = await availableMailPage();
+        if (!page && installed && pathname === '/mail/connect') {
+          response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+          send(response,200,await readFile(new URL('../public/mail-start.html', import.meta.url)), 'text/html; charset=utf-8',head);
+          return;
+        }
         if (!page && pathname !== '/mail/connect' && request.socket.localPort !== undefined) {
           page = await mailPreview(request.socket.localPort, request.socket.localAddress).catch(() => null);
         }
@@ -381,6 +411,6 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
       else response.destroy();
     }
   });
-  server.once('close', () => { lifetime.abort(); void recorder.close(); });
+  server.once('close', () => { lifetime.abort(); excerptSubjects.close(); void recorder.close(); });
   return Object.assign(server, { stopRecording: recorder.close });
 }

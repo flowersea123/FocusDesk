@@ -4,7 +4,7 @@ import { useWorkspaceDay, workspaceClock } from './data/workspace-clock';
 import { createConfiguredSource, type DemoScenario, type OverviewSource } from './data/overview-source';
 import { useOverview } from './data/use-overview';
 import { CheckpointWorkspace } from './CheckpointWorkspace';
-import { currentRecorderAi, hasCurrentObservation, RecorderButton, RecorderFeedback, RecorderIndicator, RecorderStatusLine, useForegroundRecorder } from './ForegroundRecord';
+import { currentRecorderAi, hasCurrentObservation, recognitionMessage, RecorderButton, RecorderFeedback, RecorderIndicator, RecorderStatusLine, useForegroundRecorder } from './ForegroundRecord';
 import CapturePreferences from './CapturePreferences';
 import DailyReview from './DailyReview';
 import DayAssistant, { ChatIcon } from './DayAssistant';
@@ -359,8 +359,8 @@ export default function App({ source = defaultSource }: { source?: OverviewSourc
                   onClick={event=>inspectRecorderAi(event.currentTarget,true)}>查看刚收到信号的运行</button></>}
               </p>}
               {(hasObservation || (recording && session?.mode !== 'ai' && (!session?.captureHealth || session.captureHealth.kind === 'content'))) && <p className="project-recognition" aria-live="polite">{hasObservation ?
-                observed ? <>最近识别的任务　<strong>{observed.title}</strong></> : <strong>{session?.observedVia === 'paper-reader' ? '最近阅读的论文未匹配待办' : '最近画面未匹配任务'}</strong> :
-                session?.captureHealth?.kind === 'content' ? '已取得画面，等待识别任务' : '等待识别当前画面…'}</p>}
+                observed ? <>最近识别的任务　<strong>{observed.title}</strong></> : <strong>{session?.observedVia === 'paper-reader' ? '最近阅读的论文未匹配待办' : overview?.tasks.length ? '最近画面未匹配任务' : '最近一次画面内容已保存'}</strong> :
+                session ? recognitionMessage(session) : '等待识别当前画面…'}</p>}
             </div>}
             {source.localWorkspace && <>
               <CapturePreferences recorder={recorder} />

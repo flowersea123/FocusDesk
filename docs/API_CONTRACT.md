@@ -1,12 +1,40 @@
 # 统一 API 与数据模型草案
 
+## 可核对的画面内容
+
+自动屏幕记录可以包含 `activityEvidence.readingSource = "visible-content"`。`titleSource` 区分页面标题（`visible-heading`）、由摘录归纳的主题（`excerpt-topic`）和主题未明的摘录（`fragment-label`）。旧记录可缺此字段。`visibleLines` 保留 2 至 4 条可见原句，每条最多 160 个字符；标为 `fragment-label` 时可保留单条原句。同一前台访问内，两至三张画面共同支持具体主题时，`visibleFrames` 另存每次采样的 `capturedAt` 和该屏的原句。时间轴与日助手按原采样时刻显示。后续主题引用了早先的摘录时，页面合并同次采样的相同原句，磁盘原记录仍可回查。单靠窗口标题或裁断的半句不能确认任务、阅读进度或完成情况。
+
+自动、未归属任务的 `visible-content` 检查点可带 `screenVisitId`（本机随机 UUID v4）。它只提示同一个被实际持续采样的页面访问，不含页面标题、URL、应用内部标识或材料名，不表示任务、文档身份、用时或完成。页面或应用更换、录制结束、保护/权限/采集间断、切任务、连续采样见证超过 12 秒或已保存正文超过 25 分钟没有更新时重新生成。回顾 API 透传该可选字段，用于把一次连续阅读访问中的独立正文显示在同一张活动卡；原检查点与每日资料仍逐条保留。手工归属、论文/文档身份、不同访问和保护间断优先，不能被此提示或语义合并覆盖。旧记录不要求该字段，也不据应用名或标题相似补造访问身份；该随机标识不作为用户可读的标题、证据或材料内容。
+
+活动时段中的材料记录可以包含 `basis = "observed-material"` 和 `material = { title, excerpt? }`。标题与可选的正文摘录来自同一次材料识别。默认卡片直接读取这些字段，旧记录仍可从原有的材料说明中显示。单个材料观察仅标采样时刻。
+
+本机录制状态可返回 `recognitionSkip`，包含采样时间 `at`、是否局部画面 `partial` 及此次未写入正文的原因 `reason`。原因取值为 `unreadable-text`、`chat-layout`、`unverified-content` 或 `model-unavailable`。状态随当前前台页面、规则和会话更新。
+
 ## 每日资料与 AI 助手
 
 本机 `GET /api/v1/day-assistant?date=YYYY-MM-DD` 返回工作台时区下该日的资料。版本号、日期、覆盖范围、任务状态、主题索引和按时间排序的证据页与问题无关。每条依据有稳定编号、来源、内容和可确认的时间精度。应用时段、窗口标题、AI 答复、用户确认和任务状态分别标明。
 
-本机 `POST /api/v1/day-assistant` 接收 `{date,question,history,modelRevision?}`。history 是当前日期、当前模型连接的对话，使用 `{role,text}`。回答为 `{date,paragraphs,sources}`，每段包含 `text`、`sourceIds`，sources 提供可核对的本机记录。发送问题才使用页面上显示的模型。版本过期返回 409，读取新配置后需重新发送。未传版本的旧客户端沿用 Codex 会员。每次回答的所有分批使用同一个连接。
+本机 `POST /api/v1/day-assistant` 接收 `{date,question,history,modelRevision?,conversationScope?}`。history 包含当前日期和接收者最近六轮问答，使用 `{role,text}`。当天资料可另外包含在其他 AI 软件里采集的问答。回答为 `{date,paragraphs,sources}`，每段的 `sourceIds` 对应能核对的原记录。工作台在主动发送时提交当前配置版本和会话身份。服务在读取当天资料前固定本次接收者。旧版本或跨接收者的绑定返回 409，自定义 API 的客户端必须提供绑定。未传配置版本的旧客户端沿用 Codex 会员入口。
 
-本机 `GET /api/v1/day-assistant/models` 返回 `{revision,selected,profiles}`，公开连接字段为 `id,provider,label,model,baseUrl,hasApiKey`。`PUT` 可以用 `{revision,id}` 切换，或传入 `{revision,id?,provider,label,model,baseUrl,apiKey?,clearKey?}` 保存并选用连接。新建自定义连接省略 id。已有密钥只复用于同一连接地址。`DELETE {revision,id}` 删除自建连接或清除预设配置。`POST /api/v1/day-assistant/models/test` 接受 `{revision,id}`，用固定虚构资料测试当前保存的连接，成功返回 `{ok:true}`。这些入口只允许本机。密钥由本机服务保存，不包含在资料、导出和配置读回中。
+本机 `GET /api/v1/day-assistant/models` 返回 `{revision,selected,profiles}`，公开连接字段为 `id,provider,label,model,baseUrl,hasApiKey,conversationScope`。scope 是本机生成的随机标识。更换 API 密钥、服务地址或模型会分配新标识，重命名连接沿用原标识。`PUT` 可以用 `{revision,id}` 切换，或传入 `{revision,id?,provider,label,model,baseUrl,apiKey?,clearKey?}` 保存并选用连接。新建自定义连接省略 id。已有密钥只复用于同一连接地址。`DELETE {revision,id}` 删除自建连接或清除预设配置。`POST /api/v1/day-assistant/models/test` 接受 `{revision,id}`，用固定虚构资料测试当前保存的连接，成功返回 `{ok:true}`。这些入口只允许本机。密钥由本机服务保存，不包含在资料、导出和配置读回中。
+
+会员连接另提供 `memberIdentity`。为 `verified` 时，本机通过登录用户和工作区识别接收者，正常续期保留原会话。外部切换用户或工作区会换用新会话。为 `unverified` 时省略 `conversationScope`，可发送单次问题和当天资料，历史须为空。未绑定的旧会员客户端可以发起无历史的提问。接收者在操作中改变会返回 409 和 `MODEL_CONNECTION_CHANGED`。
+
+本机 `GET /api/v1/day-assistant/conversation` 按 `date,modelRevision,conversationScope` 读取该日对话。`PUT` 带相同三个字段及 `conversation`，后者包含上次读取的 `version`、草稿 `draft`、可选待答问题 `pendingQuestion`、问答与引用 `exchanges`、展开位置 `expanded`。成功返回新版完整状态。旧窗口覆盖相同会话的新状态时返回 409。用户明确选择恢复本窗草稿时，`PUT` 可带顶层 `recover: true`，在同一次写入中合并该草稿和最新问答，并再次核对接收者。已绑定的提问会先保存为待答，意外关闭后可手动重发。读取、保存和恢复均在本机完成。
+
+工作日超出容量时，助手按原始证据顺序分批。服务同时计入问题、历史和每个协议请求的包装；单条原文分片保留原始编号。遇到上游容量拒绝会进一步拆分，先前处理成功的批次可以继续使用。返回给界面的引用仍对应整日资料中的原文。
+
+## 每日实际观察到的时段（2026-12-06）
+
+`GET /api/v1/focus-review` 的可选字段 `foregroundCoverage` 将去重的前台时长和可追溯的内容记录放在同一时间范围。其 `from` 和 `to` 是已知边界，`foregroundSeconds` 是前台区间的并集时长，`periods` 按时间排列。各段保留起止、秒数与类别 `foreground`、`capture-gap` 或 `unobserved`。应用名仅在可以确定归属时出现。系统保护记录保留已知原因，互相冲突的应用区间保留 `conflicting-apps`。只在已知区间之间报告缺口。
+
+`bodyEvidence` 引用留有正文的观察编号和时刻。`titles` 引用独立记录的窗口题名、编号和时刻。两者都是点证据，不能据此推算持续阅读时长或作业完成度。工作台与日助手读取同一结果。此计算从现有日记录生成，无须改写历史数据。
+
+时间轴的屏幕文字依据可携带 `excerptLabel` 和 `excerptRepeatKey`。前者标记在当前画面中有逐字出处的提示，后者供界面折叠同一前台时段的重复原文。展开后仍可取得每次记录的编号和时间。任务归属以原记录为准。
+
+日回顾可返回 `excerptSubjects: [{title, evidenceIds}]`。每个题名引用时间轴已有的屏幕原文编号，界面据此显示具体时刻、应用和出处。首页优先显示最近一小时的材料，日回顾和日助手可以引用当天更早的材料。本机模型在空闲时整理原句，回顾接口随时可返回有出处的文字。日助手可按相同题名找到原文，所见文字、待办归属和已完成事项各自保留原有依据。
+
+可选来源 `sourceScope: "visible-desktop"` 表示原句来自实际桌面上允许采集的区域，绘制文字的具体应用未能确认。该来源的自动记录只含本机核实的两至四行原文、采样时刻和通用来源名“桌面可见材料（应用未定）”。前台时长单独记录。不向该应用填入正文，也不据此产生待办归属、页码或进度。旧记录按其原有来源读取。
 
 ## 屏幕锁定与独立 AI 记录（2026-12-01）
 
@@ -60,13 +88,13 @@
 
 `GET /api/v1/recorder` 只查询能力和状态，不打开屏幕录制权限。对同一路径发送同源 JSON `{"action":"start"}` 或 `{"action":"stop"}` 启停本次本地会话。启动与停止均可重复请求，页面关闭或刷新不改变会话；Hub 退出或系统录制控制停止时结束。Hub 重启回到待机。状态字段为 `state`（idle、starting、recording、stopping、error、unavailable）、`supported`、`message`、`platform`、`sessionStartedAt`、`savedCount` 和 `lastSavedAt`。时间为 UTC ISO 字符串，尚无相应事件时为 null。本机回环与同源写入限制同下。
 
-前台记录沿用检查点和每日回顾。记录源为 automatic，含前台应用的 `appName` 和可选 `pageTitle`。画面可唯一对应任务时填写 `taskId`。未匹配时为 null，不写任务进度或完成项。模型不可用时，`detailSource:"window-title"` 表示内容仅来自系统提供的应用/页面标题。截图只在内存中处理。
+前台记录沿用检查点和每日回顾。记录源为 automatic，含前台应用的 `appName` 和可选 `pageTitle`。画面可唯一对应任务时填写 `taskId`。未匹配时为 null，不写任务进度或完成项。`detailSource:"window-title"` 表示当次能核实的内容只有系统标题。macOS 对合适的画面直接识别同栏短正文和可见章节或页码。截图只在内存中处理。遇到可重试的写盘错误时，`pendingWrites:1` 表示有一条尚待写入的原始观察，成功写入后才增加 `savedCount`。
 
 ## 本机屏幕检查点（2026-11-16）
 
 `POST /api/v1/screen-observation` 接收用户选择的截图与可选任务 ID，返回摘要、下一步、明确进度的原句和完成项候选。推理在本机运行，保存操作只提交文本。`GET /api/v1/checkpoints` 默认按采集时间倒序返回 12 条，可用正整数 `limit` 查看更多历史。仍有更早记录时响应携带 `hasMore:true`。每条含手动或自动来源，旧记录默认为手动。`POST` 以客户端 UUID 幂等保存，`DELETE` 以 ID 删除。接口限定本机，写入要求同源 JSON。
 
-未归档容量为 1,000 条。响应的 `capacity` 含 `used`、`limit`、`archived`。访问 `GET /api/v1/checkpoints?archive=preview` 获取本批的 `key`、数量、日期范围及示例。向检查点接口 POST `{"action":"archive","key":"…"}` 确认，预览已过期返回 409。归档仍可从原历史接口读取。
+活动区容量为 1,000 条。响应的 `capacity` 含 `used,limit,archived`，以及在使用延续存储时提供的 `overflow`。活动区满后，写入端自动周转最多 100 条可归档的旧采样。全受保护时，新增记录写入每页最多 100 条的延续存储。历史查询、按编号更正、显式删除和日助手资料都可访问这些记录。手动归档可通过 `GET /api/v1/checkpoints?archive=preview` 获取本批的 `key`、数量、日期范围及示例，向检查点接口 POST `{"action":"archive","key":"…"}` 确认。预览已过期返回 409。
 
 `PATCH /api/v1/activity-attribution` 接收 `target`、`revision` 与 `action`。检查点使用 `{kind:"checkpoint",id}`，AI 活动使用 `{kind:"ai",appName,runId}`。`assign` 带目标 `taskId`，传 null 表示明确清除；`undo` 恢复上次选择。初次修改使用 null revision，后续从记录的 `attribution.revision` 获取当前版本。冲突返回 409。已采集的原文仍留在原记录中。
 

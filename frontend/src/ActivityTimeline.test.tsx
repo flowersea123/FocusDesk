@@ -31,6 +31,17 @@ function renderByApp(element:React.ReactElement) {
 }
 
 describe('ActivityTimeline', () => {
+  it('shows gaps in saved screen content on the default timeline even when other sources have records', () => {
+    const appSessions=[{appName:'Gemini',from:at('01'),to:at('02'),seconds:60}];
+    const review={...empty,appSessions,observations:[{id:'note',source:'manual' as const,at:at('01'),summary:'手动笔记'}]};
+    const view=render(<ActivityTimeline review={review}/>);
+    expect(screen.getByText(/当天已记录 1 段前台时长，尚无已保存的屏幕内容/)).toBeVisible();
+    const title={id:'window',source:'automatic' as const,at:at('02'),summary:'讲解',appName:'Gemini',pageTitle:'讲解',detailSource:'window-title' as const};
+    view.rerender(<ActivityTimeline review={{...review,observations:[title]}}/>);
+    expect(screen.getByText(/屏幕记录只保存了窗口标题/)).toBeVisible();
+    view.rerender(<ActivityTimeline review={{...review,observations:[{...title,id:'body',detailSource:undefined,summary:'可见正文'}]}}/>);
+    expect(screen.queryByText(/当天已记录 1 段前台时长/)).toBeNull();
+  });
   it('plots both kinds of intervals on one time scale, keeps their time separate, and exposes co-timed screenshots', async () => {
     const user = userEvent.setup();
     renderDetailed(<ActivityTimeline tasks={[{id:'paper',title:'Read paper'}]} review={{ ...empty,
@@ -508,4 +519,18 @@ it('keeps original private excerpts intact while a dated direct detail omits nex
   expect(screen.queryByText(/PARENT_QUESTION_CONTEXT|PARENT_REPLY_CONTEXT/)).toBeNull();
   expect(screen.getByRole('heading',{name:'Codex · AI 运行记录'})).toBeVisible();
   expect(child.assistantExcerpt).toBe('PARENT_REPLY_CONTEXT');
+});
+
+
+it('keeps foreground timing while old review self-captures cannot reappear as reading in the application view',async()=>{
+  const row={id:'review-echo',at:'2026-11-16T01:00:00Z',source:'automatic' as const,appName:'ChatGPT',summary:'原始误识别记录。',
+    activityEvidence:{kind:'reading' as const,readingSource:'visible-content' as const,title:'误识别的学习主题',titleSource:'excerpt-topic' as const,
+      visibleLines:['最近在看什么 最近一小时看到的材料与原文对您','按最近记录排列。单次内容只标记录时刻，不推算工作时长。']}};
+  const raw=JSON.stringify(row);
+  render(<ActivityTimeline review={{...empty,observations:[row],storylines:{goals:[],unknownCount:0},
+    appSessions:[{appName:'ChatGPT',from:'2026-11-16T01:00:00Z',to:'2026-11-16T02:00:00Z',seconds:3600}]}}/>);
+  expect(screen.queryByText('误识别的学习主题')).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button',{name:'按应用查看'}));
+  expect(screen.queryByText('误识别的学习主题')).toBeNull();
+  expect(JSON.stringify(row)).toBe(raw);
 });

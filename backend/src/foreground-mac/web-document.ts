@@ -7,6 +7,7 @@ import { browserAddressText, recognizeWindowText, type WindowText } from './docu
 import { arxivAbstractLayout } from './paper-reader.ts';
 import { isVisibleDocumentApp, visibleDocumentFromText } from './visible-document.ts';
 import { bodyPassages } from './body-passages.ts';
+import { isPrivateVisibleText } from '../../../contracts/visible-topic.ts';
 
 const navigationPage = /^(?:new tab|start page|settings|history|downloads|search(?: results)?|登录|登入|搜索(?:结果)?|新标签页|设置)(?:$|\s*[:：])/iu;
 const searchSite = /^(?:Google Search|Bing Search|DuckDuckGo|Google 搜索|百度(?:一下)?|搜索结果)$/iu;
@@ -55,6 +56,12 @@ export function webDocumentFromText(frame: ForegroundFrame, { width, height, box
     box.height >= Math.max(14, height*.025) && box.x >= width*.035);
   const main = headingBoxes.find(box => matchesTitle(box.text) && !(box.x < width*.17 &&
     headingBoxes.some(other => other.x > box.x + width*.17 && other.height > box.height*1.12)));
+  // Two independent, same-level document headings with their own prose panes
+  // are ambiguous. Parallel body columns under a shared title are ordinary text.
+  if(main && headingBoxes.some(other=>other!==main && Math.abs(other.y-main.y)<main.height*1.5 &&
+      other.x-main.x>width*.28 && other.height>=main.height*.85 && validReadingDocument(other.text) &&
+      boxes.filter(line=>line.y>other.y+other.height && line.y<other.y+height*.3 &&
+        Math.abs(line.x-other.x)<width*.08 && line.height<other.height*.8 && /[.!?。！？]$/u.test(line.text)).length>=2))return;
   const section = !main && headingBoxes.find(box => box.x >= width*.17 && validReadingSection(box.text.trim()) &&
     addresses.some(url => {
       try { return words(decodeURIComponent(url.hash.slice(1))) === words(box.text); }
@@ -80,13 +87,33 @@ export function webDocumentFromText(frame: ForegroundFrame, { width, height, box
 }
 
 export async function readWebDocument(frame: ForegroundFrame, signal: AbortSignal) {
-  if (signal.aborted || !isVisibleDocumentApp(frame.app) || frame.paperTitleContradicted) return;
+  if (signal.aborted || frame.partial || !isVisibleDocumentApp(frame.app) || frame.paperTitleContradicted) return;
   const nativeTitle = titleParts(frame);
   if (!nativeTitle && frame.paper) return;
   const window = await recognizeWindowText(frame.image, signal);
   signal.throwIfAborted();
   if (!window) return;
-  const named = nativeTitle && webDocumentFromText(frame, window);
+  return documentInFrame(frame,window);
+}
+
+/** All identities are corroborated by this image. Native page controls are
+ * handled by the document reader separately when the body cannot be read. */
+export function blockedDocumentSurface(window:WindowText) {
+  const menuRows = window.boxes.filter(box=>/^(?:open recent|new document|save as[.…]*|page setup[.…]*|close window|recent documents|打开最近使用|另存为[.…]*|页面设置[.…]*|关闭窗口)$/iu.test(box.text.trim()));
+  if (menuRows.length >= 3 || window.boxes.some(box=>/^(?:search results(?: for .*)?|搜索结果|name\s+date modified\s+(?:size|kind)|名称\s+修改日期\s+(?:大小|种类)|you said|你说|message (?:assistant|chatgpt|claude|gemini)|ask (?:anything|chatgpt|gemini)|发送消息)$/iu.test(box.text.trim()))) return true;
+  if (window.boxes.some(box=>isPrivateVisibleText(box.text.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu,'')))) return true;
+  const files=window.boxes.filter(box=>box.y>35 && box.y<Math.min(170,window.height*.22) && /\.(?:pdf|docx?|odt|rtf|pages)$/iu.test(box.text.trim()));
+  if(files.some((left,i)=>files.slice(i+1).some(right=>Math.abs(right.x-left.x)>window.width*.25 &&
+    Math.abs(right.y-left.y)<Math.max(left.height,right.height) && normalize(right.text)!==normalize(left.text))))return true;
+  return false;
+}
+
+export function documentInFrame(frame:ForegroundFrame,window:WindowText) {
+  if (frame.partial || frame.paperTitleContradicted || blockedDocumentSurface(window)) return;
+  const named = titleParts(frame) && webDocumentFromText(frame,window);
+  // Do not promote a protected body or a menu/search/chat surface through the
+  // more permissive native-title path. The generic layout reader rejects them.
+  if (named && (isPrivateVisibleText(named.title) || named.passages?.some(isPrivateVisibleText))) return;
   if (named || frame.paper) return named;
-  return visibleDocumentFromText(window,frame.app);
+  return visibleDocumentFromText(window,frame.app,frame.pageTitle);
 }

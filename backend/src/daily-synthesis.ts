@@ -1,7 +1,7 @@
 import { observedScreenTopic } from '../../contracts/visible-topic.ts';
 import { createHash } from 'node:crypto';
 import { checkpointSourceLabel } from '../../contracts/screen-checkpoint.ts';
-import type { FocusReview } from '../../contracts/focus-review.ts';
+import { screenExcerptCaption, type FocusReview } from '../../contracts/focus-review.ts';
 import { synthesisEvidence, type SynthesisObservation } from '../../contracts/daily-synthesis.ts';
 import { CheckpointError } from './checkpoint-store.ts';
 
@@ -38,7 +38,9 @@ function passiveDigest(records: SynthesisObservation[], observationRevision: str
     const title = reading?.title ?? row.readingDocument ?? row.paper?.title ?? (row.paper && 'arXiv:' + row.paper.id);
     let text: string;
     const screenTopic = observedScreenTopic(row);
-    if (screenTopic !== undefined) {
+    if (reading?.readingSource === 'visible-content' && reading.visibleLines?.length) {
+      text=[screenExcerptCaption(reading).text,...reading.visibleLines].join(' · ');
+    } else if (screenTopic !== undefined) {
       text = screenTopic ? '画面可见文字「' + screenTopic + '」' : '未能辨认画面主题';
     } else if (title) {
       const subject = reading?.readingSource === 'ai-reply' ? ' AI 讲解' : '材料';

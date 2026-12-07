@@ -82,3 +82,44 @@ it('groups useful captions without promoting them, removes noise and preserves e
   const recent=dayActivityWindowClues(stories,{from:Date.parse(at(60)),to:Date.parse(at(90))});
   expect(recent).toHaveLength(1);expect(recent[0].items[0].times).toEqual([Date.parse(at(70))]);
 });
+
+it('admits only the producer-attested material excerpt grammar, preserving discrete no-duration sightings',()=>{
+  const valid='查看《Riverbank soil survey》 · 正文提到“Farmers measured soil moisture after the river returned to its banks.”';
+  const material=goal('material',[[0,valid],[4,valid]]);
+  for(const segment of material.segments) for(const row of segment.evidence){delete row.origin;row.basis='observed-material';row.source='Google Chrome';}
+  const reading=dayActivityReading({unknownCount:0,goals:[material]});
+  expect(reading.goals).toHaveLength(1);expect(reading.goals[0].records).toHaveLength(1);
+  expect(reading.goals[0].records[0].copies).toHaveLength(1);expect(reading.goals[0].intervals).toEqual([]);
+  const unsupported=['查看《Riverbank soil survey》 · 已完成全部工作',
+    '正文提到“Farmers measured soil moisture.”', '查看《Riverbank soil survey》 · 正文提到“”',
+    '查看《Riverbank soil survey》 · 正文提到“password: secretvalue”'];
+  for(const description of unsupported){
+    const bad={...material,segments:[{from:at(0),to:at(0),evidence:[{...material.segments[0].evidence[0],description}]}]};
+    expect(dayActivityReading({unknownCount:0,goals:[bad]}).goals).toEqual([]);
+  }
+  const ai={...material,segments:[{from:at(0),to:at(0),evidence:[{...material.segments[0].evidence[0],origin:'ai-session' as const}]}]};
+  expect(dayActivityReading({unknownCount:0,goals:[ai]}).goals).toEqual([]);
+});
+
+it('uses validated structured material identity for new captions and rejects malformed or expanded metadata',()=>{
+  const title='Review of 《Chapter One》';
+  const excerpt='The shoreline measurements remained stable during the later field survey.';
+  const item=goal('nested',[[0,'Document viewed: '+title]]);
+  const row=item.segments[0].evidence[0];
+  delete row.origin;row.basis='observed-material';row.source='Google Chrome';row.material={title,excerpt};
+  const projected=dayActivityReading({unknownCount:0,goals:[item]});
+  expect(projected.goals).toHaveLength(1);
+  expect(projected.goals[0].records[0].evidence.description).toBe('查看《'+title+'》 · 正文提到“'+excerpt+'”');
+  expect(projected.goals[0].intervals).toEqual([]);
+  for(const invalid of [null,{}, {title:''},{title:3},{title,excerpt:''},{title,excerpt:'password: secretvalue'},
+    {title,position:{page:1,total:5}},{title,completed:true}]){
+    row.material=invalid as typeof row.material;
+    expect(dayActivityReading({unknownCount:0,goals:[item]}).goals).toEqual([]);
+  }
+  row.material={title,excerpt};row.basis='observed';
+  expect(dayActivityReading({unknownCount:0,goals:[item]}).goals).toEqual([]);
+  row.basis='observed-material';row.origin='ai-session';
+  expect(dayActivityReading({unknownCount:0,goals:[item]}).goals).toEqual([]);
+  delete row.origin;row.description='password: secretvalue';
+  expect(dayActivityReading({unknownCount:0,goals:[item]}).goals).toEqual([]);
+});

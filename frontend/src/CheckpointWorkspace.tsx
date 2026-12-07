@@ -99,7 +99,7 @@ export function CheckpointWorkspace({ overview, recorder, active, refreshKey, on
   else if (waitingForCapture) emptyLabel = '等待画面或阅读记录';
   return <details className="checkpoint-workspace" id="record">
     <summary className="checkpoint-disclosure"><strong lang="en">Recording Timeline</strong>
-      <span>{history?.capacity && history.capacity.limit-history.capacity.used<=history.capacity.limit/5 && '记录余量 '+(history.capacity.limit-history.capacity.used)+' 条 · '}{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && '未关联任务'].filter(Boolean).join(' · ') :
+      <span>{history?.capacity && '本机记录 '+(history.capacity.used+history.capacity.archived+(history.capacity.overflow ?? 0))+' 条 · '}{recent ? [recent.appName, recent.pageTitle || recent.summary, !recent.taskId && '未关联任务'].filter(Boolean).join(' · ') :
         emptyLabel}</span>
     </summary>
     <section className="checkpoint-history" aria-labelledby="timeline-title">

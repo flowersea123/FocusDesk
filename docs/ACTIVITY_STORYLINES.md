@@ -4,6 +4,8 @@
 
 界面参考 Dayflow 将屏幕片段整理为按时间排列的活动卡。计时参考 ActivityWatch 按来源保存事件的做法，区分观察时点与有依据的前台时长。FocusDesk 再将各块关联到可核对的对话、材料及待办。[Dayflow 的活动时间轴](https://github.com/JerryZLiu/Dayflow#automatic-timeline) · [ActivityWatch 事件模型](https://docs.activitywatch.net/en/latest/buckets-and-events.html)
 
+Recall 0.45 的安装包分别提供读屏、工作片段命名和整日回顾的提示词，发布说明还把按时间排列的真实事件作为可展开的依据。FocusDesk 借鉴了这种层次。同一次连续网页阅读可以有多个小标题，默认活动卡按这次访问展示，展开后保留各个时刻看到的正文。[Recall 工作片段说明](https://www.joinrecall.com/docs/projects-and-threads) · [Recall 0.45 发布说明](https://github.com/grinay/recall-public/releases/tag/v0.45.0)
+
 ## 主视图与证据边界
 
 - 默认图按所做的事情组织。应用时长、短暂访问和单个观察仍可在「按应用查看」或详细轨道回查。相同标题重复出现所提供的证据，限于该标题在两个时点可见。

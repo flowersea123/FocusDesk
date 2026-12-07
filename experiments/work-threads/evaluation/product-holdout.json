@@ -1,0 +1,464 @@
+[
+  {
+    "id": "H1",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:10.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090101",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "阶跃响应",
+          "visibleLines": [
+            "第一次测定杉影渗透环时先调节注水压力。",
+            "试验架将圆环固定在浅层介质内。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000032",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:32.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090101",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "复测条件",
+          "visibleLines": [
+            "标定表显示杉影渗透环在次日需要重新称量。",
+            "标准液温度会影响复测结果。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000051",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:51.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090101",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "维护安排",
+          "visibleLines": [
+            "校正杉影渗透环之前应记录基线漂移。",
+            "维护日志按测点排列。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ]
+  },
+  {
+    "id": "H2",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000015",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:15.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090102",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "尺寸复核",
+          "visibleLines": [
+            "榫云卡尺能显示两侧滑座的读数。",
+            "操作台上装有左右两个固定标尺。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000037",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:37.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090102",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "温差补偿",
+          "visibleLines": [
+            "每次使用榫云卡尺都先对温度零点进行检查。",
+            "冷却后再次核查左右滑座的位置。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ],
+    "spans": [
+      {
+        "runId": "probe70",
+        "appName": "Codex",
+        "title": "AI 对话",
+        "conversationId": "probe-set",
+        "conversationTitle": "旧的中学阅读作业",
+        "conversationTurnId": "ask70",
+        "userExcerpt": "榫云卡尺测量前为什么要对温度零点进行检查？",
+        "assistantExcerpt": "滑座的热胀会改变初始位置。",
+        "state": "finished",
+        "from": 1796270470000,
+        "to": 1796270471000
+      }
+    ]
+  },
+  {
+    "id": "H3",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000012",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:12.000Z",
+        "taskId": null,
+        "appName": "Preview",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090103",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "Specimen preparation",
+          "visibleLines": [
+            "Technicians rinse the Osprey Prism cell before mounting.",
+            "Keep both faces free of visible dust."
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000039",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:39.000Z",
+        "taskId": null,
+        "appName": "Preview",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090103",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "Dark reference",
+          "visibleLines": [
+            "Record a blank before adjusting the Osprey Prism aperture.",
+            "The reference detector must remain covered."
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ],
+    "spans": [
+      {
+        "runId": "probe65",
+        "appName": "Codex",
+        "title": "AI 对话",
+        "conversationId": "probe-set",
+        "conversationTitle": "旧家具打磨顺序",
+        "conversationTurnId": "ask65",
+        "userExcerpt": "Why does the Osprey Prism need a dark reference?",
+        "assistantExcerpt": "This separates receiver noise from the calibration signal.",
+        "state": "finished",
+        "from": 1796270465000,
+        "to": 1796270466000
+      }
+    ]
+  },
+  {
+    "id": "H4",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:10.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090104",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "观测方法",
+          "visibleLines": [
+            "本文记录潮生兰在湿地中的花期。",
+            "每次观察都按照统一流程记录数据。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000037",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:37.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090105",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "观测方法",
+          "visibleLines": [
+            "本文记录沥青面层的热膨胀速率。",
+            "每次观察都按照统一流程记录数据。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ]
+  },
+  {
+    "id": "H5",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:10.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090106",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "线圈参数",
+          "visibleLines": [
+            "曲桥阵列的线圈间距会影响灵敏度。",
+            "传感器测试时需要先完成空载测量。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ],
+    "spans": [
+      {
+        "runId": "probe49",
+        "appName": "Codex",
+        "title": "AI 对话",
+        "conversationId": "probe-set",
+        "conversationTitle": "新设计稿",
+        "conversationTurnId": "ask49",
+        "userExcerpt": "帮我设计空状态示意图，可以用「曲桥阵列」作为一个虚构名称，先列出页面排版方案。",
+        "assistantExcerpt": "可以把演示名称放在侧栏占位。",
+        "state": "finished",
+        "from": 1796270449000,
+        "to": 1796270450000
+      }
+    ]
+  },
+  {
+    "id": "H6",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:11.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090107",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "孔隙观察",
+          "visibleLines": [
+            "岩芯鉴定：墨屏样本中的灰质颗粒紧密排列。",
+            "镜下可以看见窄小的片状孔隙。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:34.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090107",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "冲洗步骤",
+          "visibleLines": [
+            "纯水需要通过管线后再进入称量器。",
+            "用流量表观察供液速度是否稳定。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ]
+  },
+  {
+    "id": "H7",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:11.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090108",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "检修位置",
+          "visibleLines": [
+            "海松牵引轮固定在主梁的内侧支座。",
+            "支架图上标出齿套拆除时需要保留的间距。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ],
+    "spans": [
+      {
+        "runId": "probe31",
+        "appName": "Codex",
+        "title": "AI 对话",
+        "conversationId": "probe-set",
+        "conversationTitle": "海松牵引轮检修",
+        "conversationTurnId": "ask31",
+        "userExcerpt": "请核对天文站新学员的登记截止日期。",
+        "assistantExcerpt": "登记表仍显示报名开放。",
+        "state": "finished",
+        "from": 1796270431000,
+        "to": 1796270432000
+      }
+    ]
+  },
+  {
+    "id": "H8",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000014",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:14.000Z",
+        "taskId": null,
+        "appName": "Chrome",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090109",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "停放要求",
+          "visibleLines": [
+            "砚舟悬挂小车的停放处设有短轨止挡。",
+            "转弯前须确认制动手柄的位置。"
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ]
+  },
+  {
+    "id": "H9",
+    "rows": [
+      {
+        "id": "00000000-0000-4000-8000-000000000014",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:14.000Z",
+        "taskId": null,
+        "appName": "Editor",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090110",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "Sample conditioning",
+          "visibleLines": [
+            "Place the Riverbell Gauge on the bench before adjustment.",
+            "Compare its cold reading against the control column."
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000036",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:36.000Z",
+        "taskId": null,
+        "appName": "Editor",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090110",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "Three repeat readings",
+          "visibleLines": [
+            "When calibrating the Riverbell Gauge, repeat each reading at the same depth.",
+            "Use a clean reference column for the final reading."
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000058",
+        "source": "automatic",
+        "capturedAt": "2026-12-03T04:00:58.000Z",
+        "taskId": null,
+        "appName": "Editor",
+        "summary": "画面中可见材料正文。",
+        "screenVisitId": "00000000-0000-4000-8000-000000090110",
+        "activityEvidence": {
+          "kind": "reading",
+          "readingSource": "visible-content",
+          "title": "Reference drift",
+          "visibleLines": [
+            "The Riverbell Gauge needs a new baseline after a temperature change.",
+            "Do not mix adjustments from different depths."
+          ]
+        },
+        "progress": null,
+        "nextStep": "",
+        "completedParts": []
+      }
+    ]
+  }
+]

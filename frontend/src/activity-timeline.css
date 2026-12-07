@@ -78,6 +78,7 @@
 .activity-details small { display: block; color: var(--muted, #566173); }
 .activity-empty, .activity-error { margin: 12px 0 0; font-size: 13px; line-height: 1.6; }
 .activity-error { color: #8f3747; }
+.activity-capture-note { margin: 10px 0; padding: 8px 12px; border-inline-start: 2px solid #b29374; color: var(--muted, #566173); font-size: 13px; line-height: 1.6; }
 @container activity (max-width: 450px) {
   .activity-grid { grid-template-columns: minmax(78px, 32%) minmax(0,1fr); }
   .activity-header > span, .activity-name small { font-size: 10px; }

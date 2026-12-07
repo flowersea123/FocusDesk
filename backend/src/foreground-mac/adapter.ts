@@ -4,10 +4,10 @@ import { createSecureInputProbe, type MacProtectionProbe } from './secure-input.
 import { captureModeFor } from '../../../contracts/foreground-recorder.ts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir, release } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { connectForegroundHelper, ForegroundError, type ForegroundCapture, type ForegroundOptions } from './ipc.ts';
@@ -17,7 +17,8 @@ export { ForegroundError } from './ipc.ts';
 const run = promisify(execFile);
 const directory = dirname(fileURLToPath(import.meta.url));
 const cache = join(homedir(), 'Library', 'Caches', 'FocusDesk', 'ForegroundCapture');
-const appName = 'FocusDesk Capture.app';
+const appName = 'FocusDesk Screen Recorder.app';
+const bundleIdentifier = 'app.focusdesk.ScreenRecorder';
 const app = join(cache, appName);
 const swift = join(directory, 'FocusDeskCapture.swift');
 const plist = join(directory, 'Info.plist');
@@ -29,13 +30,83 @@ async function buildKey() {
   const [source, info] = await Promise.all([readFile(swift), readFile(plist)]);
   return createHash('sha256').update(source).update(info).update(process.arch + ':mac14-release-v1').digest('hex');
 }
-async function current(key: string): Promise<boolean> {
+const selectionPath = join(cache,'screen-recorder-selection.json');
+const legacyApp = join(cache,'FocusDesk Capture.app');
+const legacyStable = join(homedir(),'Applications','FocusDesk Capture.app');
+const legacyBuild = '8d45181314f52dbb106c82aef75eb8d1497d2e02062fb25be5f804489888d790';
+const legacyCDHash = '2ea7e25cdb5a2d805bbe6d1037c54f8207d58528';
+const updateRequired = () => new ForegroundError('HELPER_UPDATE_REQUIRED', '已选择的 FocusDesk Screen Recorder 身份或记录不一致。请检查已授权版本，现有助手已保留。');
+interface HelperSelection {
+  schemaVersion:1; appPath:string; bundleIdentifier:string; buildKey:string;
+  executableSha256:string; cdhash:string; receiptPath:string; receiptSha256:string;
+}
+/** A selected generation is attested by both its index and immutable receipt. */
+export function validForegroundSelection(value:unknown, rawReceipt:unknown, key:string): value is HelperSelection {
+  if (!value || typeof value!=='object' || Array.isArray(value) || !rawReceipt || typeof rawReceipt!=='object' || Array.isArray(rawReceipt)) return false;
+  const index=value as HelperSelection, receipt=rawReceipt as Record<string,unknown>;
+  const fields=['schemaVersion','appPath','bundleIdentifier','buildKey','executableSha256','cdhash','receiptPath','receiptSha256'];
+  if (Object.keys(index).length!==fields.length || fields.some(field=>!Object.hasOwn(index,field)) ||
+      index.schemaVersion!==1 || receipt.schemaVersion!==1 || receipt.displayName!=='FocusDesk Screen Recorder' ||
+      index.bundleIdentifier!==bundleIdentifier || index.buildKey!==key || !/^[0-9a-f]{64}$/u.test(index.buildKey) ||
+      !/^[0-9a-f]{64}$/u.test(index.executableSha256) || !/^[0-9a-f]{40}$/u.test(index.cdhash) || !/^[0-9a-f]{64}$/u.test(index.receiptSha256) ||
+      typeof index.appPath!=='string' || typeof index.receiptPath!=='string' || !isAbsolute(index.appPath) || !isAbsolute(index.receiptPath) ||
+      !index.appPath.endsWith('/'+appName) || dirname(index.appPath)!==dirname(index.receiptPath)) return false;
+  return ['appPath','bundleIdentifier','buildKey','executableSha256','cdhash'].every(field=>receipt[field]===index[field as keyof HelperSelection]);
+}
+async function exists(path:string) {
+  try { await lstat(path); return true; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code==='ENOENT') return false;
+    throw error;
+  }
+}
+async function selected() { return await exists(selectionPath) || await exists(app); }
+async function signing(appPath:string, identifier:string, expectedCDHash?:string) {
+  await run('/usr/bin/codesign',['--verify','--strict',appPath],{timeout:5000});
+  const {stderr}=await run('/usr/bin/codesign',['-d','--verbose=4',appPath],{timeout:5000});
+  const lines=stderr.split('\n');
+  if (!lines.includes('Identifier='+identifier)) return;
+  const cdhash=lines.find(line=>line.startsWith('CDHash='))?.slice(7);
+  return cdhash && (!expectedCDHash || cdhash===expectedCDHash) ? cdhash : undefined;
+}
+async function legacyCurrent():Promise<boolean> {
   try {
-    if (await readFile(join(app, 'Contents/Resources/build-key'), 'utf8') !== key) return false;
-    await access(join(app, 'Contents/MacOS/FocusDeskCapture'), constants.X_OK);
-    await run('/usr/bin/codesign', ['--verify', '--strict', app], {timeout:5000});
-    return true;
+    if (!(await lstat(legacyApp)).isSymbolicLink() || (await lstat(legacyStable)).isSymbolicLink() ||
+        await realpath(legacyApp)!==legacyStable || await readFile(join(legacyApp,'Contents/Resources/build-key'),'utf8')!==legacyBuild) return false;
+    await access(join(legacyApp,'Contents/MacOS/FocusDeskCapture'),constants.X_OK);
+    return !!await signing(legacyApp,'app.focusdesk.ForegroundCapture',legacyCDHash);
   } catch { return false; }
+}
+export async function verifySelectedForegroundHelper(key:string, indexFile=selectionPath, launchPath=app):Promise<boolean> {
+  try {
+    const indexInfo=await lstat(indexFile);
+    if (indexInfo.isSymbolicLink() || indexInfo.uid!==process.getuid?.()) return false;
+    const index=JSON.parse(await readFile(indexFile,'utf8')) as HelperSelection;
+    if (typeof index.receiptPath!=='string') return false;
+    const receiptInfo=await lstat(index.receiptPath);
+    if (receiptInfo.isSymbolicLink() || receiptInfo.uid!==process.getuid?.()) return false;
+    const receipt=await readFile(index.receiptPath);
+    if (createHash('sha256').update(receipt).digest('hex')!==index.receiptSha256 || !validForegroundSelection(index,JSON.parse(receipt.toString('utf8')),key) ||
+        await realpath(launchPath)!==index.appPath || (await lstat(index.appPath)).isSymbolicLink() ||
+        await readFile(join(launchPath,'Contents/Resources/build-key'),'utf8')!==key) return false;
+    const binary=join(launchPath,'Contents/MacOS/FocusDeskCapture');
+    await access(binary,constants.X_OK);
+    if (createHash('sha256').update(await readFile(binary)).digest('hex')!==index.executableSha256) return false;
+    return !!await signing(launchPath,bundleIdentifier,index.cdhash);
+  } catch { return false; }
+}
+async function current(key:string) { return verifySelectedForegroundHelper(key); }
+async function indexFreshHelper(key:string) {
+  const executable=join(app,'Contents/MacOS/FocusDeskCapture');
+  const cdhash=await signing(app,bundleIdentifier);
+  if (!cdhash) throw updateRequired();
+  const identity={schemaVersion:1,appPath:await realpath(app),bundleIdentifier,displayName:'FocusDesk Screen Recorder',buildKey:key,
+    executableSha256:createHash('sha256').update(await readFile(executable)).digest('hex'),cdhash};
+  const receiptPath=join(cache,'identity.json');
+  const receipt=JSON.stringify(identity,null,2)+'\n';
+  await writeFile(receiptPath,receipt,{mode:0o600,flag:'wx'});
+  const index={schemaVersion:1,appPath:identity.appPath,bundleIdentifier,buildKey:key,executableSha256:identity.executableSha256,cdhash,
+    receiptPath,receiptSha256:createHash('sha256').update(receipt).digest('hex')};
+  await writeFile(selectionPath,JSON.stringify(index,null,2)+'\n',{mode:0o600,flag:'wx'});
 }
 async function compiler() {
   try {
@@ -48,7 +119,10 @@ async function compiler() {
 export async function foregroundSupport(): Promise<{supported: boolean; message: string}> {
   if (!supportedOS()) return {supported:false, message:unsupported};
   try {
-    if (!await current(await buildKey())) await compiler();
+    if (!await current(await buildKey())) {
+      if (await selected()) throw updateRequired();
+      if (!await legacyCurrent()) await compiler();
+    }
     return {supported:true, message:'可跟随当前前台应用。首次开始时由 macOS 请求录屏权限。'};
   } catch (error) { return {supported:false, message:error instanceof ForegroundError ? error.message : '当前版本缺少前台采集助手。'}; }
 }
@@ -57,12 +131,11 @@ export async function foregroundSupport(): Promise<{supported: boolean; message:
 async function buildLocked() {
   const key = await buildKey();
   if (await current(key)) return;
+  if (await selected()) throw updateRequired();
   const binary = await compiler();
   const stage = await mkdtemp(join(cache, 'build-'));
   const candidate = join(stage, appName);
   const contents = join(candidate, 'Contents');
-  const backup = join(stage, 'previous.app');
-  let previous = false, keepBackup = false;
   try {
     await mkdir(join(contents,'MacOS'),{recursive:true});
     await mkdir(join(contents,'Resources'));
@@ -70,20 +143,20 @@ async function buildLocked() {
     const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
     const { stdout } = await run('/usr/bin/xcrun',['--sdk','macosx','--show-sdk-path'],{timeout:5000});
     await run(binary,['-swift-version','5','-parse-as-library','-O','-target',arch+'-apple-macosx14.0','-sdk',stdout.trim(),swift,'-o',join(contents,'MacOS/FocusDeskCapture')],{timeout:120_000,maxBuffer:256_000});
-    await run('/usr/bin/codesign',['--force','--sign','-','--identifier','app.focusdesk.ForegroundCapture',candidate],{timeout:15_000});
+    await run('/usr/bin/codesign',['--force','--sign','-','--identifier',bundleIdentifier,candidate],{timeout:15_000});
     await run('/usr/bin/codesign',['--verify','--strict',candidate],{timeout:5000});
-    try { await rename(app,backup); previous = true; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
-    try { await rename(candidate,app); } catch (e) {
-      if (previous) {
-        try { await rename(backup,app); } catch { keepBackup = true; }
-      }
-      throw e;
-    }
-  } finally { if (!keepBackup) await rm(stage,{recursive:true,force:true}); }
+    if (await selected()) throw updateRequired();
+    // A fresh explicit first start only. Never replace an already selected app.
+    await rename(candidate,app);
+    await indexFreshHelper(key);
+  } finally { await rm(stage,{recursive:true,force:true}); }
 }
 export async function prepareForegroundHelper(): Promise<string> {
   if (!supportedOS()) throw new ForegroundError('UNSUPPORTED', unsupported);
   if (await current(await buildKey())) return app;
+  if (await selected()) throw updateRequired();
+  // Before explicit new-generation selection only, retain the exact approved old helper.
+  if (await legacyCurrent()) return legacyApp;
   await compiler();
   await mkdir(cache,{recursive:true,mode:0o700});
   const info = await lstat(cache);

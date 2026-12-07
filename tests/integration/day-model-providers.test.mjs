@@ -33,7 +33,7 @@ test('model selection, generic connection test, private day, citations and legac
   const question={date:fiction.date,question:'合成回顾',history:[]};
   assert.equal((await request('','POST',{...question,modelRevision:original.revision})).status,409);
   assert.equal(calls.length,1);
-  const answer=await request('','POST',{...question,modelRevision:state.revision});assert.equal(answer.status,200);
+  const answer=await request('','POST',{...question,modelRevision:state.revision,conversationScope:state.profiles.find(p=>p.id===state.selected).conversationScope});assert.equal(answer.status,200);
   const result=await answer.json();assert.equal(result.paragraphs[0].sourceIds[0],result.sources[0].id);
   assert.ok(calls[1].prompt.includes(fiction.date));assert.equal(memberCalls.length,0);
   assert.equal((await request('','POST',question)).status,200);

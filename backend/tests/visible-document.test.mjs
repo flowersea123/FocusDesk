@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { visibleDocumentFromText } from '../src/foreground-mac/visible-document.ts';
+import {documentInFrame} from '../src/foreground-mac/web-document.ts';
 
 const box = (text,x,y,width,height = 16) => ({text,x,y,width,height});
 const recognize = (boxes,app = 'Google Chrome') => visibleDocumentFromText({width:1200,height:820,boxes},app);
@@ -127,4 +128,35 @@ test('each toolbar control, a meaningful filename and visible document prose are
     [...middle,...[file,...pageControls].map(b=>({...b,y:592}))]]) {
     assert.equal(recognize(boxes),undefined);
   }
+});
+
+test('native document editors require a matching visible file control, prose and a real location',()=>{
+  const page = [box('Coastal Survey.docx',450,48,220,20),box('Page 3 of 12',200,786,140),...middle];
+  for (const app of ['Microsoft Word','Pages','LibreOffice Writer','WPS Office','TextEdit']) {
+    const result=visibleDocumentFromText({width:1200,height:820,boxes:page},app,'Coastal Survey.docx');
+    assert.deepEqual(result,{title:'Coastal Survey.docx',position:{page:3,total:12},section:middle[0].text,
+      passages:middle.slice(1).map(b=>b.text)});
+  }
+  assert.deepEqual(visibleDocumentFromText({width:1200,height:820,boxes:[page[0],{...page[1],text:'第3页，共12页'},...middle]},
+    'Microsoft Word','Coastal Survey.docx')?.position,{page:3,total:12});
+  for (const boxes of [page.slice(1),page.slice(0,2),[...page,box('Another Report.docx',180,130,220)],
+    [...page,box('Another Report.docx',850,48,220),box('A different visible document has a paragraph on the right.',850,276,340)],
+    [...page,box('API key: synthetic-secret-do-not-save',300,340,370)]]) {
+    assert.equal(visibleDocumentFromText({width:1200,height:820,boxes},'Microsoft Word','Coastal Survey.docx'),undefined);
+  }
+  assert.equal(visibleDocumentFromText({width:1200,height:820,boxes:page},'Finder','Coastal Survey.docx'),undefined);
+});
+
+test('normal frame routing retains a shared paper title and only its left prose beside another column or sidebar',()=>{
+  const frame={app:'Safari',pageTitle:'Coastal Survey.pdf',pageKey:'shared-paper',image:'unused'};
+  const right=[box('A second team followed the inland sampling route.',685,435,350),
+    box('Their instruments recorded the same storm at another location.',685,457,370)];
+  const expected=article.slice(5,7).map(b=>b.text);
+  for(const boxes of [[...toolbar,...article.slice(0,7)],[...toolbar,...article],[...toolbar,...article.slice(0,7),...right]]) {
+    const doc=documentInFrame(frame,{width:1200,height:820,boxes});
+    assert.equal(doc?.title,title);assert.deepEqual(doc?.passages,expected);
+    assert.deepEqual(doc?.position,{page:1,total:18});
+  }
+  assert.equal(documentInFrame(frame,{width:1200,height:820,boxes:[file,...pageControls,...middle,
+    box('Another Survey.pdf',850,108,190),box('Page 7 of 21',950,144,130)]}),undefined);
 });

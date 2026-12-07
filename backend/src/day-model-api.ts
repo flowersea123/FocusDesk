@@ -87,23 +87,33 @@ export function createApiDayModel(config: ApiDayModelConfig, fetcher: typeof fet
   // Snapshot settings, so an in-flight request cannot change targets or identity.
   const { provider, apiKey } = config;
   const model = config.model.trim();
-  return async input => {
-    const request = prepareDayModelRequest(input);
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  function bodyFor(input: Parameters<DayModel>[0]) {
+    const request = prepareDayModelRequest(input,{extractiveChapters:knownContext!==undefined && knownContext<=16_384});
     let body: Record<string, unknown>;
     if (provider === 'gemini') {
-      if (apiKey) headers['x-goog-api-key'] = apiKey;
       body = { systemInstruction: { parts: [{ text: request.instructions }] }, contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
         generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 16_384 } };
     } else if (provider === 'anthropic') {
-      if (apiKey) headers['x-api-key'] = apiKey;
-      headers['anthropic-version'] = '2023-06-01';
       body = { model, max_tokens: 16_384, system: request.instructions, messages: [{ role: 'user', content: request.prompt }], stream: false };
     } else {
-      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-      // Prompt + local validation also works with gateways without JSON schema support.
       body = { model, messages: [{ role: 'system', content: request.instructions }, { role: 'user', content: request.prompt }], stream: false };
     }
+    if (knownContext && provider==='openai-compatible') {
+      body.max_tokens=input.phase === 'chapter' ? 512 : input.phase === 'combine' ? 768 : 1536;
+      body.response_format={type:'json_schema',json_schema:{name:'day_answer',strict:true,schema:request.answerSchema}};
+    }
+    return {request, body};
+  }
+  let knownContext: number | undefined;
+  const modelCall: DayModel = async input => {
+    const {request, body} = bodyFor(input);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (apiKey) {
+      if (provider === 'gemini') headers['x-goog-api-key'] = apiKey;
+      else if (provider === 'anthropic') headers['x-api-key'] = apiKey;
+      else headers.Authorization = `Bearer ${apiKey}`;
+    }
+    if (provider === 'anthropic') headers['anthropic-version'] = '2023-06-01';
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -120,16 +130,24 @@ export function createApiDayModel(config: ApiDayModelConfig, fetcher: typeof fet
       try { response = await fetcher(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal, redirect: 'error', credentials: 'omit' }); }
       catch { throw new DayModelError(503, '无法连接已配置的模型服务，请检查地址和网络。'); }
       if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
-        if (response.status === 401 || response.status === 403) throw new DayModelError(503, '模型服务拒绝认证，请检查已配置的 API 密钥和权限。');
-        if (response.status === 429) throw new DayModelError(503, '模型服务暂时限流或额度不足，请稍后重试。');
-        if (response.status === 408 || response.status === 504) throw new DayModelError(504, '模型服务回答超时，请稍后重试。');
+        if (response.status === 401 || response.status === 403) { void response.body?.cancel().catch(() => {}); throw new DayModelError(503, '模型服务拒绝认证，请检查已配置的 API 密钥和权限。'); }
+        if (response.status === 429) { void response.body?.cancel().catch(() => {}); throw new DayModelError(503, '模型服务暂时限流或额度不足，请稍后重试。'); }
+        if (response.status === 408 || response.status === 504) { void response.body?.cancel().catch(() => {}); throw new DayModelError(504, '模型服务回答超时，请稍后重试。'); }
+        if (response.status === 404) { void response.body?.cancel().catch(() => {}); throw new DayModelError(502, '找不到已配置的模型或 API 路径，请检查模型名称和服务地址。'); }
+        if ([400, 413, 422].includes(response.status)) {
+          // Inspect only a bounded error envelope and expose a fixed local message.
+          let detail = ''; try { detail = JSON.stringify(await readResponse(response)); } catch { /* Non-JSON gateway error. */ }
+          if (/(?:model.{0,120}(?:not found|does not exist|unknown|unsupported)|unknown model|no such model|invalid model|not_found_error)/i.test(detail))
+            throw new DayModelError(502, '找不到已配置的模型或 API 路径，请检查模型名称和服务地址。');
+          if (response.status === 413 || /(?:exceed_context|context[_ -]?(?:length|size|window)|maximum context|too many tokens|token.{0,25}limit|prompt.{0,25}too long)/i.test(detail))
+            throw new DayModelError(413, '当天资料超过这个模型的单次上下文容量，请缩短问题或聊天记录，或选择容量更大的模型。', true);
+        } else void response.body?.cancel().catch(() => {});
         throw new DayModelError(502, '已配置的模型服务未能完成回答，请检查服务配置后重试。');
       }
       const data = await readResponse(response);
       const text = outputText(provider, data);
       if (apiKey && text.includes(apiKey)) throw invalidResponse();
-      return validateDayModelAnswer(text, request.ids);
+      return validateDayModelAnswer(text, request.ids, request.quotes, request.selections);
     };
     try { return await Promise.race([interrupted, work()]); }
     catch (error) {
@@ -139,4 +157,35 @@ export function createApiDayModel(config: ApiDayModelConfig, fetcher: typeof fet
       throw invalidResponse();
     } finally { if (timer) clearTimeout(timer); input.signal?.removeEventListener('abort', abort); controller.abort(); }
   };
+  modelCall.requestBudget = 24_000;
+  modelCall.requestSize = input => {
+    const {body}=bodyFor(input);
+    return Buffer.byteLength(JSON.stringify(body));
+  };
+  // llama.cpp exposes its real per-slot context separately from its model name.
+  // Probe only loopback servers, without credentials or any dossier content. A
+  // gateway that does not expose metadata simply retains the conservative budget.
+  let capacityPrepared=false;
+  modelCall.prepareCapacity=async signal=>{
+    if (capacityPrepared || provider!=='openai-compatible') return;
+    capacityPrepared=true;
+    const url=new URL(endpoint);
+    if (!['127.0.0.1','localhost','[::1]'].includes(url.hostname)) return;
+    url.pathname='/props';
+    const timeout=AbortSignal.timeout(5000);
+    try {
+      const response=await fetcher(url.href,{method:'GET',signal:signal ? AbortSignal.any([signal,timeout]) : timeout,redirect:'error',credentials:'omit'});
+      if (!response.ok) {void response.body?.cancel().catch(()=>{});return;}
+      const data=await readResponse(response) as any;
+      const context=data?.default_generation_settings?.n_ctx;
+      if (data?.model_alias!==model || !Number.isSafeInteger(context) || context<2048) return;
+      knownContext=context;
+      modelCall.groundedFallback=context<=16_384;
+      // Reserve the final answer and template tokens; use a conservative byte
+      // allowance because Chinese text and JSON metadata tokenize differently.
+      modelCall.requestBudget=Math.min(600_000,Math.max(4000,(context-2048)*3));
+    } catch { /* Optional metadata must not prevent an ordinary model request. */ }
+    if (signal?.aborted) throw new DayModelError(499,'本次回答已取消。');
+  };
+  return modelCall;
 }

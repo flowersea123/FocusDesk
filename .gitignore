@@ -34,11 +34,16 @@ __pycache__/
 *.pyo
 *.json.checkpoints.json
 *.checkpoints.json.archive-*.json
+*.checkpoints.json.overflow-*.json
+*.checkpoints.json.*.tmp
 *.json.attribution.json
 *.json.focus-review.json
 *.json.calendar.json
 *.json.ai-activity.json
 *.json.progress.json
 *.day-models.json
+*.day-conversations.json
+*.day-conversations/
+*.day-conversations.json.*.tmp
 *.day-models.json.*.tmp
 outlook-auth.json

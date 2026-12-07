@@ -173,7 +173,7 @@ export function hasRequiredChapter(task: ObservationTask, lines: readonly string
  * reassign manually selected tasks or infer a completion from a document title. */
 export function attributedStudyRecords(records: readonly ScreenCheckpoint[], tasks: readonly ObservationTask[]): ScreenCheckpoint[] {
   return records.map(row => {
-    if (row.taskId || row.source !== 'automatic' || row.paper || isScreenTextOnly(row)) return row;
+    if (row.taskId || row.source !== 'automatic' || row.paper || isScreenTextOnly(row) || row.activityEvidence?.readingSource === 'visible-content') return row;
     const document = materialWindowTitle(row.pageTitle, row.appName);
     const evidence = row.activityEvidence;
     if (!evidence && (!document || row.detailSource !== 'window-title')) return row;

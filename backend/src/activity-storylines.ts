@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { calendarDay } from '../../contracts/calendar.ts';
 import { conversationEvidenceOnDay, conversationTurnHeading, groupAiConversations } from '../../contracts/ai-conversations.ts';
-import type { ActivityStoryline, ActivityStorylineEvidence, ActivityStorylines, FocusReview, ReviewObservation } from '../../contracts/focus-review.ts';
+import type { ActivityStoryline, ActivityStorylineEvidence, MaterialSighting, ActivityStorylines, FocusReview, ReviewObservation } from '../../contracts/focus-review.ts';
+import { materialSightingDescription, screenExcerptCaption, screenReviewObservations, validMaterialSighting } from '../../contracts/focus-review.ts';
 import { observedScreenTopic } from '../../contracts/visible-topic.ts';
-import { validReadingPosition } from '../../contracts/screen-checkpoint.ts';
+import { validReadingPosition, validScreenVisitId, SCREEN_VISIT_EVIDENCE_GAP_MS } from '../../contracts/screen-checkpoint.ts';
 import { isBrowserChromeLabel, paperIdKey, paperWindowTitle } from './arxiv-paper.ts';
 import { normalize } from './reading-attribution.ts';
 import { materialWindowTitle } from './study-material.ts';
@@ -11,15 +12,15 @@ import { conversationTopicLinks, groundedTopicAction, storylineSubjectTerms } fr
 
 type Review = Pick<FocusReview, 'observations' | 'aiSessions' | 'captureGaps'> & Partial<Pick<FocusReview,'date' | 'timezone'>>;
 type Task = {id:string; title:string};
-export type StorylineCandidate = {id:string; at:string; source:string; context:string; title:string; anchor:string; taskId?:string; manual?:boolean; conversation?:string};
+export type StorylineCandidate = {id:string; at:string; source:string; context:string; title:string; anchor:string; taskId?:string; manual?:boolean; conversation?:string; basis?:'visible-content'|'material'|'ai-turn'};
 export type StorylineDecision = {title:string; evidenceIds:string[]};
 type Decisions = readonly StorylineDecision[] | ((rows:StorylineCandidate[]) => readonly StorylineDecision[]);
 type Fact = StorylineCandidate & {sourceRunId?:string;sourceFrom?:string;description:string; taskTitle?:string; aliases:string[]; paperId?:string; page?:string; textOnly?:true; conversationId?:string;
-  materialSeen?:true; sourceHeading?:string; topic?:{question:string;reply:string;label:string}};
+  screenVisit?:string; visibleText?:string; excerptLines?:string[]; excerptLabel?:string; excerptRepeatKey?:string; identifiedMaterial?:true; materialSeen?:true; material?:MaterialSighting; sourceHeading?:string; topic?:{question:string;reply:string;label:string}};
 type Point = {id:string; at:string; fact?:Fact};
 
 // Endpoints are evidence timestamps, never an estimate of attention or minutes worked.
-const maxEvidenceGap = 25 * 60_000;
+const maxEvidenceGap = SCREEN_VISIT_EVIDENCE_GAP_MS;
 const genericLabel = /^(?:(?:google )?chrome|chromium|safari|firefox|microsoft edge|codex|chatgpt|工作台|窗口|应用|未命名(?:对话|文档)?|新对话|网页对话|新标签页|首页|new (?:chat|tab)|untitled(?: chat)?|仅记录到对话时间)$/iu;
 const weakScreen = /^(?:only (?:the )?(?:window|app)(?: title)?(?: is)? (?:visible|known)|opened (?:a )?window|(?:.{1,50} )?is (?:in the )?foreground)[.!]?$|(?:specific activity|page content|current activity) (?:is )?(?:unknown|unverified)|前台窗口部分可见|尚未核实具体活动|没有可核对的讲解内容|正文题名尚未核实|(?:当前|具体)(?:内容|活动|页面)(?:未知|不明|待确认)|^(?:仅知道|只知道).{0,80}(?:前台|窗口)|(?:位于|处于|在)前台[。.]?$|^打开(?:了)?(?:一个)?窗口[。.]?$/iu;
 const digest = (...parts:string[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0,24);
@@ -55,6 +56,33 @@ function observationFact(row:ReviewObservation, id:string, at:string, task:Task 
   // A line of text can be a link, citation, menu, or a repeated mention of a paper.
   // Keep it independently searchable without borrowing the identity or page of another document.
   const owner = row.taskId ?? (row.attribution?.manual ? 'manually-unassigned' : '');
+  const position = row.paper?.position ?? row.readingPosition ?? detail?.position;
+  const page = validReadingPosition(position) ? '第 ' + position.page + ' / ' + position.total + ' 页' : undefined;
+  const identifiedMaterial = !!(paperId || usableTitle(row.readingDocument));
+  if (detail?.readingSource === 'visible-content' && detail.visibleLines?.length) {
+    const title=usableTitle(detail.title,source);
+    if (!title) return;
+    const document=usableTitle(row.readingDocument || (paperId && paperTitles.get(paperId)) || row.paper?.title || (paperId && 'arXiv '+paperId));
+    const visibleText=detail.visibleLines.map(safeStorylineText).join(' · ');
+    const caption=screenExcerptCaption(detail);
+    if (caption.weak && !identifiedMaterial) {
+      const description=caption.text+' · '+visibleText;
+      return {id,at,source,title:source+' 画面摘录',description,context:description,textOnly:true,
+        excerptLines:detail.visibleLines.map(safeStorylineText),excerptLabel:caption.text,
+        ...(row.source==='automatic'&&!row.taskId&&!row.attribution?.manual?{excerptRepeatKey:digest('unassigned-excerpt',source)}:{}),aliases:[],anchor:'excerpt:'+digest(id),
+        ...(row.taskId ? {taskId:row.taskId,taskTitle:usableTitle(task?.title)} : {}),manual:row.attribution?.manual};
+    }
+    const description=[safeStorylineText(caption.text),page,visibleText,
+      document && normalize(document)!==normalize(title) ? '材料《'+document+'》' : ''].filter(Boolean).join(' · ');
+    const visit=row.source==='automatic' && row.taskId==null && !row.attribution?.manual && !paperId && !row.readingDocument && validScreenVisitId(row.screenVisitId)
+      ? 'visit:'+digest(normalize(source),row.screenVisitId.toLowerCase()) : undefined;
+    return {id,at,source,title:caption.weak ? document : title,description:abbreviated(description,400),context:abbreviated(description,700),
+      anchor:paperId ? 'paper:'+digest(paperId,owner) : document ? 'doc:'+digest(normalize(document),'',owner) :
+        visit ?? 'visible:'+digest(normalize(source),normalize(title),owner),basis:'visible-content',
+      visibleText,page,paperId,...(identifiedMaterial ? {identifiedMaterial:true} : {}),
+      ...(visit ? {screenVisit:visit} : {}),aliases:[document,paperId].filter((value):value is string=>Boolean(value)),
+      ...(row.taskId ? {taskId:row.taskId,taskTitle:usableTitle(task?.title)} : {}),manual:row.attribution?.manual};
+  }
   if (detail?.workSource === 'visible-draft' && !row.taskId) {
     // A bilingual layout describes this observation, but cannot identify the same draft in another chat.
     const title = usableTitle(detail.title);
@@ -79,8 +107,6 @@ function observationFact(row:ReviewObservation, id:string, at:string, task:Task 
   const summary = safeStorylineText(row.summary);
   const useful = !weakScreen.test(summary) && !genericLabel.test(summary) && normalize(summary) !== normalize(source);
   if (!document && !window && (!useful || !summary || row.detailSource === 'window-title')) return;
-  const position = row.paper?.position ?? row.readingPosition ?? detail?.position;
-  const page = validReadingPosition(position) ? '第 ' + position.page + ' / ' + position.total + ' 页' : undefined;
   const section = safeStorylineText(row.readingSection ?? detail?.section ?? '');
   const locator = [row.paper?.view === 'abstract' ? '摘要' : '',section,page].filter(Boolean).join(' · ');
   // A named document from the reader or screen evidence is useful even without a page number.
@@ -90,6 +116,19 @@ function observationFact(row:ReviewObservation, id:string, at:string, task:Task 
   const action = detail?.readingSource === 'ai-reply' ? (summary.startsWith('查看 AI 讲解') ? '查看 AI 讲解' : '查看 AI 回复') : '查看';
   let description = document ? action + '《' + document + '》' + (locator ? ' · ' + locator : '') :
     row.detailSource === 'window-title' || !useful || !summary ? '窗口标题《' + window + '》' : summary;
+  // Deterministic OCR summaries retain a short supporting sentence. It describes
+  // the visible text, never an inferred edit, completion or amount read.
+  const excerpt = detail?.kind === 'reading' && /正文提到“(.+)”。$/u.exec(summary)?.[1];
+  const candidate = materialSeen ? {title:document,...(excerpt ? {excerpt:abbreviated(excerpt,120)} : {})} : undefined;
+  const material = validMaterialSighting(candidate) ? candidate : undefined;
+  if (material) description = materialSightingDescription(material);
+  else if (document && excerpt) {
+    // Keep the supporting quote inside the stored description budget, including
+    // its closing delimiter, so long titles retain the same readable grammar.
+    const prefix = ' · 正文提到“';
+    const budget = Math.min(120,240-description.length-prefix.length-1);
+    if (budget > 0) description += prefix + abbreviated(excerpt,budget) + '”';
+  }
   if (!row.paper && detail?.kind === 'work' && useful && summary) description = summary;
   if (detail?.completedItems?.length) description += ' · 可见完成标记 ' + detail.completedItems.map(safeStorylineText).join('、');
   if (detail?.answeredItems?.length) description += ' · 可见作答 ' + detail.answeredItems.map(safeStorylineText).join('、');
@@ -100,7 +139,8 @@ function observationFact(row:ReviewObservation, id:string, at:string, task:Task 
     document ? 'doc:' + digest(normalize(document),normalize(detail?.subject ?? ''),owner) : 'event:' + digest(id);
   return {id,at,source,description:abbreviated(description,240),title:taskTitle && document ? taskTitle : title,
     context:abbreviated([description,window,detail?.subject,taskTitle].filter(Boolean).map(x=>safeStorylineText(x!)).join(' · '),700),
-    anchor,aliases,paperId,page,...(materialSeen ? {materialSeen:true} : {}),...(row.taskId ? {taskId:row.taskId, taskTitle} : {}),manual:row.attribution?.manual};
+    anchor,aliases,paperId,page,...(identifiedMaterial ? {identifiedMaterial:true} : {}),
+    ...(material ? {material} : {}),...(materialSeen ? {materialSeen:true} : {}),...(row.taskId ? {taskId:row.taskId, taskTitle} : {}),manual:row.attribution?.manual};
 }
 
 // An answer can report several side effects. Only elevate a negative status that answers this turn.
@@ -208,7 +248,7 @@ function collect(review:Review,tasks:readonly Task[]) {
   const owners = new Map(tasks.map(t=>[t.id,t])), titles = new Map<string,string>();
   const points:Point[] = [], seen = new Set<string>();
   for (const o of review.observations) if (o.paper?.title) titles.set(paperIdKey(o.paper.id),o.paper.title);
-  for (const o of review.observations) {
+  for (const o of screenReviewObservations(review.observations,review)) {
     const at = observedAt(o.at), id = 'o:' + o.id;
     if (!at || seen.has(id)) continue;
     seen.add(id);
@@ -245,12 +285,25 @@ function collect(review:Review,tasks:readonly Task[]) {
       }
     }
   }
-  return points.sort((a,b)=>a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  const ordered=points.sort((a,b)=>a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  const visits=new Map<string,{at:number;anchor:string}>();
+  const gaps=(review.captureGaps ?? []).map(gap=>[Date.parse(gap.from),Date.parse(gap.to)]);
+  for (const point of ordered) {
+    const fact=point.fact;
+    if (!fact?.screenVisit) continue;
+    const key=fact.screenVisit,at=Date.parse(fact.at),prior=visits.get(key);
+    const interrupted=prior && (at-prior.at>SCREEN_VISIT_EVIDENCE_GAP_MS || gaps.some(([from,to])=>from<at && to>prior.at));
+    const anchor=interrupted ? 'visit:'+digest(key,fact.id) : prior?.anchor ?? key;
+    fact.anchor=anchor;fact.screenVisit=anchor;
+    visits.set(key,{at,anchor});
+  }
+  return ordered;
 }
 
 function semanticInput(fact:Fact):StorylineCandidate {
   const {id,at,source,title,context,anchor,taskId,manual} = fact;
-  return {id,at,source,title,context,anchor,taskId,manual,conversation:fact.conversationId && digest(fact.conversationId)};
+  return {id,at,source,title,context,anchor,taskId,manual,conversation:fact.conversationId && digest(fact.conversationId),
+    ...(fact.basis === 'visible-content' ? {basis:'visible-content' as const} : fact.topic ? {basis:'ai-turn' as const} : fact.aliases.length ? {basis:'material' as const} : {})};
 }
 
 function semanticFacts(facts:readonly Fact[]) {
@@ -281,10 +334,12 @@ function supportsMaterial(row:Fact,material:Fact) {
   return readingRequest.test(question) && refers(reply);
 }
 
-function compatible(facts:Fact[]) {
+function compatible(facts:Fact[], semantic = false) {
+  const visits=new Set(facts.map(f=>f.screenVisit).filter(Boolean));
+  if (!semantic && visits.size && (visits.size>1 || facts.some(f=>!f.screenVisit))) return false;
   const tasks = new Set(facts.map(r=>r.taskId).filter(Boolean));
-  if (tasks.size > 1 || (tasks.size && facts.some(r=>r.manual && !r.taskId)) ||
-      new Set(facts.map(r=>r.paperId).filter(Boolean)).size > 1) return false;
+  if (tasks.size && facts.some(row=>row.manual) && facts.some(row=>!row.taskId)) return false;
+  if (tasks.size > 1 || new Set(facts.map(r=>r.paperId).filter(Boolean)).size > 1) return false;
   // OCR alone supplies neither a document identity nor the evidence for another task.
   if (facts.some(f=>f.textOnly && !f.taskId) && facts.some(f=>f.aliases.length || f.page || f.taskId)) return false;
   const testMaterial = facts.find(f=>f.aliases.length && f.taskId && testTask.test(f.taskTitle ?? ''));
@@ -292,6 +347,91 @@ function compatible(facts:Fact[]) {
   return semanticFacts(facts).every(f=>!f.topic || f.taskId === testMaterial.taskId ||
     (verifyRequest.test(f.topic.question) && supportsMaterial(f,testMaterial)));
 
+}
+
+// Visit continuity proves only that these frames belong together. A semantic
+// link needs the same concrete subject in every independent source bucket, and
+// must not import a stale conversation heading or an example from an answer.
+function supportedVisibleThread(groups:Fact[][], title:string) {
+  const subject = title.replace(/^(?:查看|阅读|查阅|讨论|核对|了解|理解|学习|研究)\s*/u,'');
+  const terms = [...storylineSubjectTerms(subject)];
+  if (!terms.length) return false;
+  const texts = groups.map(rows=>rows.map(row=>row.topic ? row.topic.question : row.context).join(' ').toLowerCase());
+  if (!terms.every(term=>texts.every(text=>text.includes(term)))) return false;
+  if (groups.length > 1 && groups.every(rows=>rows.every(row=>row.basis === 'visible-content' && !row.aliases.length))) {
+    // Two unnamed materials can share a chapter heading. Require another
+    // concrete connection in their bodies, excluding headings and capture prose.
+    const bodyTerms = groups.map(rows=>{
+      const words = new Set<string>();
+      for (const row of rows) {
+        let body=(row.visibleText ?? '').toLowerCase();
+        for (const heading of [row.title.toLowerCase(),...storylineSubjectTerms(row.title)]) body=body.split(heading).join(' ');
+        body=body.replace(/公开|示例|说明|本页|可见|信息|画面|正文|页面|显示|图示|内容|\b(?:visible|page|diagram|shows|content|public|example|information)\b/giu,' ');
+        for (const term of storylineSubjectTerms(body)) words.add(term);
+      }
+      return words;
+    });
+    if (![...bodyTerms[0]].some(term=>bodyTerms.every(words=>words.has(term)))) return false;
+  }
+  if (groups.flat().some(row=>row.topic && exampleOrDesign.test(row.topic.question))) return false;
+  // Viewing evidence does not establish creation, execution or a completed result.
+  // Other actions need the user's own current request, never an assistant's claim.
+  const action = /^(?:创建|生成|编写|撰写|编辑|修改|修复|发送|提交|发布|导出|保存|安装|配置|build|create|write|edit|fix|send|submit|publish|export|save|install|configure)/iu.exec(title)?.[0];
+  return !action || groups.flat().some(row=>row.topic?.question.split(/[。！？!?；;，,\n]/u).some(clause=>
+    clause.toLowerCase().includes(action.toLowerCase()) &&
+    !/(?:不要|不用|无需|不必|不需要|暂不|别|假设|假如|如果|例如|比如|\b(?:if|whether|do not|don['’]t|without|example)\b)/iu.test(clause)));
+}
+
+const subjectWords = new Intl.Segmenter('zh',{granularity:'word'});
+const subjectFraming = /^(?:的|在|中|和|与|及|或|与本|本|页|本页|本节|章节|小节|公开|示例|可见|信息|画面|正文|页面|显示|图示|内容|the|this|that|of|in|on|and|or|a|an|for|with|public|visible|example|information)$/iu;
+
+// A visit hint establishes continuity, not its subject. Find a literal phrase
+// independently repeated in different section bodies, without relying on a
+// separator, a model paraphrase, the window caption, or a repeated chapter name.
+function commonVisitObject(rows:Fact[]):string|undefined {
+  if (rows.length<2 || !rows.every(row=>row.screenVisit && row.visibleText && !row.manual && !row.taskId) ||
+      new Set(rows.map(row=>normalize(row.title))).size<2) return;
+  const first=rows[0].visibleText!;
+  const tokens=[...subjectWords.segment(first)];
+  const barrier=(token:typeof tokens[number])=>token.isWordLike ? subjectFraming.test(token.segment) ||
+    (token.segment.length>1 && !storylineSubjectTerms(token.segment).size) : !/^\s*$/u.test(token.segment);
+  const possible=new Set<string>();
+  for (let start=0;start<tokens.length;start++) {
+    if (!tokens[start].isWordLike || barrier(tokens[start])) continue;
+    for (let end=start;end<Math.min(tokens.length,start+12);end++) {
+      if (barrier(tokens[end])) break;
+      if (!tokens[end].isWordLike) continue;
+      const phrase=first.slice(tokens[start].index,tokens[end].index+tokens[end].segment.length).trim();
+      if (phrase.length>52) break;
+      if (phrase.length<4 || storylineSubjectTerms(phrase).size<2 || safeStorylineText(phrase)!==phrase ||
+          /\[(?:已隐藏|链接|邮箱)\]/u.test(phrase) || rows.some(row=>normalize(row.source)===normalize(phrase))) continue;
+      if (rows.every(row=>references(row.visibleText!,phrase))) possible.add(phrase);
+    }
+  }
+  // Nested names are one object. Two unrelated maximal phrases are ambiguous,
+  // even when one of them would make an attractive headline.
+  const maximal=[...possible].filter(phrase=>![...possible].some(other=>other!==phrase && normalize(other).includes(normalize(phrase))));
+  return maximal.length===1 ? maximal[0] : undefined;
+}
+
+type VisitObject = {subject:string;rows:Fact[]};
+function sourceVisitDecision(keys:string[],buckets:Map<string,Fact[]>,objects:Map<string,VisitObject>) {
+  const visits=keys.filter(key=>objects.has(key));
+  if (visits.length!==1) return;
+  const visit=visits[0],{subject,rows}=objects.get(visit)!;
+  const close=(a:Fact,b:Fact)=>Math.abs(Date.parse(a.at)-Date.parse(b.at))<=maxEvidenceGap;
+  const current=(fact:Fact)=>{
+    if (!fact.topic || fact.manual || fact.taskId || exampleOrDesign.test(fact.topic.question) ||
+        /\[(?:已隐藏|链接|邮箱)\]/u.test(fact.topic.question)) return false;
+    const request=fact.topic.question.split(/[。！？!?；;，,\n]/u).some(clause=>references(clause,subject) &&
+      !/(?:不要|不用|无需|不必|不需要|不讨论|不处理|不涉及|无关|假设|假如|如果|此前|之前|\b(?:not|unrelated|if|previously)\b)/iu.test(clause));
+    if (!request || !rows.some(row=>close(row,fact))) return false;
+    // A current request cannot choose between two nearby visits to different
+    // unnamed materials merely because both repeat the same words.
+    return [...objects.values()].filter(other=>normalize(other.subject)===normalize(subject) &&
+      other.rows.some(row=>close(row,fact))).length===1;
+  };
+  return {title:'查看'+subject,keys:keys.filter(key=>key===visit || buckets.get(key)!.every(current))};
 }
 
 function references(text:string,alias:string) {
@@ -377,9 +517,9 @@ export function buildActivityStorylines(review:Review,tasks:readonly Task[] = []
   }
   // Move whole buckets. A model window can only see part of a paper, and must
   // never strand the other pages or override a task correction on an unseen row.
-  function merge(keys:string[],target:string) {
+  function merge(keys:string[],target:string, semantic = false) {
     const members = keys.flatMap(k=>buckets.get(k) ?? []);
-    if (!compatible(members)) return false;
+    if (!compatible(members,semantic)) return false;
     for (const k of keys) buckets.delete(k);
     buckets.set(target,members);
     for (const f of members) groupIds.set(f.id,target);
@@ -427,18 +567,58 @@ export function buildActivityStorylines(review:Review,tasks:readonly Task[] = []
     if (matches.length === 1) merge([groupIds.get(f.id)!,matches[0][0]],matches[0][0]);
   }
 
+  // Corroborate an unassigned visit with a known document AND a recent request
+  // explicitly naming it. A citation or common section title alone is insufficient.
+  const identified = [...materials].flatMap(([key])=>{
+    const members=buckets.get(key) ?? [];
+    const document=members.find(row=>row.identifiedMaterial);
+    return document ? [{key,document,members}] : [];
+  });
+  for (const [visit,rows] of [...buckets]) {
+    if (!rows.every(row=>row.screenVisit===visit && row.visibleText && !row.manual && !row.taskId)) continue;
+    const matches=identified.filter(({document})=>rows.some(row=>document.aliases.some(alias=>references(row.visibleText!,alias))));
+    if (matches.length!==1) continue;
+    const {key,document,members}=matches[0];
+    const mentions=(text:string)=>document.aliases.some(alias=>references(text,alias));
+    const close=(a:Fact,b:Fact)=>Math.abs(Date.parse(a.at)-Date.parse(b.at))<=maxEvidenceGap;
+    if (members.some(row=>row.manual || row.taskId) || !rows.every(row=>mentions(row.visibleText!))) continue;
+    const namedRequest=members.some(row=>row.topic && !exampleOrDesign.test(row.topic.question) && mentions(row.topic.question) &&
+      rows.some(sample=>close(row,sample)));
+    const observedDocument=members.some(row=>row.identifiedMaterial && rows.some(sample=>close(row,sample)));
+    if (namedRequest && observedDocument) merge([key,visit],key,true);
+  }
+
+  const visitObjects = new Map<string,VisitObject>();
+  for (const [key,rows] of buckets) {
+    const subject=commonVisitObject(rows);
+    if (subject) {visitObjects.set(key,{subject,rows});labels.set(key,'查看'+subject);}
+  }
+
   const claimed = new Set<string>();
   const corroborated = new Map<string,{subject:string;title?:string}>();
-  const local = conversationTopicLinks(semanticFacts(facts));
+  const local = conversationTopicLinks(semanticFacts(facts.filter(f=>!f.screenVisit)));
   for (const [index,decision] of [...local,...proposed].entries()) {
-    const ids = [...new Set(decision.evidenceIds)];
-    if (ids.length < 2 || ids.some(id=>!byId.has(id) || byId.get(id)!.textOnly)) continue;
-    const keys = [...new Set(ids.map(id=>groupIds.get(id)!))];
+    let ids = [...new Set(decision.evidenceIds)];
+    if (!ids.length || ids.some(id=>!byId.has(id) || byId.get(id)!.textOnly) ||
+        (ids.length === 1 && byId.get(ids[0])!.basis !== 'visible-content')) continue;
+    let keys = [...new Set(ids.map(id=>groupIds.get(id)!))];
+    // Two independently unnamed visits are not one stable identity, even if
+    // both expose the same topic. Do not resolve an ambiguous request by merging them.
+    if (keys.filter(key=>visitObjects.has(key)).length>1) continue;
+    const grounded=index>=local.length ? sourceVisitDecision(keys,buckets,visitObjects) : undefined;
+    // Member support is independent of whether the proposed wording is valid.
+    if (grounded) {keys=grounded.keys;ids=ids.filter(id=>keys.includes(groupIds.get(id)!));}
+    const suggested=usableTitle(decision.title);
+    // A single visit establishes viewing. A supported current request can add
+    // a goal, while unsupported model modifiers never enter the source facts.
+    const title=grounded && (keys.length===1 || !supportedVisibleThread(keys.map(key=>buckets.get(key)!),suggested ?? '')) ? grounded.title : suggested;
+    const includesVisit = keys.some(key=>buckets.get(key)?.some(f=>f.screenVisit));
+    const includesVisibleContent = keys.some(key=>buckets.get(key)?.some(f=>f.basis === 'visible-content'));
+    if (includesVisibleContent && (index < local.length || !supportedVisibleThread(keys.map(key=>buckets.get(key)!),title ?? ''))) continue;
     // A recurring topic inside a chat may discuss the tracker itself. Material already
     // attributed by a source reference needs independent evidence to extend across apps.
     if (index < local.length && keys.some(key=>materials.has(key))) continue;
     if (keys.some(key=>claimed.has(key))) continue;
-    const title = usableTitle(decision.title);
     if (!title || /(?:读完|学完|已(?:经)?(?:完成|读|提交|注册|兑换|解决|通过)|成功(?:完成|提交|注册|兑换)|\b(?:completed|finished|submitted|successfully)\b)/iu.test(title)) continue;
     // An existing thread heading is not independent evidence of a new goal.
     // Keep the narrower topic when the model simply repeats that heading.
@@ -465,7 +645,7 @@ export function buildActivityStorylines(review:Review,tasks:readonly Task[] = []
     }
     const ordered = keys.sort((a,b)=>buckets.get(a)![0].at.localeCompare(buckets.get(b)![0].at));
     const target = ordered.find(key=>key.startsWith('paper:')) ?? ordered.find(key=>key.startsWith('doc:')) ?? ordered[0];
-    if (merge(keys,target)) {
+    if (merge(keys,target,includesVisit)) {
       const members = buckets.get(target)!;
       const heading = confirmed?.title ?? groupHeading(title,members);
       labels.set(target,heading);
@@ -500,12 +680,12 @@ export function buildActivityStorylines(review:Review,tasks:readonly Task[] = []
   }
 
   const goals = new Map<string,ActivityStoryline>();
-  let previousGroup = '', previousAt = 0;
+  let previousGroup = '', previousAt = 0, previousVisit:string | undefined;
   const gaps = (review.captureGaps ?? []).map(g=>[Date.parse(g.from),Date.parse(g.to)]).sort((a,b)=>a[0]-b[0]);
   let gap = 0;
   for (const point of points) {
     const f = point.fact;
-    if (!f) { previousGroup = ''; continue; }
+    if (!f) { previousGroup = ''; previousVisit = undefined; continue; }
     const group = groupIds.get(f.id)!;
     let goal = goals.get(group);
     if (!goal) {
@@ -521,18 +701,20 @@ export function buildActivityStorylines(review:Review,tasks:readonly Task[] = []
     const at = Date.parse(f.at);
     while (gap < gaps.length && gaps[gap][1] <= previousAt) gap++;
     const interrupted = gap < gaps.length && gaps[gap][0] < at && gaps[gap][1] > previousAt;
-    if (previousGroup !== group || at - previousAt > maxEvidenceGap || interrupted || !goal.segments.length) {
+    if (previousGroup !== group || (f.screenVisit !== previousVisit && (f.screenVisit || previousVisit)) || at - previousAt > maxEvidenceGap || interrupted || !goal.segments.length) {
       goal.segments.push({from:f.at,to:f.at,evidence:[]});
     }
     const segment = goal.segments.at(-1)!;
     const evidence:ActivityStorylineEvidence = {id:f.id,at:f.at,source:f.source,description:f.description,
+      ...(f.excerptLines ? {excerptLines:f.excerptLines,...(f.excerptLabel?{excerptLabel:f.excerptLabel}:{}),...(f.excerptRepeatKey?{excerptRepeatKey:f.excerptRepeatKey}:{})} : {}),
       ...(f.sourceRunId ? {sourceRunId:f.sourceRunId,sourceFrom:f.sourceFrom} : {}),
       ...(f.topic ? {origin:'ai-session' as const,basis:f.topic.reply ? 'ai-reply' as const : 'ai-question' as const} :
-        {basis:f.materialSeen ? 'observed-material' as const : 'observed' as const})};
+        {basis:f.materialSeen ? 'observed-material' as const : 'observed' as const,...(f.material ? {material:f.material} : {})})};
     segment.to = f.at;
     segment.evidence.push(evidence);
     previousGroup = group;
     previousAt = at;
+    previousVisit = f.screenVisit;
   }
   for (const goal of goals.values()) {
     const rows = goal.segments.flatMap(segment=>segment.evidence.map(e=>byId.get(e.id)!));

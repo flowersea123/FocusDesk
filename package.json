@@ -11,6 +11,8 @@
     "start": "node backend/server.ts --host 127.0.0.1",
     "lan": "node scripts/start-focusdesk.mjs",
     "package:lan": "node scripts/package-lan.mjs",
+    "package:mac": "node launcher/macos/package.mjs",
+    "test:mac-app": "node --test launcher/macos/tests/*.test.mjs",
     "build:installer": "node scripts/build-installer.mjs",
     "demo": "node backend/server.ts --host 0.0.0.0",
     "test": "node --test contracts/tests/*.test.mjs backend/tests/*.test.mjs",

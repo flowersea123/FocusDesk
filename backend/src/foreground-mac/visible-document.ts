@@ -8,6 +8,7 @@ import { documentFromText, type WindowText } from './document-reader.ts';
 
 type Box = WindowText['boxes'][number];
 const reader = /^(?:Preview|预览|預覽|Adobe Acrobat(?: Reader)?(?: DC)?|Skim|Books|图书|圖書|SumatraPDF|Okular|Evince|Document Viewer|PDF Expert|Zotero)(?:\.exe)?$/iu;
+const editor = /^(?:Microsoft Word|Word|Pages|LibreOffice(?: Writer)?|OpenOffice(?: Writer)?|WPS(?: Office| 文字)?|TextEdit|文本编辑)(?:\.exe)?$/iu;
 const abstract = /^(?:abstract|摘要)\s*[:：]?$/iu;
 const section = /^(?:\d{1,2}(?:\.\d{1,2})*(?:[.)、]\s*|\s+)\p{L}|第[一二三四五六七八九十百\d]+[章节部分]\s*\p{L})/u;
 const byline = /^(?:(?:[Ww]ritten by|[Pp]ublished by|[Uu]pdated by|[Bb]y)\s+\p{Lu}[\p{L}.’'-]+\s+\p{Lu}|(?:作者|撰文|审校)\s*[:：]\s*\p{L})/u;
@@ -21,7 +22,38 @@ const sameColumn = (a:Box,b:Box,width:number) => Math.abs(a.x-b.x) <= width*.09 
   (a.width !== undefined && b.width !== undefined && Math.min(endX(a),endX(b)) - Math.max(a.x,b.x) >= Math.min(a.width,b.width)*.4);
 
 export function isVisibleDocumentApp(app?:string) {
-  return paperBrowser(app) || reader.test(app ?? '');
+  return paperBrowser(app) || reader.test(app ?? '') || editor.test(app ?? '');
+}
+
+/** A native editor's filename is usable only when its own visible title control
+ * and document prose agree. No filesystem, accessibility tree or old frame. */
+function documentInEditor(window:WindowText,app:string,pageTitle:string,prose:Box[],bodySize:number):VisibleDocument|undefined {
+  if (!editor.test(app)) return;
+  const title = pageTitle.trim().replace(/\s+[-–—|]\s+(?:Microsoft Word|Word|Pages|LibreOffice(?: Writer)?|OpenOffice(?: Writer)?|WPS(?: Office| 文字)?|TextEdit|文本编辑)$/iu,'');
+  if (!validReadingDocument(title) || isPrivateVisibleText(title) ||
+      /^(?:untitled|document|未命名|文档)(?:\s*\d+)?(?:\.[a-z]+)?$/iu.test(title)) return;
+  const stem = title.replace(/\.(?:docx?|odt|rtf|pages|txt)$/iu,'');
+  const matches = (text:string) => [title,stem].some(name=>normalize(name)===normalize(text));
+  const labels = window.boxes.filter(b=>matches(b.text) && b.y < window.height*.18);
+  if (labels.length !== 1) return;
+  const label = labels[0];
+  // Two visible document titles indicate an attachment/file list or split view.
+  if (window.boxes.some(b=>b!==label && /\.(?:docx?|odt|rtf|pages|txt)$/iu.test(b.text) && !matches(b.text))) return;
+  const position = documentFromText(title,false,window)?.position;
+  const heading = window.boxes.find(b=>matches(b.text) && b.y > window.height*.18 && b.height >= bodySize*1.25);
+  if (!position && !heading) return;
+  const body = prose.filter(b=>b.y > (heading?.y ?? window.height*.18) + (heading?.height ?? 0) &&
+    b.x > window.width*.12 && endX(b) < window.width*.94 && (b.width ?? 0) > window.width*.25);
+  const first = body[0];
+  if (!first) return;
+  const column = window.boxes.filter(b=>sameColumn(first,b,window.width));
+  if (excludesDocument(column,bodySize)) return;
+  const chapter = column.filter(b=>b.y < first.y && b.y > window.height*.18 &&
+    b.height >= bodySize*1.08 && section.test(b.text) && validReadingSection(b.text)).at(-1);
+  const start = chapter ?? heading ?? {...first,y:first.y-first.height*1.5};
+  const passages = verifiedPassages({...window,boxes:column},start,body);
+  if (passages.length < 2) return;
+  return {title,...(position ? {position} : {}),...(chapter ? {section:chapter.text} : {}),passages};
 }
 
 function titleLine(b:Box) {
@@ -82,7 +114,7 @@ function documentInViewer(window:WindowText,prose:Box[],bodySize:number): Visibl
 
 /** Infer only the document visible in these pixels. A headline needs a document
  * landmark and independently readable prose in the same column. No cross-frame state. */
-export function visibleDocumentFromText(input: WindowText, app?: string): VisibleDocument | undefined {
+export function visibleDocumentFromText(input: WindowText, app?: string, pageTitle = ''): VisibleDocument | undefined {
   if (!isVisibleDocumentApp(app)) return;
   const {width,height} = input;
   const boxes = input.boxes.filter(b => typeof b.text === 'string' && b.text.trim() &&
@@ -93,6 +125,8 @@ export function visibleDocumentFromText(input: WindowText, app?: string): Visibl
   if (prose.length < 2) return;
   const heights = prose.map(b => b.height).sort((a,b) => a-b);
   const bodySize = heights[Math.floor((heights.length-1)/2)];
+  const native = app && documentInEditor({width,height,boxes},app,pageTitle,prose,bodySize);
+  if (native) return native;
   const viewer = documentInViewer({width,height,boxes},prose,bodySize);
   if (viewer) return viewer;
   // Contributor grids can OCR taller than the title. Parallel name columns

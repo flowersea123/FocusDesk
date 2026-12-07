@@ -1,0 +1,397 @@
+[
+  {
+    "id": "HG01",
+    "rows": [
+      {
+        "source": "阅读器",
+        "title": "苔毯保水曲线",
+        "context": "苔毯保水曲线将失水测量分为两个时段。",
+        "basis": "material"
+      },
+      {
+        "source": "笔记",
+        "title": "测量安排",
+        "context": "苔毯保水曲线记录了不同样方的失水速率。",
+        "basis": "visible-content"
+      },
+      {
+        "source": "对话",
+        "title": "展馆开放时间",
+        "context": "提问 苔毯保水曲线为什么分两次测量？ · 答复 两个时段的失水速率不同。",
+        "basis": "ai-turn"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          2,
+          3
+        ],
+        "names": [
+          "苔毯",
+          "保水曲线"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG02",
+    "rows": [
+      {
+        "source": "资料站",
+        "title": "里瓦拓印手册",
+        "context": "里瓦拓印手册讲的是纸张润湿。",
+        "basis": "material"
+      },
+      {
+        "source": "检索台",
+        "title": "里瓦票据手册",
+        "context": "里瓦票据手册列出报销凭证的要求。",
+        "basis": "material"
+      },
+      {
+        "source": "便笺",
+        "title": "纸张水分",
+        "context": "里瓦拓印手册要求均匀润湿纸张。",
+        "basis": "visible-content"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          3
+        ],
+        "names": [
+          "拓印",
+          "纸张润湿"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG03",
+    "rows": [
+      {
+        "source": "浏览器",
+        "title": "北墙裂纹复查单 QL-26",
+        "context": "北墙裂纹复查单 QL-26 要附一张旧裂纹照片。",
+        "basis": "material"
+      },
+      {
+        "source": "校务",
+        "title": "秋季摄影报名",
+        "context": "摄影社的报名表列出秋季活动的时间。",
+        "basis": "material"
+      },
+      {
+        "source": "邮箱",
+        "title": "复查附件",
+        "context": "北墙裂纹复查单 QL-26 的邮件仍在索取旧照片。",
+        "basis": "visible-content"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          3
+        ],
+        "names": [
+          "北墙裂纹",
+          "QL-26",
+          "QL26"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG04",
+    "rows": [
+      {
+        "source": "阅读器",
+        "title": "实验结果",
+        "context": "本文测量了白桦树皮的湿度与卷曲程度。",
+        "basis": "visible-content"
+      },
+      {
+        "source": "资料库",
+        "title": "实验结果",
+        "context": "本文测量了玻璃轴承在不同载荷下的噪声。",
+        "basis": "visible-content"
+      }
+    ],
+    "groups": []
+  },
+  {
+    "id": "HG05",
+    "rows": [
+      {
+        "source": "对话",
+        "title": "旧的灯光布置",
+        "context": "提问 怎样标注织机梭口的角度？ · 答复 可以参照梭口量规。",
+        "basis": "ai-turn",
+        "conversation": "thread-l"
+      },
+      {
+        "source": "笔记",
+        "title": "织机梭口量规",
+        "context": "织机梭口的角度需要沿量规的基准边读取。",
+        "basis": "visible-content"
+      },
+      {
+        "source": "对话",
+        "title": "旧的灯光布置",
+        "context": "提问 下周末怎么预约木刻工坊的座位？ · 答复 需要看木刻工坊的预约表。",
+        "basis": "ai-turn",
+        "conversation": "thread-l"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          2
+        ],
+        "names": [
+          "织机梭口",
+          "梭口",
+          "梭口量规"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG06",
+    "rows": [
+      {
+        "source": "浏览器",
+        "title": "查询记录",
+        "context": "可见三条折叠的搜索记录，内容均未展开。"
+      },
+      {
+        "source": "编辑器",
+        "title": "工作区",
+        "context": "只取得未变化的窗口名称，没有正文。"
+      },
+      {
+        "source": "桌面",
+        "title": "快速切换",
+        "context": "系统显示可切换的应用图标。"
+      }
+    ],
+    "groups": []
+  },
+  {
+    "id": "HG07",
+    "rows": [
+      {
+        "source": "PDF",
+        "title": "茶树冻斑图谱",
+        "context": "茶树冻斑图谱列出霜后斑点的形状。",
+        "basis": "material"
+      },
+      {
+        "source": "PDF",
+        "title": "索桥缆索检修",
+        "context": "索桥缆索检修分成外观检查和张力测量。",
+        "basis": "material"
+      },
+      {
+        "source": "问答",
+        "title": "技术讨论",
+        "context": "提问 茶树冻斑图谱怎样区分不同斑点？ · 答复 比较霜后边界。",
+        "basis": "ai-turn"
+      },
+      {
+        "source": "便笺",
+        "title": "张力复核",
+        "context": "索桥缆索检修时需要抄录张力读数。",
+        "basis": "visible-content"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          3
+        ],
+        "names": [
+          "茶树",
+          "冻斑"
+        ]
+      },
+      {
+        "members": [
+          2,
+          4
+        ],
+        "names": [
+          "索桥",
+          "缆索"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG08",
+    "rows": [
+      {
+        "source": "设计台",
+        "title": "看板示例文案",
+        "context": "提问 给通知模板举个例，假设通知写“矮塔检修”。 · 答复 将此处作为提示标题即可。",
+        "basis": "ai-turn"
+      },
+      {
+        "source": "工单台",
+        "title": "矮塔检修",
+        "context": "矮塔检修的正式工单显示待安排吊车。",
+        "basis": "material"
+      }
+    ],
+    "groups": []
+  },
+  {
+    "id": "HG09",
+    "rows": [
+      {
+        "source": "资料架",
+        "title": "Moonseed Wax Register",
+        "context": "Moonseed Wax Register compares wax thickness after cooling.",
+        "basis": "material"
+      },
+      {
+        "source": "笔记",
+        "title": "蜡层厚度",
+        "context": "Moonseed Wax Register 的蜡层厚度在冷却后测量。",
+        "basis": "visible-content"
+      },
+      {
+        "source": "浏览器",
+        "title": "蜡笔盒折纸",
+        "context": "折叠纸盒可收纳儿童蜡笔。",
+        "basis": "material"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          2
+        ],
+        "names": [
+          "moonseed",
+          "蜡层厚度"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG10",
+    "rows": [
+      {
+        "source": "邮件",
+        "title": "星板维护",
+        "context": "东站星板维护属于东站验收台账。",
+        "basis": "material",
+        "taskId": "east",
+        "manual": true
+      },
+      {
+        "source": "笔记",
+        "title": "星板维护",
+        "context": "西站星板维护属于西站验收台账。",
+        "basis": "visible-content",
+        "taskId": "west",
+        "manual": true
+      }
+    ],
+    "groups": []
+  },
+  {
+    "id": "HG11",
+    "rows": [
+      {
+        "source": "数据台",
+        "title": "地磁峰间距",
+        "context": "地磁峰间距的样本表列出南坡与北坡的读数。",
+        "basis": "material"
+      },
+      {
+        "source": "数据台",
+        "title": "地磁样本总览",
+        "context": "这个页面只有数据台导航和“最近表格”，无法判断打开了哪张表。"
+      },
+      {
+        "source": "问答",
+        "title": "新问题",
+        "context": "提问 地磁峰间距为什么要按南坡和北坡拆开？ · 答复 两个坡面的背景读数不同。",
+        "basis": "ai-turn"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          3
+        ],
+        "names": [
+          "地磁",
+          "峰间距"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "HG12",
+    "rows": [
+      {
+        "source": "邮箱",
+        "title": "白炭包装换标",
+        "context": "白炭包装换标需要确认袋上的批次号。",
+        "basis": "material"
+      },
+      {
+        "source": "排期表",
+        "title": "木版年画讲座",
+        "context": "木版年画讲座的报名时段列在排期表。",
+        "basis": "material"
+      },
+      {
+        "source": "登记台",
+        "title": "袋面批次核验",
+        "context": "白炭包装换标仍在等待核对袋面批次号。",
+        "basis": "visible-content"
+      },
+      {
+        "source": "对话",
+        "title": "讲座",
+        "context": "提问 木版年画讲座的报名时段在哪一栏？ · 答复 查看排期表中开放登记的一栏。",
+        "basis": "ai-turn"
+      }
+    ],
+    "groups": [
+      {
+        "members": [
+          1,
+          3
+        ],
+        "names": [
+          "白炭",
+          "包装换标"
+        ]
+      },
+      {
+        "members": [
+          2,
+          4
+        ],
+        "names": [
+          "木版年画",
+          "年画讲座"
+        ]
+      }
+    ]
+  }
+]

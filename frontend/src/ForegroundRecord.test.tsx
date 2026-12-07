@@ -59,6 +59,15 @@ test('the navigation indicator distinguishes a stopped recorder, limited capture
   disconnected = false;
   snapshot = {...live,captureHealth:{kind:'content',since:live.sessionStartedAt!,lastContentAt:live.sessionStartedAt}};
   await refresh();
+  expect(badge).toHaveTextContent('等待首条屏幕记录');
+  expect(badge).not.toHaveAttribute('data-tone','live');
+  snapshot = {...snapshot,captureHealth:{...snapshot.captureHealth!,frameArea:'edge'}};
+  await refresh();
+  expect(badge).toHaveTextContent('只截到窗口边缘');
+  expect(badge).toHaveAttribute('data-tone','warning');
+  snapshot = {...snapshot,savedCount:1,lastSavedAt:live.sessionStartedAt,observedAt:live.sessionStartedAt,
+    captureHealth:{...snapshot.captureHealth!,frameArea:'crop'}};
+  await refresh();
   expect(badge).toHaveTextContent('屏幕记录中');
   expect(badge).toHaveAttribute('data-tone','live');
 });
@@ -445,4 +454,11 @@ test('opens current AI evidence even when the task snapshot date is old, but nev
   await act(async()=>fireEvent(window,new Event('focus')));
   expect(document.querySelector('.desk-date time')).toHaveAttribute('datetime','2026-12-02');
   expect(tasks).toEqual(original);
+});
+
+test('shows pending storage as a warning with zero saved records and keeps the normal capture indicator clear',async()=>{
+  const message='1 条原始记录留在内存待写，尚未计为已保存。';
+  vi.stubGlobal('fetch',async()=>Response.json({...live,pendingWrites:1,message,captureHealth:{kind:'content',app:'Fixture Editor',since:live.sessionStartedAt,lastContentAt:live.sessionStartedAt}}));
+  function Pending(){const recorder=useForegroundRecorder(true,onRecordsChanged);return <><RecorderIndicator recorder={recorder} onInspect={()=>{}}/><RecorderStatusLine recorder={recorder} timezone="UTC"/><RecorderFeedback recorder={recorder}/></>;}
+  render(<Pending/>);await flush();expect(screen.getByRole('button',{name:'记录待写入，查看记录控制'})).toHaveAttribute('data-tone','warning');expect(screen.getByText('本次已存画面/阅读记录 0 条')).toBeVisible();expect(screen.getByText(message)).toBeVisible();expect(screen.queryByRole('button',{name:'屏幕记录中，查看记录控制'})).not.toBeInTheDocument();
 });

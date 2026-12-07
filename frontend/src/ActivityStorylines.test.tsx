@@ -179,6 +179,21 @@ it('keeps meaningful window titles on the default page as deduplicated expandabl
   expect(region.querySelector('.activity-track')).toBeNull();
 });
 
+it('keeps weak source quotations in the detail drawer without drawing a work block',()=>{
+  const item=goal('weak-frame','Gemini 画面摘录',[['12:05','画面摘录','Gemini']]);
+  item.evidenceKind='screen-text';
+  item.segments[0].evidence[0].excerptLines=['采样间距随水深变化。','两个测站分别记录流量。'];
+  render(<ActivityStorylines storylines={{goals:[item],unknownCount:0}} timezone="UTC"/>);
+  const drawer=screen.getByLabelText('画面原文摘录');
+  expect(within(drawer).getByText('采样间距随水深变化。')).not.toBeVisible();
+  fireEvent.click(within(drawer).getByText('画面原文摘录（1）'));
+  fireEvent.click(within(drawer).getByText('查看逐字原文'));
+  expect(within(drawer).getByText('采样间距随水深变化。')).toBeVisible();
+  expect(within(drawer).getByText('两个测站分别记录流量。')).toBeVisible();
+  expect(within(drawer).getByText('12:05')).toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+});
+
 it('keeps verified summaries readable while folding raw questions and replies behind role-specific controls',async()=>{
   const chat=goal('raw-chat','核对合成交接清单',[
     ['01:00','提问摘录「请逐项检查合成清单，不要发送。」；结果待确认'],
@@ -222,4 +237,152 @@ it('retains separate question and reply controls for legacy evidence that combin
   expect(within(card).getByText('提问摘录「请核对合成编号。」')).not.toBeVisible();
   await userEvent.setup().click(within(card).getByText('查看答复原文'));
   expect(within(card).getByText('答复摘录「编号尚未核实。」')).toBeVisible();
+});
+
+it('shows an attested article excerpt in the real default timeline without inventing progress or duration',()=>{
+  const title='Riverbank soil survey';
+  const passage='Farmers measured soil moisture after the river returned to its banks.';
+  const article=goal('article','查看《'+title+'》',[
+    ['01:00','查看《'+title+'》 · 正文提到“'+passage+'”','Google Chrome'],
+  ]);
+  article.segments[0].evidence[0].basis='observed-material';
+  const legacy=goal('legacy','查看《Unverified legacy article》',[['01:01','查看《Unverified legacy article》','Google Chrome']]);
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[article,legacy],unknownCount:0}}}/>);
+  expect(screen.getByRole('region',{name:'按目标整理的活动'})).toBeVisible();
+  const card=screen.getByRole('article',{name:'看过《'+title+'》'});
+  expect(within(card).getByText('看过《'+title+'》 · 正文提到“'+passage+'”')).toBeVisible();
+  expect(within(card).getByText('Google Chrome')).toBeVisible();
+  expect(within(card).getByText('09:00')).toHaveAttribute('datetime',at('01:00'));
+  expect(within(card).getByText('记录到 1 次查看；页码、章节和专注时长未知。')).toBeVisible();
+  expect(screen.queryByRole('article',{name:/Unverified legacy article/})).toBeNull();
+  expect(within(card).queryByLabelText('有据记录时段')).toBeNull();
+});
+
+it('renders a new structured nested material title and exact quote even after caption translation',()=>{
+  const title='Review of 《Chapter One》';
+  const excerpt='The shoreline measurements remained stable during the later field survey.';
+  const article=goal('nested','查看《'+title+'》',[['01:00','Document viewed: '+title,'Google Chrome']]);
+  article.segments[0].evidence[0].basis='observed-material';
+  article.segments[0].evidence[0].material={title,excerpt};
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[article],unknownCount:0}}}/>);
+  const card=screen.getByRole('article',{name:'看过《'+title+'》'});
+  expect(within(card).getByText('看过《'+title+'》 · 正文提到“'+excerpt+'”')).toBeVisible();
+  expect(within(card).queryByText('Document viewed: '+title)).toBeNull();
+  expect(within(card).getByText('Google Chrome')).toBeVisible();
+  expect(within(card).getByText('记录到 1 次查看；页码、章节和专注时长未知。')).toBeVisible();
+  expect(within(card).queryByLabelText('有据记录时段')).toBeNull();
+});
+
+it('shows one continuous Gemini foreground period with zero body in the normal default timeline, without a work card',()=>{
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[],unknownCount:0},
+    appSessions:[{appName:'Gemini',from:at('01:00'),to:at('02:00'),seconds:3600}]}}/>);
+  const coverage=screen.getByRole('region',{name:'前台与记录空缺'});
+  expect(within(coverage).getByText('Gemini 位于前台')).toBeVisible();
+  expect(within(coverage).getByText('09:00–10:00')).toBeVisible();
+  expect(within(coverage).getByText('仅有应用前台记录，暂无正文摘录。')).toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+});
+
+it('folds short coverage runs instead of filling the default timeline with small blocks',()=>{
+  const start=Date.parse(at('01:00'));
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[],unknownCount:0},
+    appSessions:Array.from({length:30},(_,i)=>({appName:i%2?'Gemini':'Editor',from:new Date(start+i*20000).toISOString(),to:new Date(start+(i+1)*20000).toISOString(),seconds:20}))}}/>);
+  const coverage=screen.getByRole('region',{name:'前台与记录空缺'});
+  expect(within(coverage).getByText('30 段短时前台或记录空缺')).toBeVisible();
+  for(const row of within(coverage).getAllByText('Gemini 位于前台'))expect(row).not.toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+});
+
+it('shows a verified caption once in the visible foreground period while leaving real task cards primary',()=>{
+  const titled={...review,observations:[{id:'caption',at:at('01:20'),source:'automatic' as const,appName:'Gemini',detailSource:'window-title' as const,
+    pageTitle:'Estuary sampling protocol',summary:'窗口题名。'}],appSessions:[{appName:'Gemini',from:at('01:00'),to:at('02:00'),seconds:3600}],
+    storylines:{goals:[],unknownCount:0}};
+  render(<ActivityTimeline review={titled}/>);
+  const coverage=screen.getByRole('region',{name:'前台与记录空缺'});
+  expect(within(coverage).getByText(/窗口题名：Estuary sampling protocol/)).toBeVisible();
+  expect(within(coverage).getByText('仅有窗口题名，暂无正文摘录。')).toBeVisible();
+  expect(screen.queryByRole('article')).toBeNull();
+});
+
+it('shows literal informative rows and folds repeated source text while retaining later novel lines at their own clock',()=>{
+  const lines=['Next,','Sediment layers were measured beside the river.','Field transects were marked along the estuary.'];
+  const novel='Later measurements tracked the shoreline after rainfall.';
+  const weak=(id:string,time:string,excerptLines:string[])=>{
+    const item=goal(id,'Gemini 画面摘录',[[time,'画面摘录','Gemini']]);item.evidenceKind='screen-text';
+    Object.assign(item.segments[0].evidence[0],{excerptLines,excerptLabel:'画面摘录',excerptRepeatKey:'eligible-source'});return item;
+  };
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[weak('a','01:00',lines),weak('b','01:05',[...lines,novel])],unknownCount:0},
+    appSessions:[{appName:'Gemini',from:at('01:00'),to:at('01:10'),seconds:600}]}}/>);
+  const drawer=screen.getByLabelText('画面原文摘录');
+  expect(within(drawer).getByText('画面原文摘录（1）')).toBeVisible();
+  fireEvent.click(within(drawer).getByText('画面原文摘录（1）'));
+  fireEvent.click(within(drawer).getByText('查看逐字原文与各次记录'));
+  expect(screen.getAllByText('原文：'+lines.slice(1).join(' / '))[0]).toBeVisible();
+  expect(screen.getAllByText(novel)[0]).toBeVisible();expect(screen.getAllByText(novel)[0].parentElement).toHaveAttribute('data-evidence-id','b0');
+  expect(screen.getAllByText(novel)[0].parentElement).toHaveTextContent('09:05');
+  expect(screen.getAllByText(lines[1]).filter(el=>!el.closest('details details'))).toHaveLength(1);expect(screen.queryByRole('article')).toBeNull();
+});
+
+it('keeps a concrete weak object visible without turning it into a work card, and keeps foreground totals visible beside real work',()=>{
+  const weak=goal('object','Gemini 画面摘录',[['01:20','画面摘录','Gemini']]);weak.evidenceKind='screen-text';
+  Object.assign(weak.segments[0].evidence[0],{excerptLines:['Sediment layers were measured beside the river.'],excerptLabel:'本屏可见 · Sediment layers'});
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[paper,weak],unknownCount:0},
+    appSessions:[{appName:'Gemini',from:at('01:00'),to:at('02:00'),seconds:3600}]}}/>);
+  expect(screen.getByRole('article',{name:paper.title})).toBeVisible();
+  expect(screen.getByText(/前台与记录空缺 · 已记前台/)).toBeVisible();
+  expect(screen.getByText(/前台与记录空缺 · 已记前台/).parentElement).not.toHaveAttribute('open');
+  expect(screen.getByRole('region',{name:'最近在看什么'})).toBeVisible();
+  expect(within(screen.getByRole('region',{name:'最近在看什么'})).getByRole('heading',{name:'Sediment layers'})).toBeVisible();
+  const drawer=screen.getByLabelText('画面原文摘录');
+  expect(within(drawer).getByText('本屏可见 · Sediment layers')).not.toBeVisible();
+  fireEvent.click(within(drawer).getByText('画面原文摘录（1）'));
+  fireEvent.click(within(drawer).getByText('查看逐字原文'));
+  expect(within(drawer).getByText('Sediment layers were measured beside the river.')).toBeVisible();
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+});
+
+
+it('places three cited material previews before old work cards and folds the original excerpts',()=>{
+  const weak=(id:string,time:string,source:string,lines:string[])=>{
+    const item=goal(id,source+' 画面摘录',[[time,'画面摘录',source]]);item.evidenceKind='screen-text';
+    Object.assign(item.segments[0].evidence[0],{excerptLines:lines,excerptLabel:'画面摘录'});return item;
+  };
+  const plants=weak('plants','01:50','Tutor',['盐沼植被减缓波浪并保护岸线。','盐沼植被根系固定表层泥沙。']);
+  const software=weak('software','01:55','ChatGPT',['Capture Connector 的现有权限仍在设置面板中。','Capture Connector 的采集开关保持关闭。']);
+  const book=weak('book','01:45','Reader',['The material is titled 《Riverbank soil survey》.','The riverbank soil samples were measured after rainfall.']);
+  const excerptSubjects=[{title:'盐沼植被与岸线泥沙',evidenceIds:['plants0']},{title:'Capture Connector 权限',evidenceIds:['software0']},{title:'Riverbank soil survey',evidenceIds:['book0']}];
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[paper,plants,software,book],unknownCount:0},excerptSubjects}}/>);
+  const section=screen.getByRole('region',{name:'最近在看什么'});
+  expect(section.querySelectorAll(':scope > ol > li')).toHaveLength(3);
+  for(const subject of excerptSubjects)expect(within(section).getByRole('heading',{name:subject.title})).toBeVisible();
+  expect(section.compareDocumentPosition(screen.getByRole('article',{name:paper.title}))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(section).getByText('09:50:00')).toHaveAttribute('datetime',at('01:50'));
+  const drawer=screen.getByLabelText('画面原文摘录');expect(drawer).not.toHaveAttribute('open');
+  expect(within(drawer).getByText('盐沼植被减缓波浪并保护岸线。')).not.toBeVisible();
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+});
+
+it('uses only the recent hour for live previews and does not turn a helper recap into another-app reading',()=>{
+  const weak=(id:string,time:string,lines:string[])=>{
+    const item=goal(id,'画面摘录',[[time,'画面摘录','ChatGPT']]);item.evidenceKind='screen-text';
+    Object.assign(item.segments[0].evidence[0],{excerptLines:lines});return item;
+  };
+  const stale=weak('stale','00:59',['盐沼植被根系固定表层泥沙。','盐沼植被减缓波浪并保护岸线。']);
+  const recap=weak('recap','01:59',['你在Gemini看盐沼植被。','我会把那段材料整理好。']);
+  render(<ActivityStorylines storylines={{goals:[stale,recap],unknownCount:0}} timezone="UTC" date={date} now={Date.parse(at('02:00'))}
+    excerptSubjects={[{title:'盐沼植被',evidenceIds:['recap0']},{title:'旧材料',evidenceIds:['stale0']}]}/>);
+  expect(screen.queryByRole('region',{name:'最近在看什么'})).toBeNull();
+  expect(screen.getByText('画面原文摘录（2）')).toBeVisible();
+});
+
+it('quotes the relevant complete source tail without stitching a dangling previous row into it',()=>{
+  const weak=goal('tail','画面摘录',[['01:55','画面摘录','Tutor']]);weak.evidenceKind='screen-text';
+  const lines=['1. 题目并未说明单名用户的学习时长服从','的日均学习时长是否显著高于旧版。','【标准解答】','（1）抽样分布依据与期望、方差推导'];
+  weak.segments[0].evidence[0].excerptLines=lines;
+  render(<ActivityTimeline review={{...review,observations:[],storylines:{goals:[paper,weak],unknownCount:0},excerptSubjects:[{title:'学习时长',evidenceIds:['tail0']}]}}/>);
+  const recent=screen.getByRole('region',{name:'最近在看什么'});
+  expect(within(recent).getByRole('heading',{name:'日均学习时长'})).toBeVisible();
+  expect(within(recent).getByText(lines[1])).toBeVisible();
+  expect(within(recent).queryByText(lines[0])).toBeNull();
+  expect(recent).not.toHaveTextContent('单名用户的日均学习时长');
 });

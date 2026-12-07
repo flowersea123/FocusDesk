@@ -121,8 +121,15 @@ test('only opaque known ids; no arbitrary path, symlink, hardlink or oversized r
 test('timer expires data without polling and abort cleans private roots',async t=>{
   const lifetime=new AbortController();const {store,tempRoot}=await setup(t,{ttlMs:20,signal:lifetime.signal});
   const expired=await store.create({consent:true,packet});
-  await new Promise(resolve=>setTimeout(resolve,75));
-  await assert.rejects(stat(directory(expired)),{code:'ENOENT'});
+  // Expiry queues asynchronous removal; event-loop and filesystem load can outlast
+  // a fixed sleep. Observe only disk state, without a store read that could prune.
+  const deadline=performance.now()+5000;
+  for (;;) {
+    try {await stat(directory(expired));}
+    catch(error) {if(error?.code==='ENOENT')break;throw error;}
+    assert(performance.now()<deadline,'Expired handoff directory was not removed within 5 seconds.');
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
   await store.create({consent:true,packet});lifetime.abort();await store.close();
   assert.deepEqual(await readdir(tempRoot),[]);
 });

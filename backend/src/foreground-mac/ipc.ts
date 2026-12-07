@@ -1,5 +1,5 @@
 import { rulesForNativeCapture, validCaptureApp, type AppCaptureRule } from '../../../contracts/foreground-recorder.ts';
-import type { AppOnlySample, CaptureResult, ForegroundFrame } from '../foreground-recorder.ts';
+import { validCropGeometry, validNativeWindowTitle, type AppOnlySample, type CaptureEnd, type CaptureResult, type ForegroundFrame } from '../foreground-recorder.ts';
 export type { ForegroundFrame } from '../foreground-recorder.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, chmod, writeFile, rm } from 'node:fs/promises';
@@ -11,7 +11,7 @@ export interface ForegroundCapture {
   capture(signal?: AbortSignal, rules?: readonly AppCaptureRule[]): Promise<CaptureResult>;
   close(): Promise<void>;
 }
-export interface ForegroundOptions { signal?: AbortSignal; onStop?: (message: string) => void }
+export interface ForegroundOptions { signal?: AbortSignal; onStop?: (message: string, cause?: CaptureEnd) => void; metadataOnly?:boolean }
 export class ForegroundError extends Error {
   code: string;
   constructor(code: string, message: string) { super(message); this.code = code; }
@@ -23,9 +23,14 @@ const maxLine = 1_405_000;
 function validSample(value: NativeSample): boolean {
   if (!value || !validCaptureApp(value.app)) return false;
   if ('kind' in value) return value.kind === 'app-only' && (value.reason === 'policy' || value.reason === 'obscured') &&
-    Object.keys(value).every(key => ['kind','reason','app'].includes(key));
-  if (Object.keys(value).some(key => !['app','image','pageKey','pageTitle','partial'].includes(key)) ||
+    Object.keys(value).every(key => ['kind','reason','app','windowTitle','pageKey'].includes(key)) &&
+    (value.windowTitle===undefined && value.pageKey===undefined || value.reason==='obscured' &&
+      validNativeWindowTitle(value.windowTitle) && typeof value.pageKey==='string' && /^[0-9a-f]{64}$/.test(value.pageKey));
+  if (Object.keys(value).some(key => !['app','image','pageKey','pageTitle','windowTitle','partial','crop','sourceScope'].includes(key)) ||
+      (value.sourceScope!==undefined && (value.sourceScope!=='visible-desktop' || !value.partial || !validCropGeometry(value.crop) || value.windowTitle!==undefined)) ||
+      (value.windowTitle!==undefined && !validNativeWindowTitle(value.windowTitle)) ||
       (value.partial !== undefined && (value.partial !== true || value.pageTitle !== undefined)) ||
+      ('crop' in value && (value.partial !== true || !validCropGeometry(value.crop))) ||
       !/^[0-9a-f]{64}$/.test(value.pageKey) ||
       (value.pageTitle !== undefined && (typeof value.pageTitle !== 'string' || [...value.pageTitle].length > 160)) ||
       typeof value.image !== 'string' || !value.image.startsWith('data:image/jpeg;base64,') || value.image.length > maxLine) return false;
@@ -54,7 +59,7 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => { void finish(canceled(), false); };
 
-  function finish(error: Error, notify: boolean): Promise<void> {
+  function finish(error: Error, cause: CaptureEnd | false): Promise<void> {
     if (closed) return closed;
     const done = Promise.withResolvers<void>(); closed = done.promise;
     clearTimeout(startupTimer);
@@ -63,7 +68,7 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
     for (const socket of connections) socket.destroy();
     if (server.listening) server.close();
     void rm(directory, { recursive: true, force: true }).then(done.resolve, done.reject);
-    if (started && notify) { try { onStop?.(error.message); } catch { /* The native helper still closes. */ } }
+    if (started && cause) { try { onStop?.(error.message, cause); } catch { /* The native helper still closes. */ } }
     return closed;
   }
   function failure(message: string) { return new ForegroundError('HELPER_DISCONNECTED', message); }
@@ -85,14 +90,15 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
           const token = typeof message?.secret === 'string' ? Buffer.from(message.secret) : Buffer.alloc(0);
           if (message?.event !== 'hello' || token.length !== secret.length || !timingSafeEqual(token, Buffer.from(secret))) { socket.destroy(); return; }
           peer = socket; socket.setTimeout(0); server.close();
-          socket.write(jsonLine({ op: 'begin' }));
+          // Older helpers ignore the optional flag and keep their original pixel-only protocol.
+          socket.write(jsonLine(options.metadataOnly ? {op:'begin-metadata'} : {op:'begin',windowMetadata:true}));
         } else if (socket !== peer) { socket.destroy(); return; }
         else if (message?.event === 'ready' && !started) { started = true; clearTimeout(startupTimer); ready.resolve(); }
         else if (message?.event === 'stopped' || message?.event === 'error') {
           const error = new ForegroundError(String(message.code ?? 'STOPPED'), String(message.message ?? '前台记录已停止。'));
-          void finish(error, true); return;
+          void finish(error, message.event === 'stopped' ? 'user' : 'error'); return;
         } else if (message?.event === 'frame' && started && pending && pending.id === message.id) {
-          if (message.frame !== null && !validSample(message.frame)) { void finish(failure('采集助手返回了无效的窗口画面。'), true); return; }
+          if (message.frame !== null && !validSample(message.frame)) { void finish(failure('采集助手返回了无效的窗口画面。'), 'error'); return; }
           pending.resolve(message.frame); pending = undefined;
         }
       }
@@ -100,10 +106,10 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
     socket.on('error', () => socket.destroy());
     socket.on('close', () => {
       connections.delete(socket);
-      if (peer === socket) void finish(failure('采集助手已退出，前台记录已停止。'), true);
+      if (peer === socket) void finish(failure('采集助手连接已断开。'), 'disconnected');
     });
   });
-  server.on('error', () => { void finish(failure('本机采集连接未能建立，请重试。'), true); });
+  server.on('error', () => { void finish(failure('本机采集连接未能建立，请重试。'), 'error'); });
   try {
     await chmod(directory, 0o700);
     await writeFile(join(directory, 'secret'), secret, {mode: 0o600, flag: 'wx'});
@@ -138,7 +144,7 @@ export async function connectForegroundHelper(options: ForegroundOptions, launch
         result.resolve({kind:'unavailable',reason:'window-timeout'});
       }, frameTimeoutMs);
       frameSignal?.addEventListener('abort', cancelFrame, {once:true});
-      peer.write(jsonLine({op:'capture', id:ticket, rules:rulesForNativeCapture(rules)}));
+      peer.write(jsonLine({op:'capture', id:ticket, rules:rulesForNativeCapture(rules), ...(!options.metadataOnly ? {allowVisibleDesktop:true} : {})}));
       try { return await result.promise; }
       finally { clearTimeout(timer); frameSignal?.removeEventListener('abort', cancelFrame); }
     },

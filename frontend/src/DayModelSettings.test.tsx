@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import {afterEach,expect,it,vi} from 'vitest';
 import {DEFAULT_DAY_MODEL_PROFILES,type DayModelSettings as Settings} from '../../contracts/day-model-provider';
 import DayAssistant from './DayAssistant';
-import DayModelSettings,{modelConversationKey} from './DayModelSettings';
+import DayModelSettings,{modelConversationKey,modelReady,modelRecipient} from './DayModelSettings';
 
 const initial:Settings={revision:'r1',selected:'codex',profiles:DEFAULT_DAY_MODEL_PROFILES.map(p=>({...p}))};
 function response(value:unknown,status=200) {return {ok:status>=200&&status<300,status,json:async()=>value};}
@@ -76,4 +76,38 @@ it('isolates history keys by date, provider, connection, endpoint and model',()=
   for (const changes of [{provider:'anthropic' as const},{id:'gemini-2'},{baseUrl:'https://other.example'},{model:'different'}]) expect(modelConversationKey('2026-12-01',{...original,...changes})).not.toBe(key);
   expect(modelConversationKey('2026-12-02',original)).not.toBe(key);
   expect(modelConversationKey('2026-12-01',{...original,label:'Renamed'})).toBe(key);
+});
+
+it('preserves unsaved settings until the user explicitly abandons them',async()=>{
+  const back=vi.fn();render(<DayModelSettings settings={{...initial,selected:'gemini'}} onRefresh={async()=>{}} onFailure={()=>{}} onBack={back}/>);
+  const user=userEvent.setup();fireEvent.change(screen.getByRole('textbox',{name:'连接名称'}),{target:{value:'Work account'}});
+  fireEvent.change(screen.getByLabelText('API 密钥'),{target:{value:'synthetic-unsaved'}});
+  await user.click(screen.getByRole('button',{name:'返回对话'}));expect(back).not.toHaveBeenCalled();expect(screen.getByRole('alert')).toHaveTextContent('尚未保存');
+  await user.click(screen.getByRole('button',{name:'继续编辑'}));expect(screen.getByLabelText('API 密钥')).toHaveValue('synthetic-unsaved');
+  await user.click(screen.getByRole('button',{name:'返回对话'}));await user.click(screen.getByRole('button',{name:'放弃修改并返回'}));expect(back).toHaveBeenCalledOnce();
+});
+
+it('keeps anonymous loopback connections ready and distinguishes gateway project paths',()=>{
+  const profile=initial.profiles[3];
+  for (const host of ['localhost','127.0.0.1','127.0.0.2','[::1]']) expect(modelReady({...profile,baseUrl:'http://'+host+':1234/v1'})).toBe(true);
+  expect(modelReady({...profile,baseUrl:'https://api.openai.com/v1'})).toBe(false);
+  expect(modelRecipient({...profile,baseUrl:'https://gateway.example/project-A/v1'})).toContain('/project-A/v1');
+  expect(modelRecipient({...profile,baseUrl:'https://gateway.example/project-B/v1'})).toContain('/project-B/v1');
+});
+
+it('allows keyless custom HTTPS services and requires keys only for known official destinations',()=>{
+  for (const profile of initial.profiles.filter(p=>p.provider!=='codex')) expect(modelReady(profile)).toBe(false);
+  expect(modelReady({...initial.profiles[3],baseUrl:'https://anonymous.fixture.test/v1'})).toBe(true);
+  expect(modelReady({...initial.profiles[3],baseUrl:'not-an-address'})).toBe(false);
+});
+
+it('keeps unsaved edits on a newer settings read and requires explicit abandonment before editing another connection',async()=>{
+  const props={onRefresh:async()=>{},onFailure:()=>{},onBack:()=>{}};
+  const {rerender}=render(<DayModelSettings {...props} settings={{...initial,selected:'gemini'}}/>);
+  fireEvent.change(screen.getByRole('textbox',{name:'连接名称'}),{target:{value:'Unsaved project'}});fireEvent.change(screen.getByLabelText('API 密钥'),{target:{value:'unsaved-key'}});
+  rerender(<DayModelSettings {...props} settings={{...initial,revision:'r2',selected:'anthropic'}}/>);
+  expect(screen.getByRole('textbox',{name:'连接名称'})).toHaveValue('Unsaved project');expect(screen.getByLabelText('API 密钥')).toHaveValue('unsaved-key');
+  const user=userEvent.setup();await user.click(screen.getByRole('button',{name:'编辑 Claude'}));expect(screen.getByRole('alert')).toHaveTextContent('切换会放弃');expect(screen.getByLabelText('API 密钥')).toHaveValue('unsaved-key');
+  await user.click(screen.getByRole('button',{name:'继续编辑当前连接'}));expect(screen.getByRole('textbox',{name:'连接名称'})).toHaveValue('Unsaved project');
+  await user.click(screen.getByRole('button',{name:'编辑 Claude'}));await user.click(screen.getByRole('button',{name:'放弃修改并切换'}));expect(screen.getByRole('textbox',{name:'连接名称'})).toHaveValue('Claude');
 });

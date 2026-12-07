@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as flush } from 'node:timers/promises';
-import { createStorylineSemantics } from '../src/storyline-semantics.ts';
+import { buildStorylineModelRequest, createStorylineSemantics } from '../src/storyline-semantics.ts';
 
 const start = Date.parse('2026-01-14T03:00:00Z');
 function row(id,minute,context,options = {}) {
@@ -175,4 +175,22 @@ test('a grounded two-source semantic paraphrase may share no literal object word
   const rows=[row('soil',0,'温室兰花的根区传感器提示偏干。'),row('water',2,'给刚才那一盆补了一壶水。')];
   const project=createStorylineSemantics({fetcher:async()=>reply([{title:'检查兰花的补水需求',members:[1,2]}])});
   project(rows);await flush();assert.deepEqual(project(rows),[{title:'检查兰花的补水需求',evidenceIds:['soil','water']}]);
+});
+
+test('same-visit sections and a single multi-line visible fact can be named through the real local request path',async()=>{
+  for(const count of [1,3]) {
+    const records=Array.from({length:count},(_,i)=>row('screen'+i,i,'画面显示能量转换原理 · 比较能量输入和输出 · 图示能量损耗',
+      {anchor:'visit:opaque-private-hint',basis:'visible-content',title:'能量转换原理'}));
+    let request;
+    const semantics=createStorylineSemantics({fetcher:async(_,options)=>{
+      request=JSON.parse(options.body);
+      return reply([{title:'查看能量转换原理',members:records.map((_,i)=>i+1)}]);
+    }});
+    assert.deepEqual(semantics(records),[]);await flush();
+    assert.deepEqual(semantics(records),[{title:'查看能量转换原理',evidenceIds:records.map(r=>r.id)}]);
+    assert.deepEqual(request,buildStorylineModelRequest(records,request.model));
+    assert.equal(request.response_format.json_schema.name,'storyline_groups');
+    assert.ok(JSON.parse(request.messages[1].content).every(r=>r.kind==='visible-content'));
+    assert.doesNotMatch(request.messages[1].content,/opaque-private-hint|screen0/);
+  }
 });

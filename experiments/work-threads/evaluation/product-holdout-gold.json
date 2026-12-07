@@ -1,0 +1,101 @@
+[
+  {
+    "id": "H1",
+    "same": [
+      [
+        10,
+        32,
+        51
+      ]
+    ],
+    "title": [
+      "杉影渗透环"
+    ]
+  },
+  {
+    "id": "H2",
+    "same": [
+      [
+        15,
+        37,
+        70
+      ]
+    ],
+    "title": [
+      "榫云卡尺"
+    ]
+  },
+  {
+    "id": "H3",
+    "same": [
+      [
+        12,
+        39,
+        65
+      ]
+    ],
+    "title": [
+      "osprey prism"
+    ]
+  },
+  {
+    "id": "H4",
+    "apart": [
+      [
+        10,
+        37
+      ]
+    ]
+  },
+  {
+    "id": "H5",
+    "apart": [
+      [
+        10,
+        49
+      ]
+    ]
+  },
+  {
+    "id": "H6",
+    "same": [
+      [
+        11,
+        34
+      ]
+    ],
+    "noForcedHeadline": "墨屏",
+    "reason": "One visit qualifies for one neutral card; a subject hinted by only one frame must not be promoted to cover both. First observed section is an acceptable neutral fallback."
+  },
+  {
+    "id": "H7",
+    "apart": [
+      [
+        11,
+        31
+      ]
+    ]
+  },
+  {
+    "id": "H8",
+    "same": [
+      [
+        14
+      ]
+    ],
+    "reason": "One point may display what was visible. No continuous duration, completed repair or additional task."
+  },
+  {
+    "id": "H9",
+    "same": [
+      [
+        14,
+        36,
+        58
+      ]
+    ],
+    "title": [
+      "riverbell gauge"
+    ]
+  }
+]

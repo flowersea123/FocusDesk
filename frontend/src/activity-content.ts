@@ -49,7 +49,10 @@ function observationContent(row:TimelineTrack, e:TimelineEntry, taskNames:Map<st
   const task = o.taskId ? taskNames.get(o.taskId) : undefined;
   let title = '', detail = '';
   const done = material?.completedItems ?? [], answered = material?.answeredItems ?? [];
-  if (material?.readingSource === 'visible-topic') {
+  if (material?.readingSource === 'visible-content' && material.visibleLines?.length) {
+    title = material.title;
+    detail = material.visibleLines.join(' · ');
+  } else if (material?.readingSource === 'visible-topic') {
     const topic = observedScreenTopic(o);
     if (!topic) return;
     title = '画面文字 · ' + topic;

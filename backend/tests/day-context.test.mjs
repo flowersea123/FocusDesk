@@ -223,3 +223,102 @@ test('topic directory ranks sourced content and exposes one chronological citati
   assert.equal(strong.firstObservedAt,utc('08:05'));assert.equal(strong.lastObservedAt,utc('10:06'));
   assert.ok(all.some(row=>row.kind==='ai-run'));
 });
+
+test('the timeline and the assistant carry the observed lines, keeping an unassigned screen distinct from a task', () => {
+  const title = 'Tidal Basin Profiles';
+  const visibleLines = ['Surface salinity varies over the spring tide.','Density increases below the transition layer.'];
+  const tasks = [task('basin',title)];
+  const observation = {id:'basin-window',at:at('09:02'),source:'automatic',appName:'Viewer',summary:'画面显示材料。',
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title,visibleLines}};
+  const review = base({observations:[observation]});
+  review.storylines = buildActivityStorylines(review,tasks);
+  const [goal] = review.storylines.goals;
+  assert.ok(goal && !goal.taskId && goal.evidenceKind !== 'screen-text');
+  for (const line of visibleLines) assert.ok(JSON.stringify(goal).includes(line));
+  const body = rows(buildDayContext(review,tasks)).find(row=>row.kind==='screen-observation');
+  assert.equal(body.text,['记录主题 · '+title,...visibleLines].join('\n'));
+  assert.equal(body.taskId,undefined);
+  const corrected = {...observation,taskId:'basin',attribution:{manual:true}};
+  assert.equal(buildActivityStorylines(base({observations:[corrected]}),tasks).goals[0].taskId,'basin');
+});
+
+test('a clipped legacy sentence remains a citable screen excerpt and never becomes a task or main goal',()=>{
+  const title='的潮汐观测，直到下一个采样时刻';
+  const visibleLines=['表面盐度在两个测站之间发生变化。','下一次采样将在退潮后进行。'];
+  const observation={id:'old-crop',at:at('09:02'),source:'automatic',appName:'Gemini',summary:'查看可见材料 · '+title,
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title,visibleLines}};
+  const review=base({observations:[observation]});
+  review.storylines=buildActivityStorylines(review,[]);
+  assert.ok(review.storylines.goals.every(goal=>goal.evidenceKind==='screen-text' && !goal.title.includes(title)));
+  const dossier=buildDayContext(review,[]), excerpt=rows(dossier).find(row=>row.kind==='visible-text');
+  assert.equal(excerpt.text,['原文：'+visibleLines.join(' / '),...visibleLines].join('\n'));
+  assert.ok(dossier.topics.every(topic=>topic.support==='metadata-only'));
+  assert.equal(observation.activityEvidence.title,title);
+});
+
+test('two real sample times carry their respective quotations through the timeline and assistant',()=>{
+  const times=['2026-12-02T01:02:10.000Z','2026-12-02T01:02:30.000Z'];
+  const lines=['Tidal mixing transports salt into the inlet.','Tidal mixing changes the vertical salinity gradient.'];
+  const detail={kind:'reading',readingSource:'visible-content',titleSource:'excerpt-topic',title:'Tidal mixing',
+    visibleLines:lines,visibleFrames:times.map((capturedAt,i)=>({capturedAt,lines:[lines[i]]}))};
+  const observation={id:'pair',source:'automatic',at:times[1],appName:'Gemini',taskId:null,summary:'此处仅存档',
+    screenVisitId:'9c7850e0-5622-42af-8d9e-bd77f6959435',activityEvidence:detail};
+  const extra='A separate line was never used to name the material.';
+  const weak={id:'first-pass',source:'automatic',at:times[0],appName:'Gemini',taskId:null,summary:'初次摘录',
+    screenVisitId:observation.screenVisitId,activityEvidence:{kind:'reading',readingSource:'visible-content',
+      title:'可见答复片段',titleSource:'fragment-label',visibleLines:[lines[0],extra]}};
+  const review=base({observations:[weak,observation]});
+  review.storylines=buildActivityStorylines(review,[]);
+  const goal=review.storylines.goals.find(row=>!row.evidenceKind);
+  assert.equal(goal.title,'Tidal mixing');
+  const points=goal.segments.flatMap(segment=>segment.evidence);
+  const all=rows(buildDayContext(review,[]));
+  const sources=all.filter(row=>row.kind==='screen-observation');
+  for(const [i,time] of times.entries()){
+    const point=points.find(row=>row.at===time),source=sources.find(row=>row.at===time);
+    assert.ok(point.description.includes(lines[i]) && !point.description.includes(lines[1-i]));
+    assert.equal(source.text,'摘录主题 · Tidal mixing\n'+lines[i]);assert.equal(source.taskId,undefined);
+  }
+  assert.equal(all.filter(row=>row.text.includes(lines[0])).length,1);
+  assert.equal(all.find(row=>row.kind==='visible-text').text,'原文：'+extra+'\n'+extra);
+  assert.equal(points[1].id,'o:pair');assert.equal(detail.visibleFrames.length,2);
+});
+
+test('a review in a different time zone quotes only in-day frames of a visit spanning its midnight',()=>{
+  const times=['2026-12-01T15:59:55.000Z','2026-12-01T16:00:05.000Z'];
+  const lines=['The earlier passage discusses fjord water.','The later passage measures sea ice.'];
+  const review=base({observations:[{id:'boundary',at:times[1],source:'automatic',appName:'Gemini',summary:'共同主题',
+    screenVisitId:'9c7850e0-5622-42af-8d9e-bd77f6959435',activityEvidence:{kind:'reading',readingSource:'visible-content',
+      title:'Fjord ice',titleSource:'excerpt-topic',visibleLines:lines,visibleFrames:times.map((capturedAt,i)=>({capturedAt,lines:[lines[i]]}))}}]});
+  review.storylines=buildActivityStorylines(review,[]);
+  const dossier=buildDayContext(review,[]);
+  assert.ok(!JSON.stringify([review.storylines,dossier]).includes(lines[0]));
+  const [excerpt]=rows(dossier).filter(row=>row.kind==='visible-text');
+  assert.equal(excerpt.at,times[1]);assert.equal(excerpt.text,'原文：'+lines[1]+'\n'+lines[1]);
+});
+
+test('a named excerpt in the assistant still cites only the original screen, words and observation times',()=>{
+  const observations=['09:02','09:09'].map((time,i)=>({
+    id:'span-'+i,at:at(time),source:'automatic',appName:'资料阅读器',summary:'画面摘录',
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title:'可见答复片段',titleSource:'fragment-label',
+      visibleLines:[['三角桁架在竖向荷载作用下的支座反力。','节点法从只有两个未知杆力的节点开始。'][i]]},
+  }));
+  const title='三角桁架的支座反力与节点法';
+  const review=base({observations,excerptSubjects:[
+    {title,evidenceIds:['o:span-0','o:span-1']},
+    {title:'不存在的材料',evidenceIds:['o:span-0','o:missing']},
+  ]});
+  const dossier=buildDayContext(review,[]), excerpts=rows(dossier).filter(row=>row.kind==='visible-text');
+  const subject=dossier.topics.find(item=>item.title===title);
+  assert.ok(subject);
+  assert.equal(subject.support,'content');
+  assert.deepEqual(subject.orderedContentIds,excerpts.map(row=>row.id));
+  assert.deepEqual(excerpts.map(row=>row.at),[utc('09:02'),utc('09:09')]);
+  for (const [i,row] of excerpts.entries()) {
+    assert.equal(row.topicId,subject.id);
+    assert.ok(row.text.includes(observations[i].activityEvidence.visibleLines[0]));
+    assert.equal(row.to,undefined);
+    assert.equal(row.taskId,undefined);
+  }
+  assert.ok(dossier.topics.every(item=>item.title!=='不存在的材料'));
+});

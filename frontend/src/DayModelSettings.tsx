@@ -1,4 +1,4 @@
-import {useEffect,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {DEFAULT_DAY_MODEL_PROFILES,type DayModelProfile,type DayModelProvider,type DayModelSettings as ModelSettings} from '../../contracts/day-model-provider';
 
 const endpoint='/api/v1/day-assistant/models';
@@ -6,11 +6,18 @@ const providerNames:Record<DayModelProvider,string>={codex:'Codex 会员',gemini
 export function modelRecipient(profile:DayModelProfile):string {
   if (profile.provider==='codex') return `GPT · Codex 会员 · ${profile.model}`;
   let host=profile.baseUrl;
-  try { host=new URL(profile.baseUrl).host; } catch { /* Invalid addresses are rejected when saving. */ }
+  try { const url=new URL(profile.baseUrl);host=url.origin+url.pathname.replace(/\/$/,''); } catch { /* Invalid addresses are rejected when saving. */ }
   return `${profile.label} · ${host} · ${profile.model}`;
 }
 export function modelConversationKey(date:string,profile:DayModelProfile|undefined):string {
-  return JSON.stringify([date,profile?.provider,profile?.id,profile?.baseUrl,profile?.model]);
+  return JSON.stringify([date,profile?.provider,profile?.id,profile?.baseUrl,profile?.model,profile?.conversationScope,profile?.memberIdentity]);
+}
+export function modelReady(profile:DayModelProfile):boolean {
+  if (profile.provider==='codex' || profile.hasApiKey) return true;
+  try {
+    const address=new URL(profile.baseUrl).href.replace(/\/+$/,'');
+    return !DEFAULT_DAY_MODEL_PROFILES.some(p=>p.provider===profile.provider && p.baseUrl && new URL(p.baseUrl).href.replace(/\/+$/,'')===address);
+  } catch {return false;}
 }
 export function validModelSettings(value:unknown):value is ModelSettings {
   if (!value || typeof value!=='object') return false;
@@ -20,18 +27,29 @@ export function validModelSettings(value:unknown):value is ModelSettings {
       && Object.hasOwn(providerNames,p.provider) && typeof p.label==='string' && typeof p.model==='string' && typeof p.baseUrl==='string' && typeof p.hasApiKey==='boolean')
     && new Set(data.profiles.map(p=>p.id)).size===data.profiles.length && data.profiles.some(p=>p.id===data.selected);
 }
-export default function DayModelSettings({settings,onRefresh,onFailure,onBack}:{settings:ModelSettings;onRefresh:()=>Promise<unknown>;onFailure:(message:string)=>void;onBack:()=>void}) {
+export default function DayModelSettings({settings,onRefresh,onFailure,onBack,onDirtyChange}:{settings:ModelSettings;onRefresh:()=>Promise<unknown>;onFailure:(message:string)=>void;onBack:()=>void;onDirtyChange?:(dirty:boolean)=>void}) {
   const [editing,setEditing]=useState<DayModelProfile>(()=>settings.profiles.find(p=>p.id===settings.selected)!);
   const [isNew,setNew]=useState(false);
   const [apiKey,setApiKey]=useState('');
   const [clearKey,setClearKey]=useState(false);
   const [busy,setBusy]=useState('');
   const [message,setMessage]=useState('');
-  useEffect(()=>{ setEditing(settings.profiles.find(p=>p.id===settings.selected)!);setNew(false);setApiKey('');setClearKey(false); },[settings]);
-  function edit(profile:DayModelProfile,newConnection=false) {setEditing({...profile});setNew(newConnection);setApiKey('');setClearKey(false);setMessage('');}
+  const [leaving,setLeaving]=useState(false);
+  const [nextEdit,setNextEdit]=useState<{profile:DayModelProfile;newConnection:boolean}|null>(null);
+  const resetOnRefresh=useRef(false);
+  const original=settings.profiles.find(p=>p.id===editing.id);
+  const dirty=isNew || Boolean(apiKey) || clearKey || !original || ['label','model','baseUrl'].some(key=>editing[key as keyof DayModelProfile]!==original[key as keyof DayModelProfile]);
+  useEffect(()=>{onDirtyChange?.(dirty);},[dirty,onDirtyChange]);
+  function back() {if (dirty) setLeaving(true);else onBack();}
+  useEffect(()=>{
+    if (dirty && !resetOnRefresh.current) {setMessage('已读取最新连接；本窗口尚未保存的编辑仍保留，请核对后保存。');return;}
+    resetOnRefresh.current=false;setEditing(settings.profiles.find(p=>p.id===settings.selected)!);setNew(false);setApiKey('');setClearKey(false);
+  },[settings]);
+  function edit(profile:DayModelProfile,newConnection=false) {setEditing({...profile});setNew(newConnection);setApiKey('');setClearKey(false);setMessage('');setLeaving(false);}
+  function requestEdit(profile:DayModelProfile,newConnection=false) {if (dirty) setNextEdit({profile,newConnection});else edit(profile,newConnection);}
   function changeProvider(provider:DayModelProvider) {
     const defaults=DEFAULT_DAY_MODEL_PROFILES.find(p=>p.provider===provider)!;
-    edit({...defaults,label:defaults.label},true);
+    requestEdit({...defaults,label:defaults.label},true);
   }
   async function act(method:string,payload:Record<string,unknown>,success:string,path=endpoint) {
     setBusy(success);setMessage('');
@@ -44,7 +62,7 @@ export default function DayModelSettings({settings,onRefresh,onFailure,onBack}:{
         if (response.status===409) {await onRefresh();throw Error('连接设置已在别处更新，请核对后重新操作。');}
         throw Error(typeof value?.error==='string'?value.error:'连接操作失败，请检查设置后重试。');
       }
-      if (method!=='POST') await onRefresh();
+      if (method!=='POST') {resetOnRefresh.current=true;await onRefresh();}
       setMessage(success);
     } catch(error) {const text=error instanceof Error?error.message:'连接操作失败，请重试。';setMessage(text);onFailure(`${editing.label}：${text}`);}
     finally {setBusy('');}
@@ -56,14 +74,16 @@ export default function DayModelSettings({settings,onRefresh,onFailure,onBack}:{
       ...(apiKey?{apiKey}:{}),...(clearKey?{clearKey:true}:{})},'已保存并选用此连接。');
   }
   return <section className="day-model-settings" aria-label="模型连接">
-    <div className="day-model-heading"><h3>模型</h3><button type="button" onClick={onBack} disabled={Boolean(busy)}>返回对话</button></div>
+    <div className="day-model-heading"><h3>模型</h3><button type="button" onClick={back} disabled={Boolean(busy)}>返回对话</button></div>
+    {leaving && <div role="alert" className="day-model-unsaved"><p>连接设置尚未保存。保存后再返回，或明确放弃这些修改。</p><button type="button" onClick={()=>setLeaving(false)}>继续编辑</button><button type="button" onClick={()=>{onDirtyChange?.(false);onBack();}}>放弃修改并返回</button></div>}
+    {nextEdit && <div role="alert"><p>当前连接编辑尚未保存。切换会放弃这些修改。</p><button type="button" onClick={()=>setNextEdit(null)}>继续编辑当前连接</button><button type="button" onClick={()=>{edit(nextEdit.profile,nextEdit.newConnection);setNextEdit(null);}}>放弃修改并切换</button></div>}
     <p className="day-model-help">选择或设置接收者。保存、切换不会发送当天记录；只有点击发送才会交接该日资料。</p>
     <div className="day-model-list" aria-label="已保存的模型">
       {settings.profiles.map(profile=><div className="day-model-row" key={profile.id}>
-        <button type="button" aria-pressed={settings.selected===profile.id} disabled={Boolean(busy)} onClick={()=>void act('PUT',{id:profile.id},`已选用 ${profile.label}。`)}>
-          <strong>{profile.label}</strong><span>{modelRecipient(profile)}</span>{settings.selected===profile.id && <small>当前接收者</small>}
+        <button type="button" aria-pressed={settings.selected===profile.id} disabled={Boolean(busy)} onClick={()=>{if (dirty) {setMessage('当前修改尚未保存，请先保存或返回并放弃修改。');return;}if (!modelReady(profile)) {edit(profile);setMessage('请先填写 API 密钥并保存，再使用此连接。');return;}void act('PUT',{id:profile.id},`已选用 ${profile.label}。`);}}>
+          <strong>{profile.label}</strong><span>{modelRecipient(profile)}</span><small>{!modelReady(profile)?'待配置密钥':settings.selected===profile.id?'当前接收者':''}</small>
         </button>
-        <button type="button" aria-label={`编辑 ${profile.label}`} disabled={Boolean(busy)} onClick={()=>edit(profile)}>编辑</button>
+        <button type="button" aria-label={`编辑 ${profile.label}`} disabled={Boolean(busy)} onClick={()=>requestEdit(profile)}>编辑</button>
       </div>)}
     </div>
     <button className="day-model-add" type="button" disabled={Boolean(busy)} onClick={()=>changeProvider('openai-compatible')}>添加模型连接</button>

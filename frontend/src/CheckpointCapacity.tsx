@@ -17,7 +17,6 @@ export function CheckpointCapacity({capacity,timezone,onChange}:{
   const [preview,setPreview] = useState<Preview | null>(null);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState('');
-  const remaining = capacity.limit-capacity.used;
   const time = (date:string) => workspaceClock(timezone,true).format(new Date(date));
   async function perform(commit:boolean) {
     if (busy || (commit && !preview?.count)) return;
@@ -39,8 +38,8 @@ export function CheckpointCapacity({capacity,timezone,onChange}:{
     } finally { setBusy(false); }
   }
   return <div className="checkpoint-capacity">
-    <p>还可保存 {remaining} 条新记录（已用 {capacity.used}/{capacity.limit}）{capacity.archived>0 && ' · 已归档 '+capacity.archived+' 条'}</p>
-    {remaining<=capacity.limit/5 && <p>达到上限后，新的屏幕记录会暂停保存。归档可腾出记录名额。</p>}
+    <p>活动记录 {capacity.used}/{capacity.limit} 条{capacity.archived>0 && ' · 已归档 '+capacity.archived+' 条'}{Boolean(capacity.overflow) && ' · 延续保存 '+capacity.overflow+' 条'}</p>
+    <p>活动区满后会自动周转较早的自动记录。受保护记录保留，新记录继续分批保存在本机；历史与依据仍可查看。</p>
     {!preview && <button type="button" disabled={busy || !capacity.used} onClick={()=>void perform(false)}>预览可归档记录</button>}
     {preview && <div>
       {preview.count>0 ? <>

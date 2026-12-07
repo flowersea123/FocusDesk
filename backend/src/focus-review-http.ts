@@ -1,8 +1,9 @@
+import {projectReviewEcho} from '../../contracts/review-echo.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DailyOverview, Task } from '../../contracts/daily-overview.ts';
-import { dayActivityBlocks, dayActivityReading } from '../../contracts/day-activity.ts';
+import { dayActivityBlocks, dayActivityReading, dayForegroundCoverage, selectExcerptSubjects } from '../../contracts/day-activity.ts';
 import { calendarDay } from '../../contracts/calendar.ts';
-import { reviewObservationSummary, summarizeReview, type FocusReview } from '../../contracts/focus-review.ts';
+import { reviewObservationSummary, summarizeReview, type ActivityStorylineEvidence, type ActivityStorylines, type ExcerptSubject, type FocusReview } from '../../contracts/focus-review.ts';
 import { projectStatus } from '../../contracts/project-progress.ts';
 import { checkpointSourceLabel, isReaderObservation, type ScreenCheckpoint } from '../../contracts/screen-checkpoint.ts';
 import { resolveCodexConversations } from './codex-conversations.ts';
@@ -15,6 +16,7 @@ import { attributeStudyDiscussions } from './study-discussions.ts';
 import { dailyWork } from './daily-work.ts';
 import { buildActivityStorylines, safeStorylineText } from './activity-storylines.ts';
 import { createStorylineSemantics } from './storyline-semantics.ts';
+import { createExcerptSubjects } from './excerpt-subjects.ts';
 import { ReviewInputError, createFocusReview } from './focus-review.ts';
 import { privateJson, privateInput, checkPrivateRequest } from './checkpoint-http.ts';
 import { CheckpointError, createCheckpointStore } from './checkpoint-store.ts';
@@ -58,6 +60,27 @@ function applyNextStep(review: FocusReview, tasks: Task[], records: ScreenCheckp
   };
 }
 
+function screenExcerpts(stories:ActivityStorylines) {
+  return stories.goals.filter(goal => goal.evidenceKind === 'screen-text')
+    .flatMap(goal => goal.segments.flatMap(segment => segment.evidence)).filter(row => row.excerptLines?.length);
+}
+
+/** The current hour can be read immediately. Keep earlier subjects discoverable
+ * in the same day's assistant, using only actual observation instants. */
+function dayExcerptSubjects(stories:ActivityStorylines, end:number, named:ExcerptSubject[]) {
+  const hour = 3_600_000, buckets = new Map<number, ActivityStorylineEvidence[]>();
+  for (const point of screenExcerpts(stories)) {
+    const at = Date.parse(point.at);
+    if (!Number.isFinite(at) || at > end) continue;
+    const slot = at >= end - hour ? Infinity : Math.floor(at / hour);
+    const bucket = buckets.get(slot);
+    if (bucket) bucket.push(point);
+    else buckets.set(slot, [point]);
+  }
+  return [...buckets.keys()].sort((a,b) => b-a)
+    .flatMap(slot => selectExcerptSubjects(buckets.get(slot)!, named));
+}
+
 /** The headline and the timeline describe the same observed activities. */
 export function activitySummary(review: FocusReview) {
   if (!review.storylines) return review.summary;
@@ -87,11 +110,19 @@ export function activitySummary(review: FocusReview) {
     return {text:title + (shortened && !title.includes(shortened) ? '（' + shortened + '）' : ''),
       sources:sighting ? [latest.source,sighting.source] : [latest.source], material:!!sighting, first:Date.parse(evidence[0].at),latest:row.latest};
   });
+  const excerptIndex = new Map(screenExcerpts(review.storylines).map(row => [row.id,row]));
+  for (const subject of review.excerptSubjects ?? []) {
+    const points = subject.evidenceIds.map(id => excerptIndex.get(id));
+    if (!points.length || !points.every(point => point !== undefined)) continue;
+    const timestamps = points.map(point => Date.parse(point.at));
+    topics.push({text:'画面材料「'+subject.title+'」',sources:[...new Set(points.map(point=>point.source))],
+      material:true,first:Math.min(...timestamps),latest:Math.max(...timestamps)});
+  }
   topics.push(...reading.timers.map(timer=>({text:'专注计时「' + timer.title + '」',sources:['专注计时'],material:false,
     first:Date.parse(timer.from),latest:Date.parse(timer.to)})));
   topics.sort((a,b)=>b.latest-a.latest);
   const selected = new Set<typeof topics[number]>();
-  if (!sustained.length && topics.length > 3) {
+  if ((!sustained.length || review.excerptSubjects?.length) && topics.length > 3) {
     const material = topics.find(topic=>topic.material);
     if (material) selected.add(material);
     const sources = new Set(material?.sources);
@@ -125,6 +156,7 @@ export function createReviewHttp(
   summarizeChats = createConversationSummaries(),
   semanticStorylines = createStorylineSemantics(),
   assistantOptions: DayAssistantOptions = {},
+  excerptSubjects = createExcerptSubjects(),
 ) {
   const synthesize = createDailySynthesis();
   async function readDay(overview: DailyOverview, date: string | undefined, include: 'pending-experiments' | 'experiment-feedback' | false, currentSuggestions = true) {
@@ -134,22 +166,29 @@ export function createReviewHttp(
       return at <= cutoff && (!date || calendarDay(at, overview.timezone) <= date);
     });
     const records = await resolveCheckpointAttributions(history, overview.tasks, attribution);
+    const contentRecords=records.flatMap(row=>{const kept=projectReviewEcho(row);return kept?[kept]:[];});
     const observations = records.map(r => ({ id: r.id, at: r.capturedAt, summary: r.summary, nextStep: r.nextStep,
-      source: r.source, attribution:r.attribution, detailSource:r.detailSource, appName: r.appName, pageTitle: r.pageTitle, taskId: r.taskId, activityEvidence:r.activityEvidence,
+      source: r.source, attribution:r.attribution, detailSource:r.detailSource, appName: r.appName, pageTitle: r.pageTitle, taskId: r.taskId, activityEvidence:r.activityEvidence, screenVisitId:r.screenVisitId, sourceScope:r.sourceScope,
       ...(r.completedParts?.length ? {completedParts:r.completedParts} : {}), ...(r.progress ? {progress:r.progress} : {}),
       paper:r.paper, readingDocument:r.readingDocument, readingSection:r.readingSection, readingPosition:r.readingPosition, readingConfirmed:r.readingConfirmed }));
     const result = await reviews.read(date, overview.timezone, observations, include);
     if (result.aiSessions?.length) {
-      const sessions = await resolveAiAttributions(attributeStudyDiscussions(await resolveCodexConversations(result.aiSessions),overview.tasks,records),overview.tasks,attribution);
+      const sessions = await resolveAiAttributions(attributeStudyDiscussions(await resolveCodexConversations(result.aiSessions),overview.tasks,contentRecords),overview.tasks,attribution);
       const projected = summarizeChats(sessions,undefined,result);
       result.aiSessions = projected.sessions;
       result.aiConversationSummaries = projected.summaries;
     }
     result.workActivities = dailyWork(result.observations, result.aiSessions ?? [], overview.tasks, result);
     result.storylines = buildActivityStorylines(result, overview.tasks, semanticStorylines);
+    result.foregroundCoverage = dayForegroundCoverage(result);
+    const named = excerptSubjects(result);
+    const end = result.date === result.today ? cutoff :
+      result.observations.reduce((last, row) => Math.max(last, Date.parse(row.at) || 0), 0);
+    const subjects = dayExcerptSubjects(result.storylines, end, named);
+    if (subjects.length) result.excerptSubjects = subjects;
     result.summary = activitySummary(result);
-    if (currentSuggestions) applyNextStep(result, overview.tasks, records);
-    return {result, records};
+    if (currentSuggestions) applyNextStep(result, overview.tasks, contentRecords);
+    return {result, records:contentRecords};
   }
   const assistant = createDayAssistantHttp(async date => {
     const overview = await load();

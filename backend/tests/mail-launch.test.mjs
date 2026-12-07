@@ -67,5 +67,10 @@ test('the Hub opens current and legacy mail components and recovers from unavail
   assert.match(page, /href="\/mail\/preview">先试读一封邮件/);
   assert.match(page, /href="\/mail\/connect">重新检查 Outlook 连接/);
   assert.match(page, /href="\/">返回工作台/);
+  const submit = (origin, body='') => fetch(base+'/mail/connect', {method:'POST',body,
+    headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},redirect:'manual'});
+  assert.equal((await submit('https://example.org')).status,403);
+  assert.equal((await submit(base,'unexpected=input')).status,400);
+  assert.equal((await submit(base)).status,503);
   assert.equal((await fetch(base + '/mail', { method:'POST' })).status, 405);
 });

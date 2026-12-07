@@ -38,6 +38,37 @@ test('the private review GET response carries singleton readable evidence and th
  assert.match(body.summary,/卷号十四/);assert.equal(dayActivityBlocks(body.storylines).length,0);
 });
 
+test('the daily headline and assistant retain both an earlier and recent sourced material without adding a task',async()=>{
+  const {createReviewHttp}=await import('../src/focus-review-http.ts');
+  const {EventEmitter}=await import('node:events');
+  const end=Date.parse('2026-12-06T15:00:00Z'), day='2026-12-06';
+  const makeRow=(id,at,appName,text)=>({id,at,appName,source:'automatic',summary:'画面摘录',
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title:'可见答复片段',
+      titleSource:'fragment-label',visibleLines:[text]}});
+  const observations=[makeRow('morning','2026-12-06T09:15:00Z','资料阅读器','潮汐谐波分解说明了分潮的振幅。'),
+    makeRow('latest','2026-12-06T14:25:00Z','网页浏览器','主镜镀膜记录了镀层厚度的变化。')];
+  const review={...base,date:day,today:day,observations};
+  const names=[{title:'潮汐谐波分解',evidenceIds:['o:morning']},{title:'主镜镀膜',evidenceIds:['o:latest']}];
+  const handler=createReviewHttp({observe:async()=>{},read:async()=>structuredClone(review)},{read:async()=>({records:[]})},
+    async()=>({date:day,timezone:'UTC',tasks:[]}),undefined,()=>end,sessions=>({sessions,summaries:{}}),()=>[],{},()=>names);
+  async function get(url) {
+    const response=new EventEmitter();
+    let data;
+    response.writeHead=code=>assert.equal(code,200);
+    response.end=chunk=>{data=JSON.parse(chunk);};
+    await handler({method:'GET',url,headers:{host:'127.0.0.1'},socket:{remoteAddress:'127.0.0.1'}},response);
+    return data;
+  }
+  const actual=await get('/api/v1/focus-review?date='+day);
+  assert.deepEqual(actual.excerptSubjects,[names[1],names[0]]);
+  for (const item of names) assert.ok(actual.summary.includes(item.title));
+  const dossier=await get('/api/v1/day-assistant?date='+day);
+  assert.deepEqual(dossier.topics.filter(t=>t.support==='content').map(t=>t.title),names.map(t=>t.title));
+  const quotes=dossier.pages.flatMap(p=>p.evidence).filter(row=>row.kind==='visible-text');
+  assert.deepEqual(quotes.map(row=>row.at),observations.map(row=>row.at.replace('Z','.000Z')));
+  assert.ok(quotes.every(row=>!row.taskId && !row.to));
+});
+
 test('the headline prioritizes a sustained reading axis over an unrelated one-off event while retaining the reader and page',()=>{
  const earlier=new Date(now-15*60_000).toISOString();
  const review={...base,observations:[{id:'reader',at:to,summary:'显示第3页。',source:'automatic',appName:'FocusDesk 论文阅读器',

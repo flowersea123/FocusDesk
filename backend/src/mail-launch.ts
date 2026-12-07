@@ -1,5 +1,31 @@
 import { once } from 'node:events';
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
+import { stat } from 'node:fs/promises';
+import { checkPrivateRequest } from './checkpoint-http.ts';
+import { readUpdateBody, WriteRequestError } from './write-policy.ts';
+
+/** The installed Mac app supplies this optional component. Visiting the setup page never starts it. */
+export function packagedOutlook(signal: AbortSignal) {
+  const entry = new URL('../optional-outlook/component.mjs', import.meta.url);
+  let available: Promise<boolean> | undefined;
+  let opened: Promise<string> | undefined;
+  const installed = () => available ??= stat(entry).then(file => file.isFile(), () => false);
+  return {
+    installed,
+    current: () => opened,
+    async submit(request: IncomingMessage): Promise<string> {
+      checkPrivateRequest(request);
+      const hub = 'http://' + request.headers.host;
+      if (request.headers.origin !== hub) throw new WriteRequestError(403, 'LOCAL_ONLY', '请从本机邮箱连接页打开。');
+      if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers['content-type'] ?? '') ||
+          await readUpdateBody(request, 5_000, 64) !== '') throw new WriteRequestError(400, 'INVALID_FORM', '邮箱连接请求无效。');
+      if (!await installed()) throw new WriteRequestError(503, 'MAIL_UNAVAILABLE', '此安装未包含 Outlook 连接组件。');
+      return opened ??= import(entry.href).then(({startOutlookPage}) =>
+        startOutlookPage({port:Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184), hub, signal})
+      ).catch(error => { opened = undefined; throw error; });
+    },
+  };
+}
 
 /** Probe only the plugin's public script. Older versions lack the component header. */
 export async function availableMailPage(port = Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184)): Promise<string | null> {

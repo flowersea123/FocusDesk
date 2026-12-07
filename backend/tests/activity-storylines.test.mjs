@@ -1,6 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildActivityStorylines, storylineCandidates } from '../src/activity-storylines.ts';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp,writeFile,readFile,rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCheckpointStore } from '../src/checkpoint-store.ts';
+import { createDemoServer } from '../src/service.ts';
+import { dayActivityReading } from '../../contracts/day-activity.ts';
+
+const visitTimes=[0,22,43,65,86,108];
+const visitStamp=seconds=>new Date(Date.UTC(2026,11,3,1,0,seconds)).toISOString();
+const visitRows=(visit=randomUUID())=>visitTimes.map((seconds,i)=>({id:'visit-'+i,at:visitStamp(seconds),
+  source:'automatic',appName:'Chrome',taskId:null,screenVisitId:visit,pageTitle:'An unrelated obscured caption',
+  summary:'画面显示能量转换正文。',activityEvidence:{kind:'reading',readingSource:'visible-content',
+    title:['能量转换原理','输入与输出关系','损耗的表示'][Math.floor(i/2)],
+    visibleLines:['第'+(i+1)+'步分别列出系统边界内的能量输入','第'+(i+1)+'步比较输入与有效输出的差额']}}));
+
+test('six facts across 108 seconds use one opaque visit, while legacy heading anchors remain unchanged',()=>{
+  const rows=visitRows(),stories=buildActivityStorylines({observations:rows});
+  assert.equal(stories.goals.length,1);assert.equal(evidence(stories.goals[0]).length,6);
+  assert.equal(storylineCandidates({observations:rows}).length,6);
+  assert.ok(storylineCandidates({observations:rows}).every(row=>row.basis==='visible-content'));
+  const card=dayActivityReading(stories).goals;
+  assert.equal(card.length,1);assert.equal(card[0].records.length,6);assert.deepEqual(card[0].intervals,[]);
+  assert.match(card[0].goal.title,/能量转换原理/);
+  assert.doesNotMatch(JSON.stringify(stories),new RegExp(rows[0].screenVisitId+'|obscured caption|已完成|读完|seconds'));
+  assert.equal(buildActivityStorylines({observations:rows.map(({screenVisitId,...row})=>row)}).goals.length,3);
+});
+
+test('visit hints cannot join return visits, unrelated pages, protection gaps, long gaps or manual ownership',()=>{
+  const rows=visitRows(),id=rows[0].screenVisitId;
+  const visitIds=[id,randomUUID(),randomUUID()];
+  const separate=rows.map((row,i)=>({...row,screenVisitId:visitIds[Math.floor(i/2)]}));
+  assert.equal(buildActivityStorylines({observations:separate}).goals.length,3);
+  const gaps=[{from:visitStamp(44),to:visitStamp(64),reason:'secure-input',seconds:20}];
+  assert.equal(buildActivityStorylines({observations:rows,captureGaps:gaps}).goals.length,2);
+  assert.equal(buildActivityStorylines({observations:[rows[0],{...rows[1],at:visitStamp(1501)}]}).goals.length,2);
+  const manual={revision:'one',manual:true,canUndo:true};
+  const edited=[rows[0],{...rows[1],attribution:manual},{...rows[2],taskId:'manual-task',attribution:manual}];
+  const proposals=[{title:'Attempted override',evidenceIds:edited.map(row=>'o:'+row.id)}];
+  const result=buildActivityStorylines({observations:edited},[{id:'manual-task',title:'人工指定任务'}],proposals);
+  assert.equal(result.goals.length,3);assert.equal(result.goals.find(g=>g.taskId).taskId,'manual-task');
+  assert.equal(evidence(result.goals.find(g=>g.taskId))[0].id,'o:'+rows[2].id);
+  assert.equal(buildActivityStorylines({observations:[rows[0],paper(1,1),paper(2,2,{paper:{id:'2212.00999',view:'pdf',title:'Different paper'}})]},[],proposals).goals.length,3);
+});
+
+test('actual store and review paths retain all source and day evidence while the default reading view groups a visit',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'focusdesk-visit-path-'));let hub;
+  t.after(async()=>{if(hub){hub.closeAllConnections();await new Promise(resolve=>hub.close(resolve));}await rm(dir,{recursive:true,force:true});});
+  const file=join(dir,'tasks.json');
+  await writeFile(file,JSON.stringify({date:'2026-12-03',timezone:'UTC',tasks:[{id:'owned',title:'人工归属',status:'todo',due_at:null}]}));
+  const rows=visitRows().map(({at,...row})=>({...row,id:randomUUID(),capturedAt:at,nextStep:'',progress:null,completedParts:[]}));
+  const store=createCheckpointStore(file);for(const row of rows)await store.add(row);
+  const captured=await readFile(file+'.checkpoints.json','utf8');
+  hub=createDemoServer({dataPath:file,distPath:dir,now:()=>Date.parse(visitStamp(180)),aiSourceFactory:()=>({poll:async()=>[],close(){}})});
+  hub.listen(0,'127.0.0.1');await once(hub,'listening');
+  const origin='http://127.0.0.1:'+hub.address().port;
+  const get=async path=>{const r=await fetch(origin+'/api/v1/'+path);assert.equal(r.status,200);return r.json();};
+  const records=(await get('checkpoints?limit=10')).records;
+  assert.equal(records.length,6);assert.ok(records.every(r=>r.screenVisitId===rows[0].screenVisitId));
+  const review=await get('focus-review?date=2026-12-03');
+  assert.equal(review.observations.length,6);assert.equal(review.storylines.goals.length,1);
+  assert.equal(dayActivityReading(review.storylines).goals[0].records.length,6);
+  const day=await get('day-assistant?date=2026-12-03'),sources=day.pages.flatMap(p=>p.evidence).filter(e=>e.kind==='screen-observation');
+  assert.equal(sources.length,6);for(const row of rows)for(const line of row.activityEvidence.visibleLines)assert.ok(sources.some(e=>e.text.includes(line)));
+  assert.doesNotMatch(JSON.stringify(day),new RegExp(rows[0].screenVisitId));
+  // A correction changes the projection, never rewrites the observed facts or its opaque hint.
+  const edited=await fetch(origin+'/api/v1/activity-attribution',{method:'PATCH',headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({target:{kind:'checkpoint',id:rows[1].id},action:'assign',taskId:'owned',revision:null})});
+  assert.equal(edited.status,200);
+  const corrected=await get('focus-review?date=2026-12-03');
+  assert.equal(corrected.storylines.goals.length,2);assert.equal(corrected.storylines.goals.find(g=>g.taskId).taskId,'owned');
+  const revision=corrected.observations.find(row=>row.id===rows[1].id).attribution.revision;
+  const undone=await fetch(origin+'/api/v1/activity-attribution',{method:'PATCH',headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({target:{kind:'checkpoint',id:rows[1].id},action:'undo',revision})});
+  assert.equal(undone.status,200);
+  const restored=await get('focus-review?date=2026-12-03');
+  assert.equal(restored.storylines.goals.length,1);assert.equal(evidence(restored.storylines.goals[0]).length,6);
+  assert.equal(await readFile(file+'.checkpoints.json','utf8'),captured);
+  assert.equal((await createCheckpointStore(file).read()).records.length,6);
+});
 
 const at = minute => new Date(Date.UTC(2026,10,20,3,minute)).toISOString();
 const observe = (minute, summary, fields={}) => ({id:'s'+minute,at:at(minute),source:'automatic',summary,...fields});
@@ -448,4 +529,228 @@ test('a question-only summary may name the current request, while a generic cont
   const {goals}=buildActivityStorylines({observations:[],aiSessions:rows});
   assert.equal(goals[0].title,'核对虚构社团账目');
   assert.ok(goals.every(g=>!g.title.includes('天文台')));
+});
+
+test('visible sections can receive one visit label without changing source facts, position or measured time',()=>{
+  const observations=visitRows(),review={observations};
+  const original=JSON.stringify(review),candidates=storylineCandidates(review);
+  const decisions=[{title:'查看能量转换原理',evidenceIds:candidates.map(row=>row.id)}];
+  const result=buildActivityStorylines(review,[],decisions);
+  assert.equal(result.goals.length,1);assert.equal(result.goals[0].title,decisions[0].title);
+  assert.deepEqual(evidence(result.goals[0]),evidence(buildActivityStorylines(review).goals[0]));
+  assert.deepEqual(dayActivityReading(result).goals[0].intervals,[]);
+  assert.equal(JSON.stringify(review),original);
+  const single={observations:[observations[0]]};
+  assert.equal(buildActivityStorylines(single,[],[{...decisions[0],evidenceIds:['o:'+observations[0].id]}]).goals[0].title,decisions[0].title);
+  for(const title of ['编写能量转换原理','查看能量转换火星基地','能量转换已完成']) {
+    assert.notEqual(buildActivityStorylines(review,[],[{title,evidenceIds:decisions[0].evidenceIds}]).goals[0].title,title);
+  }
+});
+
+test('a grounded visit joins a stable material and current request while retaining separate source visits',()=>{
+  const title='Optical Fibres',v1=randomUUID(),v2=randomUUID();
+  const screen=(minute,visit,heading)=>observe(minute,'可见纤维材料正文。',{appName:'Browser',screenVisitId:visit,
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title:heading,
+      visibleLines:['Optical Fibres compares attenuation across wavelengths','The Optical Fibres diagram marks the return signal']}});
+  const observations=[screen(1,v1,'Attenuation diagram'),screen(2,v1,'Signal return'),
+    observe(4,'查看 Optical Fibres 的材料。',{appName:'Reader',readingDocument:title}),screen(8,v2,'Receiver diagram')];
+  const aiSessions=[ai(5,{conversationTitle:'旧的购车讨论',userExcerpt:'解释 Optical Fibres 的衰减。',assistantExcerpt:'图中表示可见波段。'})];
+  const review={observations,aiSessions},candidates=storylineCandidates(review);
+  const offline=buildActivityStorylines(review);
+  assert.equal(offline.goals.length,1);
+  assert.equal(evidence(offline.goals[0]).length,6);
+  const result=buildActivityStorylines(review,[],[{title:'查看 Optical Fibres',evidenceIds:candidates.map(row=>row.id)}]);
+  assert.equal(result.goals.length,1);assert.equal(evidence(result.goals[0]).length,6);
+  assert.deepEqual(result.goals[0].segments.map(segment=>segment.evidence.map(row=>row.at)),[[at(1),at(2)],[at(4),at(5),at(6)],[at(8)]]);
+  assert.doesNotMatch(result.goals[0].title,/购车/);assert.equal(result.goals[0].taskId,undefined);
+  assert.ok(evidence(result.goals[0]).every(row=>!row.material || row.material.title===title));
+  const unrelated={...observations[3],activityEvidence:{...observations[3].activityEvidence,title:'Optical telescope',visibleLines:['Optical telescope mirrors collect distant starlight','The Optical telescope diagram compares mirror positions']}};
+  const changed={...review,observations:[...observations.slice(0,3),unrelated]};
+  const rejected=buildActivityStorylines(changed,[],[{title:'查看 Optical Fibres',evidenceIds:storylineCandidates(changed).map(row=>row.id)}]);
+  assert.equal(rejected.goals.length,2);
+  assert.equal(evidence(rejected.goals.find(goal=>evidence(goal).some(row=>row.id==='o:'+unrelated.id))).length,1);
+});
+
+test('offline document links require a unique name in the visible body and a nearby current request',()=>{
+  const title='Estuary Oxygen Cycling';
+  const visit={...observe(5,'查看采样说明。',{appName:'Browser'}),screenVisitId:randomUUID(),
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title:'Depth profile',
+      visibleLines:['Estuary Oxygen Cycling compared two depths','Sampling occurred before high tide']}};
+  const doc={...paper(1,3),paper:{...paper(1,3).paper,title}};
+  const request=minute=>ai(minute,{userExcerpt:'请解释 Estuary Oxygen Cycling 的取样时间。',assistantExcerpt:'采样在高潮之前。'});
+  const membership=(observations,aiSessions)=>evidence(buildActivityStorylines({observations,aiSessions}).goals.find(g=>evidence(g).some(e=>e.id==='o:'+visit.id))).length;
+  assert.equal(membership([doc,visit],[]),1);
+  assert.equal(membership([doc,visit],[request(65)]),1);
+  assert.equal(membership([doc,{...visit,activityEvidence:{...visit.activityEvidence,title,visibleLines:['另一份材料的正文','两次采样之间的间隔']}}],[request(4)]),1);
+  const other={...doc,id:'another-paper',paper:{...doc.paper,id:'2301.04568'}};
+  assert.equal(membership([doc,other,visit],[request(4)]),1);
+  const manual={...visit,taskId:'my-task',attribution:{manual:true,revision:'v',canUndo:true}};
+  assert.equal(membership([doc,manual],[request(4)]),1);
+});
+
+test('an assistant-only mention and a stale heading cannot attach a visit to a different current request',()=>{
+  const observations=visitRows().slice(0,1);
+  for(const userExcerpt of ['请推荐周末的室内音乐会。','举例讨论如何设计能量转换阅读器。']) {
+    const review={observations,aiSessions:[{...ai(1,{userExcerpt,assistantExcerpt:'能量转换原理只是举例。',conversationTitle:'能量转换原理'}),from:visitStamp(120),to:visitStamp(125)}]};
+    const result=buildActivityStorylines(review,[],[{title:'查看能量转换原理',evidenceIds:storylineCandidates(review).map(row=>row.id)}]);
+    assert.equal(result.goals.length,2);
+  }
+});
+
+
+test('the normal review infers a visit title in the background and the day assistant retains every original line',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'focusdesk-thread-http-')),file=join(dir,'tasks.json');
+  const date='2026-12-03',rows=visitRows().map(({at,...row})=>({...row,id:randomUUID(),capturedAt:at,nextStep:'',progress:null}));
+  await writeFile(file,JSON.stringify({date,timezone:'UTC',tasks:[]}));
+  const journal=JSON.stringify({version:1,records:rows});await writeFile(file+'.checkpoints.json',journal);
+  const actualFetch=fetch,requestReady=Promise.withResolvers(),answer=Promise.withResolvers();
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(new URL(url).pathname!=='/v1/chat/completions')return actualFetch(url,options);
+    requestReady.resolve(JSON.parse(options.body));return answer.promise;
+  });
+  const hub=createDemoServer({dataPath:file,distPath:dir,now:()=>Date.parse(visitStamp(180)),aiSourceFactory:()=>({poll:async()=>[],close(){}})});
+  hub.listen(0,'127.0.0.1');await once(hub,'listening');
+  t.after(async()=>{hub.closeAllConnections();await new Promise(resolve=>hub.close(resolve));await rm(dir,{recursive:true,force:true});});
+  const get=async path=>{const response=await actualFetch('http://127.0.0.1:'+hub.address().port+'/api/v1/'+path);assert.equal(response.status,200);return response.json();};
+  const before=await get('focus-review?date='+date),request=await requestReady.promise;
+  assert.equal(before.storylines.goals.length,1);assert.equal(before.storylines.goals[0].title,'能量转换原理');
+  const input=JSON.parse(request.messages[1].content);assert.equal(input.length,6);
+  assert.ok(input.every(row=>row.kind==='visible-content'));
+  answer.resolve(Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({groups:[{title:'查看能量转换原理',members:input.map(row=>row.id)}]})}}]}));
+  const after=await get('focus-review?date='+date);
+  assert.equal(after.storylines.goals[0].title,'查看能量转换原理');
+  assert.deepEqual(evidence(after.storylines.goals[0]),evidence(before.storylines.goals[0]));
+  const day=await get('day-assistant?date='+date),sources=day.pages.flatMap(page=>page.evidence).filter(row=>row.kind==='screen-observation');
+  assert.equal(sources.length,6);assert.equal(new Set(sources.map(row=>row.topicId)).size,1);
+  assert.equal(day.topics.find(topic=>topic.id===sources[0].topicId).title,'查看能量转换原理');
+  for(const row of rows)for(const line of row.activityEvidence.visibleLines)assert.ok(sources.some(source=>source.text.includes(line)));
+  assert.equal(await readFile(file+'.checkpoints.json','utf8'),journal);
+});
+
+test('visible content retains a trusted paper identity and rejects contradictory same-title papers',()=>{
+  const observations=visitRows().slice(0,2).map((row,i)=>({...row,paper:{id:['2211.00123','2211.00456'][i],view:'pdf',title:'同名材料'}}));
+  const review={observations},candidates=storylineCandidates(review);
+  assert.notEqual(candidates[0].anchor,candidates[1].anchor);
+  const result=buildActivityStorylines(review,[],[{title:'查看能量转换原理',evidenceIds:candidates.map(row=>row.id)}]);
+  assert.equal(result.goals.length,2);assert.ok(result.goals.every(goal=>evidence(goal).length===1));
+});
+
+test('a page number observed beside verified prose survives the thread and daily reading views',()=>{
+  const detail={kind:'reading',readingSource:'visible-content',title:'Absorption bands',
+    visibleLines:['Infrared bands vary with the phase angle.','The second band changes across latitudes.']};
+  const observations=[paper(1,2,{activityEvidence:detail}),paper(3,7,{activityEvidence:detail})];
+  const result=buildActivityStorylines({observations});
+  assert.equal(result.goals.length,1);
+  assert.match(result.goals[0].progress,/第 7 \/ 12 页/);
+  const records=dayActivityReading(result).goals[0].records;
+  for(const [i,page] of [2,7].entries()) {
+    assert.ok(JSON.stringify(records[i]).includes('第 '+page+' / 12 页'));
+    for(const line of detail.visibleLines) assert.ok(JSON.stringify(records[i]).includes(line));
+  }
+  for(const position of [undefined,{page:24,total:12}]) {
+    const item={...observations[0],paper:{...observations[0].paper,position}};
+    assert.doesNotMatch(JSON.stringify(buildActivityStorylines({observations:[item]})),/第\s*\d+\s*\//);
+  }
+});
+
+test('a valid semantic name cannot extend an explicit manual task assignment onto unassigned visible facts',()=>{
+  const observations=visitRows().slice(0,2);
+  observations[1]={...observations[1],taskId:'owned',attribution:{manual:true,revision:'manual',canUndo:true}};
+  const review={observations},result=buildActivityStorylines(review,[{id:'owned',title:'人工指定任务'}],
+    [{title:'查看能量转换原理',evidenceIds:storylineCandidates(review).map(row=>row.id)}]);
+  assert.equal(result.goals.length,2);
+  assert.equal(result.goals.find(goal=>evidence(goal).some(row=>row.id==='o:'+observations[0].id)).taskId,undefined);
+  assert.equal(result.goals.find(goal=>evidence(goal).some(row=>row.id==='o:'+observations[1].id)).taskId,'owned');
+});
+
+test('independent unnamed visits need matching body objects beyond their shared section heading',()=>{
+  const observations=visitRows().slice(0,2).map((row,i)=>({...row,screenVisitId:randomUUID(),activityEvidence:{
+    kind:'reading',readingSource:'visible-content',title:'研究方法',visibleLines:i ?
+      ['焊接接头通过剪切载荷记录疲劳裂纹的研究方法','焊接接头的公开示例说明与本页可见信息'] :
+      ['海藻叶片利用叶绿素吸收光照的研究方法','海藻叶片的公开示例说明与本页可见信息'],
+  }}));
+  const review={observations};
+  assert.equal(buildActivityStorylines(review,[],[{title:'查看研究方法',evidenceIds:storylineCandidates(review).map(row=>row.id)}]).goals.length,2);
+  const same=visitRows().slice(0,2).map(row=>({...row,screenVisitId:randomUUID()})),sameReview={observations:same};
+  const linked=buildActivityStorylines(sameReview,[],[{title:'查看能量转换原理',evidenceIds:storylineCandidates(sameReview).map(row=>row.id)}]);
+  assert.equal(linked.goals.length,1);assert.equal(linked.goals[0].segments.length,2);
+});
+
+const sharedVisit=(subject='河口溶氧剖面')=>{
+  const visit=randomUUID();
+  const content=[
+    [subject+'用于比较近岸和外海的浓度。','现场记录将'+subject+'与潮汐阶段逐一对照。'],
+    ['这张图中的'+subject+'包含深层样本。','仪器沿'+subject+'的中段设置观测点。'],
+    ['分析'+subject+'可以核对垂直方向的变化。','本次'+subject+'的测量采用成对参照。'],
+  ];
+  return content.map((visibleLines,i)=>observe(i+1,'画面显示两条正文。',{appName:'Viewer',screenVisitId:visit,
+    activityEvidence:{kind:'reading',readingSource:'visible-content',title:['入水断面','采集配置','参数校核'][i],visibleLines}}));
+};
+
+test('a unique concrete object repeated in different visit sections supplies a source-backed label without separators or a model',()=>{
+  const observations=sharedVisit(),review={observations},before=JSON.stringify(review);
+  const result=buildActivityStorylines(review);
+  assert.equal(result.goals.length,1);assert.match(result.goals[0].title,/河口溶氧剖面/);
+  assert.equal(evidence(result.goals[0]).length,3);assert.equal(JSON.stringify(review),before);
+});
+
+test('valid visit membership survives unsupported model title modifiers and requires each current request to name the source object',()=>{
+  const observations=sharedVisit(),sessions=[ai(5,{userExcerpt:'解释河口溶氧剖面的采样误差。',assistantExcerpt:'采样误差需要结合观测点核对。'})];
+  const review={observations,aiSessions:sessions},decision={title:'核对河口溶氧剖面的公开说明与解释',evidenceIds:storylineCandidates(review).map(row=>row.id)};
+  const result=buildActivityStorylines(review,[],[decision]);
+  assert.equal(result.goals.length,1);assert.match(result.goals[0].title,/河口溶氧剖面/);
+  assert.doesNotMatch(result.goals[0].title,/公开说明|解释/);assert.equal(evidence(result.goals[0]).length,5);
+  for(const [minute,userExcerpt] of [[5,'举例说明河口溶氧剖面阅读器怎么设计。'],[5,'不要解释河口溶氧剖面，帮我安排借书。'],[50,'解释河口溶氧剖面的采样误差。'],[5,'继续，刚才那个怎么办？']]) {
+    const changed={observations,aiSessions:[ai(minute,{userExcerpt,assistantExcerpt:'河口溶氧剖面只是之前的参考。',conversationTitle:'河口溶氧剖面'})]};
+    for(const title of [decision.title,'讨论河口溶氧剖面']) {
+      const actual=buildActivityStorylines(changed,[],[{...decision,title,evidenceIds:storylineCandidates(changed).map(row=>row.id)}]);
+      assert.equal(actual.goals.length,2,userExcerpt+' '+minute+' '+title);
+    }
+  }
+});
+
+test('generic prose, multiple repeated objects and mixed source topics cannot manufacture a unique visit object',()=>{
+  const original=sharedVisit();
+  for(const lines of [
+    ['本页可见信息是公开示例说明。','实验方法与结果说明需要根据页面内容核对。'],
+    ['河口溶氧剖面与林地根系密度采用不同的统计标准。','林地根系密度和河口溶氧剖面记录在两份独立材料中。'],
+  ]) {
+    const observations=original.map(row=>({...row,activityEvidence:{...row.activityEvidence,visibleLines:lines}}));
+    const result=buildActivityStorylines({observations});
+    assert.equal(result.goals[0].title,'入水断面');
+  }
+  const mixed=original.map((row,i)=>({...row,activityEvidence:{...row.activityEvidence,
+    visibleLines:row.activityEvidence.visibleLines.map(line=>line.replaceAll('河口溶氧剖面',['河口溶氧剖面','林地根系密度','近海声波反射'][i]))}}));
+  assert.equal(buildActivityStorylines({observations:mixed}).goals[0].title,'入水断面');
+});
+
+
+test('a current request cannot choose between two nearby unnamed visits with the same common object',()=>{
+  const first=sharedVisit(),second=sharedVisit().map((row,i)=>({...row,id:'return-'+i,at:at(i+9)}));
+  const review={observations:[...first,...second],aiSessions:[ai(14,{userExcerpt:'解释河口溶氧剖面的观测点。',assistantExcerpt:'该剖面有多组参照。'})]};
+  const ids=storylineCandidates(review).filter(row=>!row.id.startsWith('o:return-')).map(row=>row.id);
+  for(const members of [ids,storylineCandidates(review).map(row=>row.id)]) {
+    const result=buildActivityStorylines(review,[],[{title:'讨论河口溶氧剖面',evidenceIds:members}]);
+    assert.equal(result.goals.length,3);
+  }
+});
+
+test('visit object recovery keeps a literal multiword identifier without assuming a Chinese delimiter',()=>{
+  const observations=sharedVisit('Reed Basket Fibres'),result=buildActivityStorylines({observations});
+  assert.equal(result.goals.length,1);assert.match(result.goals[0].title,/Reed Basket Fibres/);
+});
+
+test('weak concrete objects stay original-text evidence, and manual ownership disables display repetition',()=>{
+  const line='Sediment layers were measured beside the river.';
+  const observation={id:'weak-object',at:visitStamp(0),source:'automatic',appName:'Gemini',summary:'原文摘录',
+    activityEvidence:{kind:'reading',readingSource:'visible-content',titleSource:'fragment-label',title:'本屏可见 · Sediment layers',
+      visibleLines:[line,'Field transects were marked along the estuary.']}};
+  const result=buildActivityStorylines({observations:[observation]});
+  assert.equal(result.goals[0].evidenceKind,'screen-text');const fact=evidence(result.goals[0])[0];
+  assert.equal(fact.excerptLabel,observation.activityEvidence.title);assert.deepEqual(fact.excerptLines,observation.activityEvidence.visibleLines);
+  assert.ok(fact.excerptRepeatKey);assert.equal(result.goals[0].taskId,undefined);
+  for(const fields of [{source:'manual'},{attribution:{manual:true}},{taskId:'owned'}]) {
+    const owned=buildActivityStorylines({observations:[{...observation,...fields}]});
+    assert.equal(evidence(owned.goals[0])[0].excerptRepeatKey,undefined);
+  }
 });

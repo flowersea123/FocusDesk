@@ -324,11 +324,11 @@ export function createFocusReview(dataPath: string, { now = Date.now }: { now?: 
         }
         const dailyObservations = observations.filter(o => typeof o.summary === 'string' && o.summary.trim() &&
           Date.parse(o.at) >= begin && Date.parse(o.at) < end && Date.parse(o.at) <= at)
-          .map(({ id, at, summary, nextStep, attribution, detailSource, source = 'manual', appName, pageTitle, taskId, activityEvidence,
+          .map(({ id, at, summary, nextStep, attribution, detailSource, source = 'manual', appName, pageTitle, taskId, activityEvidence, screenVisitId,
             paper, readingDocument, readingSection, readingPosition, readingConfirmed, completedParts, progress }) => ({
             id, at, summary, source, ...(detailSource ? {detailSource} : {}), ...(attribution ? {attribution} : {}), ...(nextStep ? { nextStep } : {}), ...(appName ? { appName } : {}),
             ...(pageTitle ? { pageTitle } : {}), ...(taskId !== undefined ? { taskId } : {}),
-            ...(activityEvidence ? {activityEvidence} : {}), ...(paper ? {paper} : {}),
+            ...(activityEvidence ? {activityEvidence} : {}), ...(screenVisitId ? {screenVisitId} : {}), ...(paper ? {paper} : {}),
             ...(readingDocument ? {readingDocument} : {}), ...(readingSection ? {readingSection} : {}),
             ...(readingPosition ? {readingPosition} : {}),
             ...(readingConfirmed ? {readingConfirmed} : {}),

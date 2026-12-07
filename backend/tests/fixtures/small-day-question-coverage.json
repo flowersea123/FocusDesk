@@ -1,0 +1,432 @@
+{
+  "description": "Synthetic daily-change failure captured from the actual 8k local model. Reconstructs the original source statements with original evidence IDs, without gateway logs.",
+  "generator": {
+    "count": 32,
+    "prefix": "第{number}条合成工作记录：",
+    "boilerplate": "整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。",
+    "repeat": 16,
+    "additions": {
+      "0": "最初计划：17:00提交阅读笔记。",
+      "15": "后续修改：提交截止时间改为18:30。",
+      "31": "最后进展：阅读笔记已提交，正在等待导师反馈。"
+    }
+  },
+  "header": {
+    "schemaVersion": 1,
+    "date": "2099-01-01",
+    "today": "2099-01-01",
+    "timezone": "Asia/Shanghai",
+    "coverage": {
+      "partial": true,
+      "trackingSince": "2099-01-01T15:59:00.000Z",
+      "aiUnavailable": false,
+      "captureGapCount": 0,
+      "unclassifiedPoints": 0,
+      "evidenceId": "Ec54562e4b66f318e"
+    },
+    "totals": {
+      "evidenceCount": 33,
+      "focusTimerSeconds": 0,
+      "foreground": []
+    },
+    "taskSnapshot": {
+      "asOfDate": "2099-01-01",
+      "appliesToReview": true,
+      "taskEvidenceIds": []
+    }
+  },
+  "records": [
+    {
+      "id": "Ec7858ef233083fdb",
+      "at": "2099-01-01T01:00:00.000Z",
+      "localTime": "09:00:00"
+    },
+    {
+      "id": "E1cea46a5114854ea",
+      "at": "2099-01-01T01:01:00.000Z",
+      "localTime": "09:01:00"
+    },
+    {
+      "id": "Ee3d3fb63f96ad170",
+      "at": "2099-01-01T01:02:00.000Z",
+      "localTime": "09:02:00"
+    },
+    {
+      "id": "Ee8d86ba4a0301d6b",
+      "at": "2099-01-01T01:03:00.000Z",
+      "localTime": "09:03:00"
+    },
+    {
+      "id": "E0b3ab789008c9bbf",
+      "at": "2099-01-01T01:04:00.000Z",
+      "localTime": "09:04:00"
+    },
+    {
+      "id": "Efd98898a48ea97a8",
+      "at": "2099-01-01T01:05:00.000Z",
+      "localTime": "09:05:00"
+    },
+    {
+      "id": "Ee6a7cc026f59a45a",
+      "at": "2099-01-01T01:06:00.000Z",
+      "localTime": "09:06:00"
+    },
+    {
+      "id": "E171943c2285a9f47",
+      "at": "2099-01-01T01:07:00.000Z",
+      "localTime": "09:07:00"
+    },
+    {
+      "id": "Ec698f05ce509137b",
+      "at": "2099-01-01T01:08:00.000Z",
+      "localTime": "09:08:00"
+    },
+    {
+      "id": "Ea40d58d86ac3c2d5",
+      "at": "2099-01-01T01:09:00.000Z",
+      "localTime": "09:09:00"
+    },
+    {
+      "id": "E1fc63fb9ced9fff5",
+      "at": "2099-01-01T01:10:00.000Z",
+      "localTime": "09:10:00"
+    },
+    {
+      "id": "E8171febc66e97676",
+      "at": "2099-01-01T01:11:00.000Z",
+      "localTime": "09:11:00"
+    },
+    {
+      "id": "E03b8805dd83069b9",
+      "at": "2099-01-01T01:12:00.000Z",
+      "localTime": "09:12:00"
+    },
+    {
+      "id": "E0e6461e764c30ddb",
+      "at": "2099-01-01T01:13:00.000Z",
+      "localTime": "09:13:00"
+    },
+    {
+      "id": "E56126d55ec13d40d",
+      "at": "2099-01-01T01:14:00.000Z",
+      "localTime": "09:14:00"
+    },
+    {
+      "id": "Ef46c7b9ca5f9d84f",
+      "at": "2099-01-01T01:15:00.000Z",
+      "localTime": "09:15:00"
+    },
+    {
+      "id": "E88049949ee6acffe",
+      "at": "2099-01-01T01:16:00.000Z",
+      "localTime": "09:16:00"
+    },
+    {
+      "id": "Eda05697f04a770cc",
+      "at": "2099-01-01T01:17:00.000Z",
+      "localTime": "09:17:00"
+    },
+    {
+      "id": "E9e195614fd35c274",
+      "at": "2099-01-01T01:18:00.000Z",
+      "localTime": "09:18:00"
+    },
+    {
+      "id": "Ee8abb2812d333dfb",
+      "at": "2099-01-01T01:19:00.000Z",
+      "localTime": "09:19:00"
+    },
+    {
+      "id": "E694e21647e988bfc",
+      "at": "2099-01-01T01:20:00.000Z",
+      "localTime": "09:20:00"
+    },
+    {
+      "id": "E6cdcfaae77ba79e4",
+      "at": "2099-01-01T01:21:00.000Z",
+      "localTime": "09:21:00"
+    },
+    {
+      "id": "Ecbb74bc7ef257475",
+      "at": "2099-01-01T01:22:00.000Z",
+      "localTime": "09:22:00"
+    },
+    {
+      "id": "E977915155b90178c",
+      "at": "2099-01-01T01:23:00.000Z",
+      "localTime": "09:23:00"
+    },
+    {
+      "id": "E811964ea5e34b002",
+      "at": "2099-01-01T01:24:00.000Z",
+      "localTime": "09:24:00"
+    },
+    {
+      "id": "E05dbe526e3b60587",
+      "at": "2099-01-01T01:25:00.000Z",
+      "localTime": "09:25:00"
+    },
+    {
+      "id": "E47ead1524539814f",
+      "at": "2099-01-01T01:26:00.000Z",
+      "localTime": "09:26:00"
+    },
+    {
+      "id": "E8b6bc41a8066d205",
+      "at": "2099-01-01T01:27:00.000Z",
+      "localTime": "09:27:00"
+    },
+    {
+      "id": "E6b3f93990573983f",
+      "at": "2099-01-01T01:28:00.000Z",
+      "localTime": "09:28:00"
+    },
+    {
+      "id": "Ea87663667c4f8543",
+      "at": "2099-01-01T01:29:00.000Z",
+      "localTime": "09:29:00"
+    },
+    {
+      "id": "E732f85fe57754b87",
+      "at": "2099-01-01T01:30:00.000Z",
+      "localTime": "09:30:00"
+    },
+    {
+      "id": "Ec1e040867c5aafd8",
+      "at": "2099-01-01T01:31:00.000Z",
+      "localTime": "09:31:00"
+    }
+  ],
+  "coverage": {
+    "kind": "coverage",
+    "source": "当日记录范围与计时统计",
+    "text": "日期 2099-01-01，时区 Asia/Shanghai。 当天有 32 条带时间的来源记录。离散采样之间的活动未知。 该日超出完整追踪范围。最早可用追踪时间：2099-01-01T15:59:00.000Z。 专注计时累计 0 秒。 任务清单为读取时快照，共 0 项。",
+    "id": "Ec54562e4b66f318e"
+  },
+  "question": "根据这些合成工作记录，原先计划几点提交阅读笔记、后来改到几点，最后提交了吗？",
+  "previousWorkingNotes": [
+    {
+      "text": "最初计划：17:00提交阅读笔记。",
+      "sources": [
+        {
+          "id": "Ec7858ef233083fdb",
+          "kind": "confirmed-note",
+          "localTime": "09:00:00"
+        }
+      ]
+    },
+    {
+      "text": "整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。",
+      "sources": [
+        {
+          "id": "E171943c2285a9f47",
+          "kind": "confirmed-note",
+          "localTime": "09:07:00"
+        },
+        {
+          "id": "Ec698f05ce509137b",
+          "kind": "confirmed-note",
+          "localTime": "09:08:00"
+        },
+        {
+          "id": "Ea40d58d86ac3c2d5",
+          "kind": "confirmed-note",
+          "localTime": "09:09:00"
+        },
+        {
+          "id": "E1fc63fb9ced9fff5",
+          "kind": "confirmed-note",
+          "localTime": "09:10:00"
+        },
+        {
+          "id": "E8171febc66e97676",
+          "kind": "confirmed-note",
+          "localTime": "09:11:00"
+        },
+        {
+          "id": "E03b8805dd83069b9",
+          "kind": "confirmed-note",
+          "localTime": "09:12:00"
+        },
+        {
+          "id": "E0e6461e764c30ddb",
+          "kind": "confirmed-note",
+          "localTime": "09:13:00"
+        },
+        {
+          "id": "E56126d55ec13d40d",
+          "kind": "confirmed-note",
+          "localTime": "09:14:00"
+        },
+        {
+          "id": "Ef46c7b9ca5f9d84f",
+          "kind": "confirmed-note",
+          "localTime": "09:15:00"
+        },
+        {
+          "id": "E88049949ee6acffe",
+          "kind": "confirmed-note",
+          "localTime": "09:16:00"
+        },
+        {
+          "id": "Eda05697f04a770cc",
+          "kind": "confirmed-note",
+          "localTime": "09:17:00"
+        },
+        {
+          "id": "E9e195614fd35c274",
+          "kind": "confirmed-note",
+          "localTime": "09:18:00"
+        },
+        {
+          "id": "E05dbe526e3b60587",
+          "kind": "confirmed-note",
+          "localTime": "09:25:00"
+        },
+        {
+          "id": "E47ead1524539814f",
+          "kind": "confirmed-note",
+          "localTime": "09:26:00"
+        },
+        {
+          "id": "E8b6bc41a8066d205",
+          "kind": "confirmed-note",
+          "localTime": "09:27:00"
+        },
+        {
+          "id": "E6b3f93990573983f",
+          "kind": "confirmed-note",
+          "localTime": "09:28:00"
+        },
+        {
+          "id": "Ea87663667c4f8543",
+          "kind": "confirmed-note",
+          "localTime": "09:29:00"
+        },
+        {
+          "id": "E732f85fe57754b87",
+          "kind": "confirmed-note",
+          "localTime": "09:30:00"
+        },
+        {
+          "id": "Ec1e040867c5aafd8",
+          "kind": "confirmed-note",
+          "localTime": "09:31:00"
+        }
+      ]
+    },
+    {
+      "text": "第20条合成工作记录：整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。",
+      "sources": [
+        {
+          "id": "Ee8abb2812d333dfb",
+          "kind": "confirmed-note",
+          "localTime": "09:19:00"
+        }
+      ]
+    },
+    {
+      "text": "第21条合成工作记录：整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。",
+      "sources": [
+        {
+          "id": "E694e21647e988bfc",
+          "kind": "confirmed-note",
+          "localTime": "09:20:00"
+        }
+      ]
+    },
+    {
+      "text": "第22条合成工作记录：整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。",
+      "sources": [
+        {
+          "id": "E6cdcfaae77ba79e4",
+          "kind": "confirmed-note",
+          "localTime": "09:21:00"
+        }
+      ]
+    },
+    {
+      "text": "最后进展：阅读笔记已提交，正在等待导师反馈。",
+      "sources": [
+        {
+          "id": "Ec1e040867c5aafd8",
+          "kind": "confirmed-note",
+          "localTime": "09:31:00"
+        }
+      ]
+    },
+    {
+      "text": "专注计时累计 0 秒。",
+      "sources": [
+        {
+          "id": "Ec54562e4b66f318e",
+          "kind": "coverage"
+        }
+      ]
+    },
+    {
+      "text": "任务清单为读取时快照，共 0 项。",
+      "sources": [
+        {
+          "id": "Ec54562e4b66f318e",
+          "kind": "coverage"
+        }
+      ]
+    },
+    {
+      "text": "该日超出完整追踪范围。",
+      "sources": [
+        {
+          "id": "Ec54562e4b66f318e",
+          "kind": "coverage"
+        }
+      ]
+    }
+  ],
+  "wrongModelAnswer": {
+    "paragraphs": [
+      {
+        "text": "原先计划于 09:00 提交阅读笔记，最终于 09:31 完成提交。",
+        "sourceIds": [
+          "Ec7858ef233083fdb",
+          "Ec1e040867c5aafd8"
+        ]
+      }
+    ]
+  },
+  "previousReturnedAnswer": {
+    "date": "2099-01-01",
+    "paragraphs": [
+      {
+        "text": "最初计划：17:00提交阅读笔记。",
+        "sourceIds": [
+          "Ec7858ef233083fdb"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "Ec7858ef233083fdb",
+        "kind": "confirmed-note",
+        "source": "手动记录",
+        "text": "第1条合成工作记录：整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。整理资料、给办公室盆栽浇水、检查文档格式并休息片刻。最初计划：17:00提交阅读笔记。",
+        "at": "2099-01-01T01:00:00.000Z",
+        "localTime": "09:00:00"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "text": "最初计划：17:00提交阅读笔记。",
+      "id": "Ec7858ef233083fdb"
+    },
+    {
+      "text": "后续修改：提交截止时间改为18:30。",
+      "id": "Ef46c7b9ca5f9d84f"
+    },
+    {
+      "text": "最后进展：阅读笔记已提交，正在等待导师反馈。",
+      "id": "Ec1e040867c5aafd8"
+    }
+  ]
+}

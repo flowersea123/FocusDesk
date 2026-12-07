@@ -94,5 +94,44 @@
 .day-window-clues summary { grid-template-columns: 3.4em minmax(0,1fr) 10px; }
 .day-window-clues summary::after { content: ''; align-self: center; width: 5px; height: 5px; border: solid #657187; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .day-window-clues details[open] > summary::after { transform: rotate(225deg); }
+
+.day-screen-excerpts { margin: 16px 0 4px; color: #44536c; }
+.day-screen-excerpts > summary { width: fit-content; padding: 6px 0; font-size: 13px; font-weight: 600; cursor: pointer; }
+.day-screen-excerpts ol { margin: 6px 0 0; padding: 0; list-style: none; }
+.day-screen-excerpts li { padding: 10px 0; border-top: 1px solid #e4e8ef; }
+.day-screen-excerpts small { color: #657187; font-variant-numeric: tabular-nums; }
+.day-screen-excerpts p { margin: 4px 0 0; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .day-activity-card .day-reading-original summary { color: #2456ae; font-size: 12px; }
 .day-activity-card .day-reading-original p { margin-top: 9px; padding-left: 12px; border-left: 2px solid #dde6f6; color: #566173; font-size: 13px; }
+
+.day-foreground-coverage { margin: 18px 0 8px; padding: 14px 16px; border: 1px solid #e0e6ee; border-radius: 12px; color: #4b5a70; }
+.day-foreground-coverage header { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.day-foreground-coverage h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.day-foreground-coverage small { font-size: 11px; color: #657187; }
+.day-foreground-coverage ol { list-style: none; padding: 0; margin: 10px 0 0; }
+.day-foreground-coverage ol > li { padding: 9px 0; border-top: 1px solid #e7ebf1; }
+.day-foreground-coverage li > div { display: flex; gap: 8px 14px; align-items: baseline; flex-wrap: wrap; }
+.day-foreground-coverage time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.day-foreground-coverage strong { font-size: 13px; font-weight: 600; }
+.day-foreground-coverage p { margin: 4px 0 0; font-size: 12px; }
+.day-foreground-coverage details { margin-top: 7px; font-size: 12px; }
+.day-foreground-coverage summary { cursor: pointer; color: #566982; }
+.day-foreground-coverage details ul { list-style: none; padding: 0; margin: 5px 0; }
+.day-foreground-coverage details li { padding: 4px 0; overflow-wrap: anywhere; }
+@media(max-width:740px) { .day-foreground-coverage { padding: 12px; } .day-foreground-coverage header { display: grid; } }
+
+.day-screen-excerpts > summary small { display: block; max-width: 78ch; margin-top: 4px; font-weight: 400; overflow-wrap: anywhere; }
+.day-screen-excerpts strong { display: block; margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
+
+.day-screen-excerpts h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.day-screen-excerpts details > summary { font-size: 12px; padding: 5px 0; cursor: pointer; }
+
+.day-recent-subjects { margin: 6px 0 18px; padding: 14px 16px; border: 1px solid #dce5f0; border-radius: 12px; background: #f8faff; }
+.day-recent-subjects header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 14px; }
+.day-recent-subjects h3 { margin: 0; font-size: 15px; }
+.day-recent-subjects header small { color: #627188; font-size: 11px; }
+.day-recent-subjects > ol { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 14px 20px; padding: 0; margin: 12px 0 0; list-style: none; }
+.day-recent-subjects h4 { margin: 0 0 6px; font-size: 14px; color: #233c61; overflow-wrap: anywhere; }
+.day-recent-source { display: flex; flex-wrap: wrap; gap: 3px 10px; color: #64748b; font-size: 11px; font-variant-numeric: tabular-nums; }
+.day-recent-subjects blockquote { margin: 7px 0 0; padding-left: 9px; border-left: 2px solid #dce5f0; color: #53647a; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.day-recent-subjects details { margin-top: 6px; font-size: 11px; color: #64748b; }

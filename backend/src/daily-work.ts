@@ -1,6 +1,6 @@
 import { isScreenTextOnly, observedScreenTopic } from '../../contracts/visible-topic.ts';
 import { groupAiConversations, describeConversationTurn, conversationContentTurn } from '../../contracts/ai-conversations.ts';
-import type { AiSession, DailyWorkActivity, ReviewObservation } from '../../contracts/focus-review.ts';
+import { screenExcerptCaption, screenReviewObservations, type AiSession, type DailyWorkActivity, type ReviewObservation } from '../../contracts/focus-review.ts';
 import type { ActivityEvidence } from '../../contracts/screen-checkpoint.ts';
 import { materialWindowTitle } from './study-material.ts';
 import type { ObservationTask } from './reading-attribution.ts';
@@ -47,6 +47,7 @@ function matchingGroup(groups: Group[], text: string): Group | undefined {
 
 /** Deduplicated daily outcomes and a chronology of the material and actual conversation excerpts supporting them. */
 export function dailyWork(observations: ReviewObservation[], sessions: AiSession[], tasks: readonly ObservationTask[] = [], day?:{date?:string;timezone?:string}): DailyWorkActivity[] {
+  observations=screenReviewObservations(observations,day ?? {});
   const groups = new Map<string,Group>();
   function group(id: string, title: string): Group {
     if (!groups.has(id)) groups.set(id, {activity:{title,completedItems:[],events:[]},
@@ -57,7 +58,7 @@ export function dailyWork(observations: ReviewObservation[], sessions: AiSession
   const titles = new Map<string,string>();
   for (const row of observations) if (row.paper?.title) titles.set(paperIdKey(row.paper.id), row.paper.title);
   const materials = observations.flatMap(row => {
-    if (isScreenTextOnly(row)) return [];
+    if (isScreenTextOnly(row) || row.activityEvidence?.readingSource === 'visible-content') return [];
     const filename = row.taskId && (materialWindowTitle(row.pageTitle,row.appName) ?? paperWindowTitle(row));
     const detail: ActivityEvidence | undefined = material(row,titles) ?? (filename ? {kind:'reading' as const, title:filename} : undefined);
     return detail ? [{row, detail}] : [];
@@ -112,6 +113,16 @@ export function dailyWork(observations: ReviewObservation[], sessions: AiSession
 
   const materialGroups = [...groups].filter(([id]) => !id.startsWith('task:')).map(([,group]) => group);
   for (const row of observations) {
+    const detail=row.activityEvidence;
+    if (detail?.readingSource==='visible-content' && detail.visibleLines?.length) {
+      const caption=screenExcerptCaption(detail);
+      const task=tasks.find(t=>t.id===row.taskId);
+      if (caption.weak && !task) continue;
+      const g=task ? group('task:'+task.id,task.title) : group('screen:'+JSON.stringify([row.appName,detail.title]),detail.title);
+      g.activity.events.push({at:row.at,kind:'reading',source:row.appName ?? '屏幕记录',
+        text:[caption.text,...detail.visibleLines].join(' · '),evidence:row.summary});
+      continue;
+    }
     const topic = observedScreenTopic(row);
     if (topic !== undefined) {
       if (topic) {
