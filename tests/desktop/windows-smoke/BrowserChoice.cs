@@ -60,14 +60,21 @@ static class BrowserChoice {
     static string Normalize(string text) {
         return (text??"").Replace('‘','\'').Replace('’','\'').Replace('“','\'').Replace('”','\'').Trim();
     }
+    static string Identifier(string value) {
+        return Regex.IsMatch(value??"", @"^[A-Za-z0-9_. -]{1,48}$") ? value : "other";
+    }
     static string Choose(IntPtr hwnd,bool select) {
         var root=AutomationElement.FromHandle(hwnd);
         var elements=root.FindAll(TreeScope.Subtree,Condition.TrueCondition);
         AutomationElement edge=null,once=null;
         bool http=false, otherProtocol=false, updateNotice=false, appPrompt=false;
         var labels=new HashSet<string>();
+        var roles=new HashSet<string>();
+        int named=0;
         foreach (AutomationElement element in elements) {
             string label=Normalize(element.Current.Name);
+            if (label.Length>0) named++;
+            if (roles.Count<10) roles.Add(Identifier(element.Current.ControlType.ProgrammaticName));
             if (Regex.IsMatch(label,@"^(?:Select|Choose) an app to open (?:this|the) ['""]?http['""]? (?:link|protocol)\.?$",RegexOptions.IgnoreCase) ||
                 Regex.IsMatch(label,@"^(?:Select|Choose) (?:a default|an) app for ['""]?http['""]? links?\.?$",RegexOptions.IgnoreCase) ||
                 Regex.IsMatch(label,@"^选择(?:一个)?应用(?:以|来)?打开(?:此|这个|该)?\s*['""]?http['""]?\s*(?:链接|协议)[。.]?$",RegexOptions.IgnoreCase)) http=true;
@@ -83,7 +90,8 @@ static class BrowserChoice {
         }
         if (!http || otherProtocol || !appPrompt || edge==null || once==null) {
             return "unrecognized (HTTP="+http+", other protocol="+otherProtocol+", Edge="+(edge!=null)+", Just once="+(once!=null)+
-                ", update notice="+updateNotice+", known buttons="+String.Join(",",labels)+")";
+                ", update notice="+updateNotice+", nodes="+elements.Count+", named="+named+", framework="+
+                Identifier(root.Current.FrameworkId)+", roles="+String.Join(",",roles)+", known buttons="+String.Join(",",labels)+")";
         }
         if (!select) return "existing HTTP browser chooser was left in place";
         if (GetForegroundWindow()!=hwnd || !Picker(hwnd)) return "changed-before-selection";
@@ -127,6 +135,14 @@ static class BrowserChoice {
                 if (Picker(hwnd)) {
                     bool fresh=!before.Contains(hwnd.ToInt64().ToString(CultureInfo.InvariantCulture));
                     string result=Choose(hwnd,fresh);
+                    // XAML can expose the HWND before its accessibility tree has finished loading.
+                    var clock=Stopwatch.StartNew();
+                    while (fresh && result.StartsWith("unrecognized",StringComparison.Ordinal) && clock.ElapsedMilliseconds<10000 &&
+                        GetForegroundWindow()==hwnd && Picker(hwnd)) {
+                        Thread.Sleep(400);
+                        if (GetForegroundWindow()!=hwnd || !Picker(hwnd)) { result="dialog-changed-during-readiness";break; }
+                        result=Choose(hwnd,true);
+                    }
                     if (!fresh) { Console.WriteLine("Windows shortcut browser chooser was already present: "+result);return 0; }
                     Console.WriteLine("Windows shortcut browser chooser: "+result);
                     return result=="selected" ? 0 : 3;
