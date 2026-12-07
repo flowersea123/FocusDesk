@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import { windowsTextLayout, recognizeWindowsText, nativeWindowsText, windowsTextWithFallback } from '../src/foreground-platform/windows-text.ts';
+import { connectWindowsOcr, NATIVE_OCR_BUDGETS, windowsTextLayout, nativeWindowsText, windowsTextWithFallback } from '../src/foreground-platform/windows-text.ts';
 import {recognizeOfflineText} from '../src/foreground-platform/offline-ocr.ts';
 import {ocrJpeg} from '../src/foreground-platform/ocr-image.ts';
 import { cropFromText } from '../src/visible-lesson.ts';
@@ -26,6 +26,51 @@ const layout = {width:1000,height:700,boxes:[
 const assets=path.resolve(process.env.FOCUSDESK_TEST_OCR_ASSETS||fileURLToPath(new URL('../../.cache/m1-toolchain/windows-ocr/assets/',import.meta.url)));
 let hasAssets=false;try {await access(path.join(assets,'manifest.json'));hasAssets=true;}catch{}
 const bilingualImage=async()=>'data:image/jpeg;base64,'+(await readFile(new URL('./fixtures/windows-ocr/bilingual.jpg',import.meta.url))).toString('base64');
+
+function nativeHelper(code) {return spawn(process.execPath,['-e',code],{stdio:'pipe'});}
+
+test('cold native initialization has its own cap and sends JPEG only after policy/capability readiness',async()=>{
+  const child=nativeHelper(`
+    let ready=false,data='';process.stdin.setEncoding('utf8');
+    process.stdin.on('data',chunk=>{if(!ready){process.stdout.write('bad\\n');process.exit(5);}data+=chunk;});
+    process.stdin.on('end',()=>{if(data!==${JSON.stringify(image.split(',')[1])})process.exit(6);
+      process.stdout.write(JSON.stringify({width:2,height:2,boxes:[]})+'\\n');});
+    setTimeout(()=>{ready=true;process.stdout.write('{"type":"ready"}\\n');},300);
+  `);
+  const closed=once(child,'close');
+  const result=await connectWindowsOcr(child,image,undefined,{startupMs:5000,recognitionMs:150});
+  await closed;
+  assert.equal(result.kind,'content');assert.equal(result.layout.width,2);
+  assert.ok(result.timing.startupMs>=250);assert.ok(result.timing.recognitionMs<150);
+  assert.deepEqual(NATIVE_OCR_BUDGETS,{startupMs:20_000,recognitionMs:5500});
+});
+
+test('native startup/recognition timeouts and cancellation kill the helper without enabling offline retry',async()=>{
+  const cases=[['startup-timeout',`setInterval(()=>{},1000);`],
+    ['recognition-timeout',`process.stdout.write('{"type":"ready"}\\n');setInterval(()=>{},1000);`]];
+  for(const [stage,code]of cases) {
+    const child=nativeHelper(code),closed=once(child,'close');
+    const result=await connectWindowsOcr(child,image,undefined,{startupMs:stage==='startup-timeout'?120:5000,recognitionMs:100});
+    await closed;assert.equal(result.kind,'unavailable');assert.equal(result.reason,'failure');assert.equal(result.stage,stage);
+    assert.equal(await windowsTextWithFallback(result,image,undefined,async()=>assert.fail('timeout must not retry pixels')),undefined);
+    assert.notEqual(child.signalCode,null);
+  }
+  const child=nativeHelper('setInterval(()=>{},1000)'),closed=once(child,'close'),stop=new AbortController();
+  const pending=connectWindowsOcr(child,image,stop.signal,NATIVE_OCR_BUDGETS);stop.abort();
+  assert.equal((await pending).stage,'cancelled');await closed;
+});
+
+test('native denials before readiness and malformed protocol never receive a JPEG or enable offline OCR',async()=>{
+  for(const code of [
+    `process.stdin.on('data',()=>process.stdout.write('unexpected pixels\\n'));setTimeout(()=>process.stdout.write('{"unavailable":"blocked","stage":"policy"}\\n'),40);`,
+    `process.stdout.write('{"type":"ready","extra":"invalid"}\\n');`,
+  ]) {
+    const child=nativeHelper(code),closed=once(child,'close');
+    const result=await connectWindowsOcr(child,image,undefined,{startupMs:5000,recognitionMs:100});await closed;
+    assert.ok(result.reason==='blocked'||result.reason==='failure');
+    assert.equal(await windowsTextWithFallback(result,image,undefined,async()=>assert.fail('denial/invalid protocol cannot retry')),undefined);
+  }
+});
 
 test('only a missing native API or language permits offline fallback; denials and failures never retry pixels',async()=>{
   const calls=[];
@@ -144,25 +189,14 @@ test('native exclusions cover private browsing and FocusDesk reader/report/brows
   assert.equal(own.test('FocusDesk research notes - Word'),false);
 });
 
-test('Windows native capability and installed offline fallback read a generated image without desktop sampling or a model', {skip:process.platform!=='win32',timeout:30_000}, async t => {
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
-  const source = `Add-Type -AssemblyName System.Drawing
-    $image = New-Object System.Drawing.Bitmap(1000,300)
-    $graphics = [System.Drawing.Graphics]::FromImage($image)
-    $graphics.Clear([System.Drawing.Color]::White)
-    $font = New-Object System.Drawing.Font('Arial',36)
-    $graphics.DrawString('Coastal sensor calibration', $font, [System.Drawing.Brushes]::Black, 45, 70)
-    $bytes = New-Object System.IO.MemoryStream
-    $image.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-    [Console]::Write([Convert]::ToBase64String($bytes.ToArray()))
-    $bytes.Dispose(); $font.Dispose(); $graphics.Dispose(); $image.Dispose()`;
-  const {stdout} = await promisify(execFile)(powershell,['-NoLogo','-NoProfile','-NonInteractive','-Command',source],{windowsHide:true,timeout:10_000,maxBuffer:1_400_000});
-  const input='data:image/jpeg;base64,'+stdout.trim(),signal=new AbortController().signal;
+test('Windows native capability and installed offline fallback read the bilingual JPEG without desktop sampling or a model', {skip:process.platform!=='win32',timeout:40_000}, async t => {
+  const input=await bilingualImage(),signal=new AbortController().signal;
   const native=await nativeWindowsText(input,signal);
-  t.diagnostic(JSON.stringify(native.kind==='content'?{native:'available'}:{native:native.reason,stage:native.stage}));
-  const text = await recognizeWindowsText(input,signal,(image,signal)=>recognizeOfflineText(image,signal,assets));
+  t.diagnostic(JSON.stringify({...native.kind==='content'?{native:'available'}:{native:native.reason,stage:native.stage},timing:native.timing}));
+  const text = await windowsTextWithFallback(native,input,signal,(image,signal)=>recognizeOfflineText(image,signal,assets));
   assert.ok(text,'Windows release must read through native OCR or its installed local bundle, without manual dependencies');
-  assert.equal(text.width,1000);assert.equal(text.height,300);
+  assert.equal(text.width,1200);assert.equal(text.height,700);
   assert.match(text.boxes.map(box=>box.text).join(' '),/Coastal sensor calibration/iu);
-  assert.ok(text.boxes.every(box=>box.y-box.height/2>=0&&box.y+box.height/2<=300));
+  assert.match(text.boxes.map(box=>box.text).join(' '),/海岸传感器校准记录/u);
+  assert.ok(text.boxes.every(box=>box.y-box.height/2>=0&&box.y+box.height/2<=700));
 });

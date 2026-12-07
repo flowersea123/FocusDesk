@@ -28,10 +28,6 @@ try {
         $task.Wait()
         return $task.Result
     }
-    $stage = 'input'
-    $encoded = [Console]::In.ReadToEnd()
-    if ($encoded.Length -gt 1398112) { throw 'Image too large' }
-    $bytes = [Convert]::FromBase64String($encoded)
     $stage = 'language'
     # The bundled reader promises both English and simplified Chinese. Prefer
     # Windows' bilingual Chinese recognizer; an English-only optional install
@@ -43,6 +39,14 @@ try {
         [Console]::WriteLine('{"unavailable":"language","stage":"language"}')
         exit
     }
+    # Bootstrap may include CLR/WinRT cold initialization. Do not request image
+    # bytes until both policy and native language capability have been checked.
+    [Console]::WriteLine('{"type":"ready"}')
+    [Console]::Out.Flush()
+    $stage = 'input'
+    $encoded = [Console]::In.ReadToEnd()
+    if ($encoded.Length -gt 1398112) { throw 'Image too large' }
+    $bytes = [Convert]::FromBase64String($encoded)
     $stage = 'decode'
     $stream = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
     $writer = New-Object Windows.Storage.Streams.DataWriter($stream)

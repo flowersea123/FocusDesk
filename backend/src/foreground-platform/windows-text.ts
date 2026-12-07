@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,61 @@ export function windowsTextLayout(value: unknown): WindowText | undefined {
   return {width:row.width,height:row.height,boxes};
 }
 
-type NativeText = {kind:'content'; layout:WindowText} | {kind:'unavailable';reason:'api'|'language'|'blocked'|'failure';stage?:string};
+type NativeTiming = {startupMs:number; recognitionMs:number};
+type NativeText = ({kind:'content'; layout:WindowText} | {kind:'unavailable';reason:'api'|'language'|'blocked'|'failure';stage?:string}) & {timing?:NativeTiming};
+type Budgets = {startupMs:number; recognitionMs:number};
+
+// Starting the CLR/WinRT host has a separate, abortable cold-start ceiling.
+// Ready hosts proceed immediately; only the post-handshake limit sees pixels.
+export const NATIVE_OCR_BUDGETS:Budgets={startupMs:20_000,recognitionMs:5500};
+
+/** Policy/capability handshake precedes all image transmission. */
+export function connectWindowsOcr(child:ChildProcessWithoutNullStreams,image:string,signal:AbortSignal|undefined,
+  budgets:Budgets):Promise<NativeText> {
+  const jpeg=ocrJpeg(image);
+  return new Promise(resolve=>{
+    const at=Date.now();let readyAt=0,done=false,buffer='',size=0;
+    let timer:ReturnType<typeof setTimeout>;
+    function finish(result:NativeText) {
+      if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);
+      child.stdin.destroy();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
+      resolve({...result,timing:{startupMs:(readyAt||Date.now())-at,recognitionMs:readyAt?Date.now()-readyAt:0}});
+    }
+    const failure=(stage:string)=>finish({kind:'unavailable',reason:'failure',stage});
+    const abort=()=>failure('cancelled');
+    timer=setTimeout(()=>failure('startup-timeout'),budgets.startupMs);
+    signal?.addEventListener('abort',abort,{once:true});
+    child.stdout.setEncoding('utf8');child.stderr.resume();
+    child.stdout.on('data',(chunk:string)=>{
+      if(done)return;size+=Buffer.byteLength(chunk);buffer+=chunk;
+      if(size>120_000)return failure('protocol');
+      let end;
+      while(!done&&(end=buffer.indexOf('\n'))>=0) {
+        const line=buffer.slice(0,end);buffer=buffer.slice(end+1);
+        try {
+          const output=JSON.parse(line);
+          if(!readyAt&&output?.type==='ready'&&Object.keys(output).length===1) {
+            if(!jpeg)return failure('input');
+            readyAt=Date.now();clearTimeout(timer);
+            timer=setTimeout(()=>failure('recognition-timeout'),budgets.recognitionMs);
+            child.stdin.end(image.slice(image.indexOf(',')+1));
+          } else if(output&&['api','language','blocked','failure'].includes(output.unavailable)) {
+            finish({kind:'unavailable',reason:output.unavailable,...(typeof output.stage==='string'?{stage:output.stage}:{})});
+          } else {
+            const layout=windowsTextLayout(output);
+            if(!readyAt||!jpeg||!layout||layout.width!==jpeg.width||layout.height!==jpeg.height)return failure('protocol');
+            finish({kind:'content',layout});
+          }
+        } catch {failure('protocol');}
+      }
+    });
+    child.stdin.on('error',()=>failure('connection'));
+    child.once('error',()=>failure('launch'));
+    child.once('close',()=>failure(readyAt?'recognition-closed':'startup-closed'));
+    if(signal?.aborted)abort();
+    if(!jpeg)failure('input');
+  });
+}
 
 /** Native capability diagnostics contain no captured text or error details. */
 export async function nativeWindowsText(image:string,signal?:AbortSignal):Promise<NativeText> {
@@ -37,26 +91,10 @@ export async function nativeWindowsText(image:string,signal?:AbortSignal):Promis
   try { source = await (command ??= readFile(script, 'utf8')); } catch { command = undefined; return {kind:'unavailable',reason:'failure'}; }
   if (signal?.aborted) return {kind:'unavailable',reason:'failure'};
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  return new Promise(resolve => {
-    // Run bundled commands normally; no ExecutionPolicy override, elevation or profile changes.
-    // Restricted script-file policy does not prevent normal interactive commands. Application
-    // control / constrained language failures abstain without switching to another OCR provider.
-    const child = execFile(powershell, ['-NoLogo','-NoProfile','-NonInteractive','-Command',source], {
-      timeout:5500,killSignal:'SIGKILL',maxBuffer:120_000,signal,windowsHide:true,encoding:'utf8',
-    }, (error, stdout) => {
-      if (error || signal?.aborted) return resolve({kind:'unavailable',reason:'failure'});
-      try {
-        const output=JSON.parse(stdout),layout=windowsTextLayout(output);
-        if(layout&&layout.width===jpeg.width&&layout.height===jpeg.height)return resolve({kind:'content',layout});
-        if(output&&['api','language','blocked','failure'].includes(output.unavailable))
-          return resolve({kind:'unavailable',reason:output.unavailable,...(typeof output.stage==='string'?{stage:output.stage}: {})});
-      } catch { /* Malformed output is not an unavailable capability. */ }
-      resolve({kind:'unavailable',reason:'failure'});
-    });
-    child.stdin?.on('error', () => {});
-    // Image bytes never appear in process arguments, files or diagnostic logs.
-    child.stdin?.end(image.slice(image.indexOf(',') + 1));
-  });
+  if(signal?.aborted)return {kind:'unavailable',reason:'failure'};
+  // No policy overrides, elevation, alternate interpreter, profiles or raw diagnostic logs.
+  const child=spawn(powershell,['-NoLogo','-NoProfile','-NonInteractive','-Command',source],{windowsHide:true,stdio:'pipe'});
+  return connectWindowsOcr(child,image,signal,NATIVE_OCR_BUDGETS);
 }
 
 /** Only an absent native API/language permits the bundled, fully offline reader. */

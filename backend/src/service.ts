@@ -335,7 +335,9 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
         if (installed) page = await outlook.current()?.catch(() => undefined);
         else if (pathname !== '/mail/preview') page = await availableMailPage();
         if (!page && installed && pathname === '/mail/connect') {
-          response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+          // Browsers also check form-action on the 303 to the installed mailbox's own port.
+          const destinations = ["'self'", outlook.origin].filter(Boolean).join(' ');
+          response.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; form-action ${destinations}; frame-ancestors 'none'; base-uri 'none'`);
           send(response,200,await readFile(new URL('../public/mail-start.html', import.meta.url)), 'text/html; charset=utf-8',head);
           return;
         }

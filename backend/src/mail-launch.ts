@@ -4,14 +4,20 @@ import { stat } from 'node:fs/promises';
 import { checkPrivateRequest } from './checkpoint-http.ts';
 import { readUpdateBody, WriteRequestError } from './write-policy.ts';
 
-/** The installed Mac app supplies this optional component. Visiting the setup page never starts it. */
+function mailOrigin(port: number): string | undefined {
+  if (Number.isInteger(port) && port >= 1 && port <= 65535) return 'http://127.0.0.1:' + port;
+}
+
+/** The desktop app supplies this optional component. Visiting its setup page never starts it. */
 export function packagedOutlook(signal: AbortSignal) {
   const entry = new URL('../optional-outlook/component.mjs', import.meta.url);
+  const port = Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184);
   let available: Promise<boolean> | undefined;
   let opened: Promise<string> | undefined;
   const installed = () => available ??= stat(entry).then(file => file.isFile(), () => false);
   return {
     installed,
+    origin: mailOrigin(port),
     current: () => opened,
     async submit(request: IncomingMessage): Promise<string> {
       checkPrivateRequest(request);
@@ -21,7 +27,7 @@ export function packagedOutlook(signal: AbortSignal) {
           await readUpdateBody(request, 5_000, 64) !== '') throw new WriteRequestError(400, 'INVALID_FORM', '邮箱连接请求无效。');
       if (!await installed()) throw new WriteRequestError(503, 'MAIL_UNAVAILABLE', '此安装未包含 Outlook 连接组件。');
       return opened ??= import(entry.href).then(({startOutlookPage}) =>
-        startOutlookPage({port:Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184), hub, signal})
+        startOutlookPage({port, hub, signal})
       ).catch(error => { opened = undefined; throw error; });
     },
   };
@@ -29,8 +35,9 @@ export function packagedOutlook(signal: AbortSignal) {
 
 /** Probe only the plugin's public script. Older versions lack the component header. */
 export async function availableMailPage(port = Number(process.env.FOCUSDESK_TRIAL_PORT ?? 5184)): Promise<string | null> {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const page = `http://127.0.0.1:${port}/`;
+  const origin = mailOrigin(port);
+  if (!origin) return null;
+  const page = origin + '/';
   try {
     const asset = await fetch(page + 'outlook-ui.js', { redirect: 'manual', signal: AbortSignal.timeout(1500) });
     if (!asset.body) return null;
