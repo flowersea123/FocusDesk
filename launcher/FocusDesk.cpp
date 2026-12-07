@@ -126,6 +126,7 @@ void onLine(const std::string& line) {
     port = static_cast<unsigned>(number); ready = true; KillTimer(windowHandle, 1);
     logEvent("BACKEND_READY"); testState("ready"); openUrl(L"");
   } else if (line.rfind("ERROR|", 0) == 0) {
+    KillTimer(windowHandle, 1);
     resultCode = 1; logEvent("HOST_ERROR"); tell(explanation(line.substr(6)), true); stopHost();
   } else if (line.rfind("IMPORT_CONFIRM|", 0) == 0) {
     logEvent("IMPORT_CONFIRM");
@@ -154,7 +155,13 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
   if (message == PIPE_LINE) { auto* line = reinterpret_cast<std::string*>(lParam); if (!quitting) onLine(*line); delete line; return 0; }
   if (message == PIPE_END) { if (!quitting) { logEvent("HOST_UNEXPECTED_EXIT"); resultCode = 1; tell(L"FocusDesk 后台服务已停止，请查看日志后重新启动。", true); stopHost(); } return 0; }
   if (message == COMMAND) { perform(static_cast<UINT>(wParam)); return 0; }
-  if (message == WM_TIMER) { resultCode = 1; tell(explanation("STARTUP_TIMEOUT"), true); stopHost(); return 0; }
+  if (message == WM_TIMER && wParam == 1) {
+    KillTimer(windowHandle, 1);
+    if (!ready && !quitting) {
+      resultCode = 1; logEvent("STARTUP_TIMEOUT"); tell(explanation("STARTUP_TIMEOUT"), true); stopHost();
+    }
+    return 0;
+  }
   if (message == TRAY) {
     if (lParam == WM_LBUTTONDBLCLK) perform(DASHBOARD);
     if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
@@ -179,13 +186,13 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam
 bool startHost() {
   SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
   HANDLE childInput{}, childOutput{}, outputPipe{};
-  if (!CreatePipe(&childInput, &inputPipe, &security, 0)) return false;
+  if (!CreatePipe(&childInput, &inputPipe, &security, 0)) { logEvent("HOST_INPUT_PIPE_FAILED"); return false; }
   SetHandleInformation(inputPipe, HANDLE_FLAG_INHERIT, 0);
-  if (!CreatePipe(&outputPipe, &childOutput, &security, 0)) { CloseHandle(childInput); return false; }
+  if (!CreatePipe(&outputPipe, &childOutput, &security, 0)) { logEvent("HOST_OUTPUT_PIPE_FAILED"); CloseHandle(childInput); return false; }
   SetHandleInformation(outputPipe, HANDLE_FLAG_INHERIT, 0);
   job = CreateJobObjectW(nullptr, nullptr);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{}; limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof(limit))) { CloseHandle(childInput); CloseHandle(childOutput); CloseHandle(outputPipe); return false; }
+  if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limit, sizeof(limit))) { logEvent("HOST_JOB_SETUP_FAILED"); CloseHandle(childInput); CloseHandle(childOutput); CloseHandle(outputPipe); return false; }
   STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW; startup.wShowWindow = SW_HIDE;
   startup.hStdInput = childInput; startup.hStdOutput = childOutput; startup.hStdError = childOutput;
   PROCESS_INFORMATION process{};
@@ -194,9 +201,12 @@ bool startHost() {
   SetEnvironmentVariableW(L"NODE_OPTIONS", nullptr); SetEnvironmentVariableW(L"NODE_PATH", nullptr);
   bool created = CreateProcessW(runtime.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, root.c_str(), &startup, &process);
   CloseHandle(childInput); CloseHandle(childOutput);
-  if (!created) { CloseHandle(outputPipe); return false; }
-  if (!AssignProcessToJobObject(job, process.hProcess)) { TerminateProcess(process.hProcess, 1); CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(outputPipe); return false; }
-  host = process.hProcess; ResumeThread(process.hThread); CloseHandle(process.hThread);
+  if (!created) { logEvent("HOST_RUNTIME_LAUNCH_FAILED"); CloseHandle(outputPipe); return false; }
+  if (!AssignProcessToJobObject(job, process.hProcess) || ResumeThread(process.hThread) == DWORD(-1)) {
+    logEvent("HOST_SUPERVISION_FAILED");
+    TerminateProcess(process.hProcess, 1); CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(outputPipe); return false;
+  }
+  host = process.hProcess; CloseHandle(process.hThread);
   reader = CreateThread(nullptr, 0, [](LPVOID parameter) -> DWORD {
     const auto outputPipe = static_cast<HANDLE>(parameter);
     char buffer[1024]; DWORD count{}; std::string pending;

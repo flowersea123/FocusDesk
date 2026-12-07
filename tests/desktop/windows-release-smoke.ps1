@@ -34,6 +34,7 @@ foreach ($item in @($app, $userData, $shortcut, $desktopIcon,
     Check (-not (Test-Path -LiteralPath $item)) "Existing FocusDesk state found at $item. Use a new Windows user."
 }
 Check (-not (Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)) 'Default port 8787 is occupied.'
+Check (-not (Get-NetTCPConnection -LocalPort 5184 -State Listen -ErrorAction SilentlyContinue)) 'A mailbox component is already using default port 5184.'
 $sessionId = (Get-Process -Id $PID).SessionId
 Check ((-not $HostOnly) -or (-not $ExerciseRecording)) 'Foreground capture requires the interactive desktop.'
 if (-not $HostOnly) { Check ($sessionId -ne 0) 'The native tray requires a logged-in Windows desktop.' }
@@ -55,7 +56,44 @@ function Wait-For([scriptblock]$check, [string]$description) {
     throw "Timed out waiting for $description."
 }
 function Read-Overview { Invoke-RestMethod "$origin/api/v1/daily-overview" -TimeoutSec 3 }
-function Get-Launchers { @(Get-Process -Name FocusDesk -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $launcher }) }
+function Get-Launchers {
+    foreach ($candidate in @(Get-Process -Name FocusDesk -ErrorAction SilentlyContinue)) {
+        if ($candidate.SessionId -ne $sessionId) { continue }
+        if ($candidate.Path -ieq $launcher) { $candidate; continue }
+        # An emulated process can have an empty MainModule.Path. Check the image path independently.
+        $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($candidate.Id)" -ErrorAction SilentlyContinue
+        if ($info.ExecutablePath -ieq $launcher) { $candidate }
+    }
+}
+function Show-TestDiagnostics {
+    if (-not $script:startedTestProfile) { return }
+    $profileInfo = Get-Item -LiteralPath $userData -Force -ErrorAction SilentlyContinue
+    if ($profileInfo -and $profileInfo.PSIsContainer -and -not ($profileInfo.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        $logDir = Join-Path $userData 'logs'
+        foreach ($line in @(Get-Content -LiteralPath (Join-Path $logDir 'launcher.log') -Tail 24 -ErrorAction SilentlyContinue)) {
+            if ($line -match '^\S+ ([A-Z_]{1,64})$') { Write-Host "Launcher event: $($Matches[1])" }
+        }
+        foreach ($line in @(Get-Content -LiteralPath (Join-Path $logDir 'focusdesk.log') -Tail 24 -ErrorAction SilentlyContinue)) {
+            try {
+                $record = $line | ConvertFrom-Json
+                if ($record.event -match '^[A-Z_]{1,64}$') {
+                    $code = if ($record.code -match '^[A-Z_]{1,64}$') { $record.code } else { '' }
+                    Write-Host "Host event: $($record.event) $code"
+                }
+            } catch {}
+        }
+    }
+    foreach ($proc in @(Get-CimInstance Win32_Process -Filter "Name='FocusDesk.exe' OR Name='node.exe'" -ErrorAction SilentlyContinue)) {
+        if ($proc.SessionId -eq $sessionId -and $proc.ExecutablePath -in @($launcher,$runtime)) {
+            Write-Host "Product process: $($proc.Name) PID=$($proc.ProcessId) parent=$($proc.ParentProcessId) session=$sessionId"
+        }
+    }
+    try {
+        $response = Invoke-WebRequest "$origin/api/v1/daily-overview" -UseBasicParsing -TimeoutSec 3
+        $revision = ($response.Content | ConvertFrom-Json).revision
+        Write-Host "Loopback status: HTTP $($response.StatusCode); revision present=$([bool]$revision)"
+    } catch { Write-Host 'Loopback status: no valid overview response' }
+}
 function Check-Shortcuts {
     $shell = New-Object -ComObject WScript.Shell
     foreach ($link in @($shortcut, $desktopIcon)) {
@@ -166,10 +204,14 @@ try {
     Check (-not (Test-Path -LiteralPath $shortcut)) 'Uninstall left a broken Start menu shortcut.'
     Check (-not (Test-Path -LiteralPath $desktopIcon)) 'Uninstall left a broken desktop shortcut.'
     Check (-not (Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)) 'Uninstall left the server listening.'
+    Check (-not (Get-NetTCPConnection -LocalPort 5184 -State Listen -ErrorAction SilentlyContinue)) 'The previous mailbox listener is still running.'
     foreach ($item in $files) {
         Check ((Get-FileHash -LiteralPath $item).Hash -eq $hashes[$item]) "External user data changed: $item"
     }
     Write-Host 'PASS: restart retained the task; uninstall removed the program and retained task/config/backup files.'
+} catch {
+    try { Show-TestDiagnostics } catch { Write-Host 'Product startup diagnostics unavailable.' }
+    throw
 } finally {
     try {
         if ($HostOnly) { Stop-App }

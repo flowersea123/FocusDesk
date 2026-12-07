@@ -10,6 +10,7 @@ import { chromium } from 'playwright-core';
 const [origin, evidence, fixture] = process.argv.slice(2);
 assert.equal(new URL(origin).hostname, '127.0.0.1');
 const task = 'Windows release sample task';
+const sampleSentence = /reference marker remains above the highest water line/i;
 const get = async endpoint => {
   const response = await fetch(origin + endpoint, { signal: AbortSignal.timeout(4000) });
   assert.ok(response.ok, endpoint + ' returned ' + response.status);
@@ -42,6 +43,23 @@ try {
   await page.locator('.task-title', { hasText: task }).waitFor();
   await page.screenshot({ path: path.join(evidence, 'dashboard.png') });
   console.log('PASS: Dashboard rendered, added a task from the page and retained it after reloading.');
+  const mail = await browser.newPage();
+  try {
+    const deadline = Date.now() + 8000;
+    const remaining = () => Math.max(1, deadline - Date.now());
+    const localPage = url => url.protocol === 'http:' && url.hostname === '127.0.0.1';
+    await mail.route('**/*', route => localPage(new URL(route.request().url())) ? route.continue() : route.abort());
+    await mail.goto(origin + '/mail/connect', { waitUntil: 'domcontentloaded', timeout: remaining() });
+    await mail.getByRole('button', { name: '打开邮箱组件' }).click({ timeout: remaining() });
+    await mail.waitForURL(url => localPage(url) && url.origin !== origin, { waitUntil: 'domcontentloaded', timeout: remaining() });
+    await mail.locator('body[data-mail-mode="full"]').waitFor({ timeout: remaining() });
+    const status = await mail.request.get(new URL('/api/outlook/status', mail.url()).href, { timeout: remaining(), maxRedirects: 0 });
+    assert.equal(status.status(), 200);
+    assert.equal((await status.json()).connected, false);
+    console.log('PASS: The installed Outlook component opened its full local page and reported a disconnected account.');
+  } finally {
+    await mail.close();
+  }
   if (fixture) {
     assert.equal(process.platform, 'win32');
     const recorder = page.locator('button.recorder-toggle');
@@ -68,7 +86,7 @@ try {
       const record = await waitFor('OCR of the synthetic document body', async () => {
         const { records } = await get('/api/v1/checkpoints');
         return records.find(item => item.appName?.toLowerCase() === 'coastalreader' &&
-          item.activityEvidence?.visibleLines?.some(line => /reference marker remains above the highest water line/i.test(line)));
+          item.activityEvidence?.visibleLines?.some(line => sampleSentence.test(line)));
       }, 90000);
       const review = await get('/api/v1/focus-review');
       assert.ok(review.observations.some(item => item.id === record.id), 'Synthetic excerpt missing from daily review');
@@ -77,7 +95,24 @@ try {
       }, null, 2));
       await recorder.click();
       await waitFor('stopped recorder', async () => (await get('/api/v1/recorder')).state === 'idle');
-      console.log('PASS: Dashboard started and stopped native capture; OCR of the synthetic window body reached the daily review.');
+      await page.getByRole('link', { name: 'Daily Review', exact: true }).click();
+      const day = page.getByRole('region', { name: 'Daily Review', exact: true });
+      const observationList = day.locator('details.review-evidence').filter({
+        has: page.locator('summary').filter({ hasText: /^查看(?:屏幕观察|页面记录)$/u }),
+      });
+      await observationList.locator('summary').click();
+      let visibleText = observationList.locator('li').filter({ hasText: sampleSentence }).first();
+      if (!await visibleText.count()) {
+        await day.getByRole('button', { name: '按应用查看', exact: true }).click();
+        await day.getByRole('button', { name: '查找活动', exact: true }).click();
+        await day.getByRole('searchbox', { name: '搜索活动' }).fill('reference marker');
+        visibleText = day.getByRole('region', { name: '匹配的活动内容' })
+          .locator('.overview-content-excerpt').filter({ hasText: sampleSentence }).first();
+      }
+      await visibleText.waitFor({ state: 'visible' });
+      await visibleText.scrollIntoViewIfNeeded();
+      await visibleText.screenshot({ path: path.join(evidence, 'daily-review-sample.png') });
+      console.log('PASS: Native capture stopped; the saved document sentence was visible after opening Daily Review in the browser.');
     } catch (error) {
       const status = await get('/api/v1/recorder').catch(() => ({}));
       const { records = [] } = await get('/api/v1/checkpoints').catch(() => ({}));

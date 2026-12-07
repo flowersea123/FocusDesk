@@ -159,6 +159,8 @@ jobs:
         if: ${{ !cancelled() && steps.verified.outcome == 'success' && matrix.os == 'windows-latest' }}
         timeout-minutes: 3
         run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci --prefix experiments/mail-ai --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test experiments/mail-ai/tests/package-component.test.mjs experiments/mail-ai/tests/packaged-outlook.test.mjs
