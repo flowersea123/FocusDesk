@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -13,9 +12,17 @@ const obstructed = sample => sample.fixturePresent && sample.inputDesktop === 'D
 export function observeDesktop(powershell, fixturePid, runtime) {
   const script = fileURLToPath(new URL('./capture-diagnostics.ps1', import.meta.url));
   const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-File', script,
-    '-FixturePid', String(fixturePid), '-ProductRuntime', runtime], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  const finished = once(child, 'close');
+    '-FixturePid', String(fixturePid), '-ProductRuntime', runtime], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const finished = new Promise(resolve => child.once('close', resolve));
   const lines = createInterface({ input: child.stdout });
+  // Startup/parser errors can precede the PowerShell trap. Extract location and code only.
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-8192); });
+  function exitDiagnostic() {
+    const where = /:(\d{1,6})\s+char:(\d{1,6})/i.exec(stderr);
+    const id = /FullyQualifiedErrorId\s*:\s*([A-Za-z0-9_.,-]{1,96})/.exec(stderr)?.[1] ?? 'unavailable';
+    return `The independent desktop observer exited (code ${child.exitCode}, signal ${child.signalCode}, error ${id}, location ${where ? where[1] + ':' + where[2] : 'unavailable'}).`;
+  }
   const transitions = [];
   let phase = 'before-start';
   let previous = '';
@@ -28,6 +35,23 @@ export function observeDesktop(powershell, fixturePid, runtime) {
   lines.on('line', line => {
     try {
       const sample = JSON.parse(line);
+      if (sample.observerError) {
+        const { stage, code, id, line, column } = sample.observerError;
+        if ([stage, code, id].every(value => typeof value === 'string' && /^[a-zA-Z0-9_.,-]{1,96}$/.test(value)) &&
+            Number.isInteger(line) && Number.isInteger(column)) {
+          error = `Windows desktop diagnostic failed during ${stage}: ${code} (${id}) at ${line}:${column}.`;
+        } else { error = 'The Windows desktop diagnostic reported an unspecified failure.'; }
+        return;
+      }
+      if (sample.nativePreflight) {
+        const { foreground, fixturePoint, fixturePointRoot, stopPoint, sameRootAsForeground } = sample.nativePreflight;
+        for (const surface of [foreground, fixturePoint, fixturePointRoot, stopPoint]) {
+          if (!/^[a-zA-Z0-9_. -]{1,72}$/.test(surface.executable) || !/^[a-zA-Z0-9_!#. :()-]{1,128}$/.test(surface.class)) throw Error();
+        }
+        transitions.push(JSON.stringify({ phase, physical: { foreground, fixturePoint, fixturePointRoot, stopPoint, sameRootAsForeground } }));
+        if (transitions.length > 32) transitions.shift();
+        return;
+      }
       if (![sample.foreground, sample.fixtureCenter, sample.stopButtonCenter].every(value => ownerCategories.has(value))) throw Error();
       const now = Date.now();
       if (latest && now - latest.time > 3500) { visibleSince = undefined; obstructedSince = undefined; }
@@ -46,7 +70,7 @@ export function observeDesktop(powershell, fixturePid, runtime) {
   return {
     setPhase(value) { phase = value; visibleSince = undefined; obstructedSince = undefined; },
     get latest() {
-      if (error || child.exitCode !== null || child.signalCode !== null) throw Error(error ?? 'The independent desktop observer exited.');
+      if (error || child.exitCode !== null || child.signalCode !== null) throw Error(error ?? exitDiagnostic());
       return latest && Date.now() - latest.time <= 3500 ? latest : undefined;
     },
     get visible() { return this.latest && visibleSince !== undefined && latest.time - visibleSince >= 350; },
