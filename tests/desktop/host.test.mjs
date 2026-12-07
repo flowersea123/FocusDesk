@@ -61,6 +61,21 @@ test('bundled host works with empty PATH, imports only after confirmation with b
   const origin = `http://127.0.0.1:${port}`;
   const read = async () => (await fetch(origin + '/api/v1/daily-overview')).json();
   const initial = await read(); assert.deepEqual(initial.tasks, []);
+  const preview = await fetch(origin + '/mail/preview');
+  assert.equal(preview.status, 200);
+  assert.equal(new URL(preview.url).hostname, '127.0.0.1');
+  const mailOrigin = new URL(preview.url).origin;
+  const eml = ['From: Sender <sender@example.org>', 'To: Reader <reader@example.org>',
+    'Subject: Offline package check', 'Date: Mon, 07 Dec 2026 09:00:00 +0800',
+    'Content-Type: text/plain; charset=UTF-8', '', 'Please review this email.'].join('\r\n');
+  const parsed = await fetch(mailOrigin + '/api/eml', { method: 'POST', headers: {
+    Origin: mailOrigin, 'Content-Type': 'message/rfc822' }, body: eml });
+  assert.equal(parsed.status, 200);
+  const mail = await parsed.json();
+  assert.equal(mail.subject, 'Offline package check');
+  assert.match(mail.body, /Please review/);
+  assert.ok(mail.analysisError, 'no model is enabled merely by launching the installed app');
+  assert.deepEqual((await read()).tasks, [], 'reading EML does not save tasks');
   const tasks = [{ id: 'first', title: 'PRIVATE_FIRST_TASK', status: 'todo', due_at: null }];
   const saved = await (await fetch(origin + '/api/v1/daily-overview/tasks', { method: 'PUT', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: initial.revision, tasks }) })).json();
   assert.deepEqual(saved.tasks, tasks);

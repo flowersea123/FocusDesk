@@ -1,0 +1,92 @@
+name: Windows installer
+on:
+  push:
+    branches: [release/windows-20261207]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+
+      - name: Prepare Windows build and browser test dependencies
+        run: |
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci --prefix experiments/mail-ai --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci --prefix tests/desktop/windows-smoke --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $candidates = @('C:\mingw64\bin\g++.exe','C:\msys64\ucrt64\bin\g++.exe','C:\msys64\mingw64\bin\g++.exe')
+          $cxx = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $cxx) {
+            & 'C:\msys64\usr\bin\bash.exe' -lc 'pacman -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-gcc'
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $cxx = 'C:\msys64\ucrt64\bin\g++.exe'
+          }
+          if ((& $cxx -dumpmachine) -ne 'x86_64-w64-mingw32') { throw 'Windows x64 MinGW is required.' }
+          "FOCUSDESK_TEST_CXX=$cxx" >> $env:GITHUB_ENV
+          Split-Path -Parent $cxx >> $env:GITHUB_PATH
+      - name: Build the production x64 installer and verify its digest
+        run: |
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-installer.mjs --compiler "$env:FOCUSDESK_TEST_CXX" --output release-output/FocusDesk-Setup.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash release-output/FocusDesk-Setup.exe).Hash.ToLowerInvariant()
+          $manifest = Get-Content release-output/FocusDesk-Setup.exe.manifest.json -Raw | ConvertFrom-Json
+          if ($manifest.testBuild -or $hash -ne $manifest.installerSha256) { throw 'Production installer digest mismatch.' }
+          "$hash  FocusDesk-Setup.exe" | Set-Content release-output/SHA256SUMS.txt -Encoding ascii
+      - name: Identify the runner desktop
+        id: desktop
+        run: |
+          Add-Type 'using System; using System.Runtime.InteropServices; public class QaDesktop { [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId(); [DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+          $session = (Get-Process -Id $PID).SessionId
+          $tray = $session -gt 0 -and [QaDesktop]::GetShellWindow() -ne [IntPtr]::Zero
+          $console = $tray -and $session -eq [QaDesktop]::WTSGetActiveConsoleSessionId() -and [QaDesktop]::GetForegroundWindow() -ne [IntPtr]::Zero
+          "tray=$tray" >> $env:GITHUB_OUTPUT
+          "console=$console" >> $env:GITHUB_OUTPUT
+          "Windows runner session $session with tray=$tray and foreground console=$console" >> $env:GITHUB_STEP_SUMMARY
+      - name: Test supervised startup, port collision and corrupt-data handling on Windows
+        run: node --test tests/desktop/host.test.mjs tests/desktop/logs.test.mjs
+      - name: Test native tray single instance, shutdown and crash recovery
+        if: steps.desktop.outputs.tray == 'True'
+        run: node --test tests/desktop/native.test.mjs
+      - name: Verify released installer on a fresh profile and upgrade production 0.2.0
+        env:
+          TRAY: ${{ steps.desktop.outputs.tray }}
+          CONSOLE: ${{ steps.desktop.outputs.console }}
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'FocusDesk-0.2.0-Setup.exe'
+          Invoke-WebRequest 'https://github.com/flowersea123/FocusDesk/releases/download/v0.2.0/FocusDesk-Setup.exe' -OutFile $old
+          $flags = @{ Installer='release-output/FocusDesk-Setup.exe'; DisposableWindowsUser=$true; HostOnly=($env:TRAY -ne 'True') }
+          & ./tests/desktop/windows-release-smoke.ps1 @flags
+          & ./tests/desktop/windows-release-smoke.ps1 @flags -PreviousInstaller $old -ExerciseRecording:($env:CONSOLE -eq 'True')
+          if ($env:CONSOLE -ne 'True') {
+            'Foreground window capture was unavailable on this runner. The installed dashboard was exercised through headless Edge.' >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Upload verified installer, manifest and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: FocusDesk-Windows-x64
+          if-no-files-found: error
+          path: |
+            release-output/FocusDesk-Setup.exe
+            release-output/FocusDesk-Setup.exe.manifest.json
+            release-output/SHA256SUMS.txt
+      - name: Test native Windows OCR with a generated image and no desktop sampling
+        run: node --test backend/tests/foreground-platform-windows.test.mjs

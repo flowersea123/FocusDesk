@@ -13,7 +13,7 @@ import { matchVisibleLesson, visibleCourseTopics, supportsStudySubject } from '.
 
 /** OCR uses only bytes of the already clipped image, never the window or desktop. */
 export async function readVisibleCrop(image: string, signal: AbortSignal, app?: string, sourceScope?:'visible-desktop'): Promise<{lines:string[]; document?:VisibleDocument; layout?:WindowText; rawLayout?:WindowText; privacyBlocked?:true}> {
-  if (process.platform !== 'darwin') return {lines:[]};
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return {lines:[]};
   const {recognizeWindowText} = await import('./foreground-mac/document-reader.ts');
   const [text,strict]=sourceScope==='visible-desktop'
     ? await Promise.all([recognizeWindowText(image,signal,'visible-crop'),recognizeWindowText(image,signal,'window')])

@@ -2,7 +2,8 @@ import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validateNativeBinary } from '../experiments/mail-ai/package-component.mjs';
 import {
   DEFAULT_TOOL_CACHE, ensureInnoTool, ensureNodeRuntime, fileSha256,
   INNO_TOOL, NODE_RUNTIME, regularFile, runProcess,
@@ -12,7 +13,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FIXED_FILES = [
   'backend/server.ts',
   'scripts/desktop-host.mjs', 'scripts/desktop-logs.mjs', 'scripts/desktop-paths.mjs',
-  'scripts/import-client.mjs', 'docs/WINDOWS_DESKTOP.md',
+  'scripts/import-client.mjs', 'scripts/desktop-environment.mjs', 'docs/WINDOWS_DESKTOP.md',
 ];
 const TREES = ['backend/src','backend/public','frontend/dist'];
 const FRONTEND_LICENSES = ['react','react-dom','scheduler'].map(name => ({
@@ -28,15 +29,15 @@ export function within(root, filename) {
 export function excluded(name) {
   const lower = name.toLowerCase();
   return EXCLUDED.has(lower) || lower === 'private_config.h' || lower === '.env' ||
-    lower.startsWith('.env.') || lower.endsWith('.local') || lower.endsWith('.log') ||
-    /\.(?:map|pyc|pyo|gguf|safetensors|eml|pem|key|pfx|p12)$/i.test(name) || /\.(?:test|spec)\.[^.]+$/i.test(name);
+    lower.startsWith('.env.') || lower === '.ds_store' || lower.endsWith('.app') || lower.endsWith('.local') || lower.endsWith('.log') ||
+    /\.(?:map|pyc|pyo|gguf|safetensors|eml|pem|key|pfx|p12|node|dylib|dll|exe|swift|plist)$/i.test(name) || /\.(?:test|spec)\.[^.]+$/i.test(name);
 }
 async function collectTree(root, relative, files) {
   const directory = path.join(root, relative);
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Expected a source directory: ${relative}`);
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (excluded(entry.name)) continue;
+    if (excluded(entry.name) || entry.name === 'optional-outlook') continue;
     const child = path.join(relative, entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Refusing source symlink: ${child}`);
     if (entry.isDirectory()) await collectTree(root, child, files);
@@ -58,7 +59,8 @@ export async function collectPayloadSources(projectRoot = ROOT) {
   return [...new Set(files)].sort();
 }
 
-export async function stagePayload({ projectRoot = ROOT, destination, runtime, launcher, version }) {
+export async function stagePayload({ projectRoot = ROOT, destination, runtime, launcher, version,
+  withoutOutlook = false, outlookBuilder, mailDependencies } = {}) {
   const root = path.resolve(projectRoot);
   const target = path.resolve(destination);
   for (const source of [...TREES, 'contracts','scripts','launcher','installer','docs','backend/data']) {
@@ -66,6 +68,7 @@ export async function stagePayload({ projectRoot = ROOT, destination, runtime, l
   }
   if (process.env.LOCALAPPDATA && within(path.join(process.env.LOCALAPPDATA,'FocusDesk'),target))
     throw new Error('Staging cannot be user data.');
+  if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version ?? '')) throw Error('Payload requires a numeric app version.');
   const files = await collectPayloadSources(root);
   await regularFile(runtime.executable); await regularFile(runtime.license); await regularFile(launcher);
   await mkdir(path.dirname(target), { recursive: true });
@@ -81,7 +84,26 @@ export async function stagePayload({ projectRoot = ROOT, destination, runtime, l
   await copy(runtime.license, 'runtime/LICENSE');
   await copy(launcher, 'launcher/FocusDesk.exe');
   await writeFile(path.join(target, 'package.json'), JSON.stringify({ name: 'focusdesk', version, private: true, type: 'module' }, null, 2) + '\n', { flag: 'wx' });
-  const payloadFiles = [...files, ...FRONTEND_LICENSES.map(item=>item.target),
+  const optionalFiles = [];
+  if (!withoutOutlook) {
+    const build = outlookBuilder ?? (await import(pathToFileURL(path.join(root, 'experiments/mail-ai/package-component.mjs')).href)).packageOutlook;
+    const optional = path.join(target, 'backend/optional-outlook');
+    await build({ destination: optional, projectRoot: root, platform: 'win32', arch: 'x64',
+      ...(mailDependencies ? { dependenciesDir: mailDependencies } : {}) });
+    const expected = ['THIRD-PARTY.txt', 'component-target.json', 'component.mjs', 'keyring.cjs', 'keyring.node',
+      'mail-plan-ui.js', 'outlook-ui.js', 'trial.html'].sort();
+    const entries = await readdir(optional);
+    if (JSON.stringify(entries.sort()) !== JSON.stringify(expected)) throw Error('Unexpected Outlook payload files.');
+    for (const name of expected) {
+      await regularFile(path.join(optional, name));
+      optionalFiles.push('backend/optional-outlook/' + name);
+    }
+    const metadata = JSON.parse(await readFile(path.join(optional, 'component-target.json'), 'utf8'));
+    if (metadata.format !== 1 || metadata.platform !== 'win32' || metadata.arch !== 'x64' ||
+        metadata.nativePackage !== '@napi-rs/keyring-win32-x64-msvc') throw Error('Outlook payload is not Windows x64.');
+    validateNativeBinary(await readFile(path.join(optional, 'keyring.node')), 'win32', 'x64');
+  }
+  const payloadFiles = [...files, ...optionalFiles, ...FRONTEND_LICENSES.map(item=>item.target),
     'runtime/node.exe','runtime/LICENSE','launcher/FocusDesk.exe','package.json'].sort();
   const manifest = [];
   for (const relative of payloadFiles) {
@@ -95,8 +117,15 @@ export async function stagePayload({ projectRoot = ROOT, destination, runtime, l
 export async function compileLauncher({ projectRoot = ROOT, output, compiler = 'C:\\Program Files\\mingw64\\bin\\g++.exe' }) {
   await regularFile(path.join(projectRoot, 'launcher/FocusDesk.cpp'));
   await mkdir(path.dirname(output), { recursive: true });
+  const launcherDir = path.join(projectRoot, 'launcher');
+  const compilerName = path.basename(compiler);
+  const suffix = compilerName.endsWith('.exe') ? '.exe' : '';
+  const prefix = compilerName.match(/^(.*?)(?:clang\+\+|g\+\+|c\+\+)(?:-[\d.]+)?(?:\.exe)?$/i)?.[1] ?? '';
+  const windres = path.join(path.dirname(compiler), prefix + 'windres' + suffix);
+  const iconObject = path.resolve(path.dirname(output), 'FocusDesk-icon.o');
+  await runProcess(windres, ['-i', 'FocusDesk.rc', '-O', 'coff', '-o', iconObject], { cwd: launcherDir });
   const args = ['-municode','-mwindows','-std=c++17','-static','-static-libgcc','-static-libstdc++','-pthread',
-    path.join(projectRoot,'launcher/FocusDesk.cpp'), '-o', output,
+    path.join(launcherDir, 'FocusDesk.cpp'), iconObject, '-o', output,
     '-luser32','-lshell32','-lole32','-lcomdlg32','-ladvapi32'];
   await runProcess(compiler, args, { cwd: projectRoot });
   await regularFile(output);
@@ -104,7 +133,7 @@ export async function compileLauncher({ projectRoot = ROOT, output, compiler = '
 }
 
 export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DEFAULT_TOOL_CACHE,
-                                      testUserDataDir, testAppVersion, compiler } = {}) {
+                                      testUserDataDir, testAppVersion, compiler, withoutOutlook = false, mailDependencies } = {}) {
   if (testAppVersion && !testUserDataDir) throw new Error('A test app version requires isolated test user data.');
   if (process.platform !== 'win32') throw new Error('Windows installer builds require Windows.');
   const root = path.resolve(projectRoot);
@@ -125,7 +154,7 @@ export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DE
   await mkdir(work, { recursive: true });
   const native = await compileLauncher({ projectRoot: root, output: path.join(work,'build/FocusDesk.exe'), compiler });
   const payload = await stagePayload({ projectRoot: root, destination: path.join(work,'payload'),
-    runtime, launcher: native.output, version });
+    runtime, launcher: native.output, version, withoutOutlook, mailDependencies });
   const outputDir = path.join(work, 'installer-output');
   await mkdir(outputDir);
   const args = [`/DStageDir=${payload.directory}`,`/DOutputDir=${outputDir}`,`/DAppVersion=${version}`];
@@ -141,7 +170,7 @@ export async function buildInstaller({ projectRoot = ROOT, output, cacheDir = DE
   await regularFile(built);
   const manifest = {
     format: 1, app: 'FocusDesk', version, builtAt: new Date().toISOString(),
-    platform: 'win32', architecture: 'x64', testBuild: Boolean(testUserDataDir),
+    platform: 'win32', architecture: 'x64', outlookIncluded: !withoutOutlook, testBuild: Boolean(testUserDataDir),
     runtime: { ...runtime, directory: undefined, executable: undefined, license: undefined },
     toolchain: { innoVersion: INNO_TOOL.version, innoSetupSha256: INNO_TOOL.sha256,
       innoCompilerSha256: inno.compilerSha256, launcherSourceSha256: native.sourceSha256,
@@ -181,14 +210,16 @@ async function main() {
   const args = process.argv.slice(2);
   const options = {};
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/build-installer.mjs [--output PATH/FocusDesk-Setup.exe] [--test-user-data-dir PATH] [--test-app-version X.Y.Z] [--compiler PATH]');
+    console.log('Usage: node scripts/build-installer.mjs [--output PATH/FocusDesk-Setup.exe] [--test-user-data-dir PATH] [--test-app-version X.Y.Z] [--compiler PATH] [--mail-dependencies PATH] [--without-outlook]');
     return;
   }
   for (let i=0;i<args.length;i+=2) {
+    if (args[i] === '--without-outlook') { options.withoutOutlook = true; i -= 1; continue; }
     if (!args[i+1]) throw new Error('Missing build option value.');
     if (args[i]==='--output') options.output=args[i+1];
     else if (args[i]==='--test-user-data-dir') options.testUserDataDir=args[i+1];
     else if (args[i]==='--test-app-version') options.testAppVersion=args[i+1];
+    else if (args[i]==='--mail-dependencies') options.mailDependencies=args[i+1];
     else if (args[i]==='--compiler') options.compiler=args[i+1];
     else throw new Error(`Unknown build option: ${args[i]}`);
   }

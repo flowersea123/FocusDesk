@@ -12,19 +12,20 @@
 [Setup]
 #ifdef M1TestUserDataDir
 AppId=FocusDesk.Desktop.Test.{#TestBuildId}
-AppName=FocusDesk M1 Test
+AppName=FocusDesk Test
 #else
 AppId=FocusDesk.Desktop
 AppName=FocusDesk
 #endif
 AppVersion={#AppVersion}
 AppPublisher=FocusDesk
+SetupIconFile=..\launcher\FocusDesk.ico
 DefaultDirName={localappdata}\Programs\FocusDesk
 DefaultGroupName=FocusDesk
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=
-ArchitecturesAllowed=x64os
-ArchitecturesInstallIn64BitMode=x64os
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -42,6 +43,10 @@ Uninstallable=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+
+[InstallDelete]
+; Replace this application-owned optional component as a unit; account data lives outside {app}.
+Type: filesandordirs; Name: "{app}\backend\optional-outlook"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -799,7 +799,7 @@ export function createScreenObservationService({ getTasks, getKnownDocuments = a
     const isSiteLabel = (label: string) => isBrowserChromeLabel(label) ||
       captionParts.slice(1).some(part => documentKey(part) === documentKey(label));
     const chromeLabel = browserReading && modelTitle && isSiteLabel(modelTitle);
-    if (browserReading && !native && !context?.webIdentityChecked && context?.pageTitle && process.platform === 'darwin') {
+    if (browserReading && !native && !context?.webIdentityChecked && context?.pageTitle && (process.platform === 'darwin' || process.platform === 'win32')) {
       const {readWebDocument} = await import('./foreground-mac/web-document.ts');
       native = await readWebDocument({image,app:context.appName!,pageTitle:context.pageTitle,pageKey:context.pageTitle},signal);
     }

@@ -7,8 +7,8 @@ import { bodyPassages } from './body-passages.ts';
 import { documentFromText, type WindowText } from './document-reader.ts';
 
 type Box = WindowText['boxes'][number];
-const reader = /^(?:Preview|预览|預覽|Adobe Acrobat(?: Reader)?(?: DC)?|Skim|Books|图书|圖書|SumatraPDF|Okular|Evince|Document Viewer|PDF Expert|Zotero)(?:\.exe)?$/iu;
-const editor = /^(?:Microsoft Word|Word|Pages|LibreOffice(?: Writer)?|OpenOffice(?: Writer)?|WPS(?: Office| 文字)?|TextEdit|文本编辑)(?:\.exe)?$/iu;
+const reader = /^(?:Preview|预览|預覽|Adobe Acrobat(?: Reader)?(?: DC)?|Acrobat|AcroRd32|Skim|Books|图书|圖書|SumatraPDF|Okular|Evince|Document Viewer|PDF Expert|Zotero)(?:\.exe)?$/iu;
+const editor = /^(?:Microsoft Word|Word|WINWORD|Pages|LibreOffice(?: Writer)?|OpenOffice(?: Writer)?|WPS(?: Office| 文字)?|TextEdit|文本编辑)(?:\.exe)?$/iu;
 const abstract = /^(?:abstract|摘要)\s*[:：]?$/iu;
 const section = /^(?:\d{1,2}(?:\.\d{1,2})*(?:[.)、]\s*|\s+)\p{L}|第[一二三四五六七八九十百\d]+[章节部分]\s*\p{L})/u;
 const byline = /^(?:(?:[Ww]ritten by|[Pp]ublished by|[Uu]pdated by|[Bb]y)\s+\p{Lu}[\p{L}.’'-]+\s+\p{Lu}|(?:作者|撰文|审校)\s*[:：]\s*\p{L})/u;

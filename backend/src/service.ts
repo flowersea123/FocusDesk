@@ -177,7 +177,7 @@ export function createDemoServer({ dataPath, distPath, writeTimeoutMs = 5_000, n
     monitorAi: (signal,mode) => monitorAiActivity(aiSourceFactory ? aiSourceFactory(signal) : aiSources.open(signal,mode), reviews.aiActivity, signal, now, aiPollMs, rememberNewTurns),
     now, recordAppSpan: reviews.recordAppSpan, recordCaptureGap: reviews.recordCaptureGap, flushAppSpans: reviews.flushAppSpans,
     analyze: screenObservation.foreground,
-    readWebDocument: platform === 'darwin' ? async (frame, signal) =>
+    readWebDocument: platform === 'darwin' || platform === 'win32' ? async (frame, signal) =>
       (await import('./foreground-mac/web-document.ts')).readWebDocument(frame, signal) : undefined,
     identifyDocument: async document => {
       const overview = await loader.load();

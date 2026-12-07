@@ -110,7 +110,7 @@ node experiments/mail-ai/trial.mjs
 - **本机服务。** 完成一次上述首次启动并退出后，执行 `npm run build`，再执行 `npm start`。此时[工作台](http://127.0.0.1:8787/)和[模拟屏](http://127.0.0.1:8787/simulator)均由 Hub 提供。
 - **连接电子纸。** 构建后执行 `npm run lan`，在本机[设备连接页](http://127.0.0.1:8787/connect)查看局域网地址。ESP32 通过 2.4 GHz Wi-Fi 接入与电脑互通的局域网。在设备配网页填入 Hub 地址。设备已有 Wi-Fi 配置时，可用 **Save Hub only** 更换 Hub。局域网设备可读取任务和显示快照，编辑和私有回顾走本机入口。[连接指南](docs/WINDOWS_LAN.md) · [固件与配网](firmware/focusdesk_device/README.md)
 - **导出便携目录。** 构建后执行 `npm run package:lan`。默认输出到 `.cache/releases/FocusDesk-LAN`，随包带示例任务，目标电脑需安装 Node.js 24+。再次导出可传 `-- --output <新目录>`。
-- **Windows 安装版。** 历史 v0.2.0 安装包对应 11 月 13 日的交接版本。本 README 描述当前源码；重建这一版安装包需在 Windows 上使用锁定的 Node 运行时、MinGW 与 Inno Setup。[历史发行](https://github.com/flowersea123/FocusDesk/releases/tag/v0.2.0) · [安装包构建](installer/README.md) · [Windows 数据与迁移](docs/WINDOWS_DESKTOP.md)
+- **Windows 安装版。** 0.2.1 的 `FocusDesk-Setup.exe` 自带运行环境，适用于支持 x64 程序的 Windows 10/11。从桌面或开始菜单打开工作台，点击「开始记录」后可用 Windows 系统文字识别整理窗口正文。验收流程包含安装到空白账户、从已发布的 0.2.0 升级，以及卸载后保留个人记录。[安装与使用](docs/WINDOWS_DESKTOP.md) · [安装包构建](installer/README.md) · [Windows 验收运行](https://github.com/flowersea123/FocusDesk/actions/workflows/windows-release.yml)
 
 ## 验证当前源码
 
@@ -143,4 +143,4 @@ npm run verify
 
 ## 修改记录与验证边界
 
-具体行为变化、当次检查和待验平台见根目录 [revise](revise)。新蓝白界面及整日助手的公开示例位于 [experiments/workspace-design](experiments/workspace-design) 和 [experiments/day-assistant](experiments/day-assistant)。Windows 历史安装包与当前源码不是同一版本；当前平台支持和人工验证条件见上文。
+具体行为变化和各平台的实测范围见根目录 [revise](revise)。新蓝白界面及整日助手的公开示例位于 [experiments/workspace-design](experiments/workspace-design) 和 [experiments/day-assistant](experiments/day-assistant)。

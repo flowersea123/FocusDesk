@@ -1,0 +1,173 @@
+# Run in a disposable Windows desktop account. QA modules are installed with
+# npm ci --prefix tests/desktop/windows-smoke --ignore-scripts before this check.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [Parameter(Mandatory)][switch]$DisposableWindowsUser,
+    [string]$PreviousInstaller,
+    [string]$Manifest,
+    [switch]$ExerciseRecording,
+    [switch]$HostOnly
+)
+$ErrorActionPreference = 'Stop'
+if (-not $DisposableWindowsUser -or $env:OS -ne 'Windows_NT') { throw 'A disposable Windows user is required.' }
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+if (-not $Manifest) { $Manifest = "$Installer.manifest.json" }
+$release = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
+function Check($ok, [string]$message) { if (-not $ok) { throw $message } }
+Check ((-not $release.testBuild) -and $release.payload.Count -gt 0) 'A production release manifest is required.'
+Check ((Get-FileHash -LiteralPath $Installer).Hash -eq $release.installerSha256) 'Incorrect production installer hash.'
+if ($PreviousInstaller) {
+    $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path
+    Check ((Get-FileHash -LiteralPath $PreviousInstaller).Hash -eq '949d06ea8564a62842d24f2ba92a30a6a6220006d2fed576cfadbdf610d950d5') 'Expected the released 0.2.0 installer.'
+}
+$app = Join-Path $env:LOCALAPPDATA 'Programs\FocusDesk'
+$userData = Join-Path $env:LOCALAPPDATA 'FocusDesk'
+$launcher = Join-Path $app 'launcher\FocusDesk.exe'
+$runtime = Join-Path $app 'runtime\node.exe'
+$uninstall = Join-Path $app 'unins000.exe'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'FocusDesk.lnk'
+$desktopIcon = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'FocusDesk.lnk'
+foreach ($item in @($app, $userData, $shortcut, $desktopIcon,
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FocusDesk.Desktop_is1',
+    'HKCU:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\FocusDesk.Desktop_is1')) {
+    Check (-not (Test-Path -LiteralPath $item)) "Existing FocusDesk state found at $item. Use a new Windows user."
+}
+Check (-not (Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)) 'Default port 8787 is occupied.'
+$sessionId = (Get-Process -Id $PID).SessionId
+Check ((-not $HostOnly) -or (-not $ExerciseRecording)) 'Foreground capture requires the interactive desktop.'
+if (-not $HostOnly) { Check ($sessionId -ne 0) 'The native tray requires a logged-in Windows desktop.' }
+$origin = 'http://127.0.0.1:8787'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('FocusDesk-release-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+Write-Host "Release evidence: $work"
+function Run-Setup([string]$exe, [string]$log) {
+    $argsList = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/LOG="' + (Join-Path $work $log) + '"'))
+    $result = Start-Process -FilePath $exe -ArgumentList $argsList -Wait -PassThru
+    Check ($result.ExitCode -eq 0) "Installer command failed ($($result.ExitCode)); see $log."
+}
+function Wait-For([scriptblock]$check, [string]$description) {
+    $deadline = (Get-Date).AddSeconds(45)
+    do {
+        try { if (& $check) { return } } catch {}
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    throw "Timed out waiting for $description."
+}
+function Read-Overview { Invoke-RestMethod "$origin/api/v1/daily-overview" -TimeoutSec 3 }
+function Get-Launchers { @(Get-Process -Name FocusDesk -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $launcher }) }
+function Check-Shortcuts {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($link in @($shortcut, $desktopIcon)) {
+        Check (Test-Path -LiteralPath $link) "Missing installed shortcut $link"
+        $target = $shell.CreateShortcut($link)
+        Check ($target.TargetPath -ieq $launcher -and -not $target.Arguments) "Unexpected shortcut target $link"
+    }
+}
+function Start-App {
+    Check-Shortcuts
+    if ($HostOnly) {
+        $info = New-Object System.Diagnostics.ProcessStartInfo
+        $info.FileName = $runtime
+        $info.Arguments = '"' + (Join-Path $app 'scripts\desktop-host.mjs') + '"'
+        $info.WorkingDirectory = $app
+        $info.UseShellExecute = $false
+        $info.RedirectStandardInput = $true
+        $info.CreateNoWindow = $true
+        $script:testHost = [Diagnostics.Process]::Start($info)
+        Wait-For { -not $script:testHost.HasExited -and (Read-Overview).revision } 'installed host startup'
+        return $script:testHost.Id
+    }
+    Start-Process -FilePath $shortcut
+    Wait-For { (Read-Overview).revision -and @(Get-Launchers).Count -eq 1 } 'normal startup from the production shortcut'
+    return @(Get-Launchers)[0].Id
+}
+function Stop-App {
+    if ($HostOnly) {
+        if ($script:testHost -and -not $script:testHost.HasExited) {
+            $script:testHost.StandardInput.WriteLine('STOP')
+            $script:testHost.StandardInput.Close()
+            Check ($script:testHost.WaitForExit(20000) -and $script:testHost.ExitCode -eq 0) 'Installed host shutdown failed.'
+        }
+    } else {
+        $stop = Start-Process -FilePath $launcher -ArgumentList '--shutdown' -Wait -PassThru
+        Check ($stop.ExitCode -eq 0) 'Graceful shutdown failed.'
+    }
+}
+$ownedInstall = $false
+try {
+    if ($PreviousInstaller) {
+        Run-Setup $PreviousInstaller 'old-install.log'
+        $ownedInstall = $true
+        $oldPid = Start-App
+        $legacy = @{ id = 'legacy-retain'; title = 'Legacy release sample task'; status = 'todo'; due_at = $null }
+        $body = @{ revision = (Read-Overview).revision; tasks = @($legacy) } | ConvertTo-Json -Depth 5
+        $saved = Invoke-RestMethod "$origin/api/v1/daily-overview/tasks" -Method Put -Headers @{Origin=$origin} -ContentType 'application/json' -Body $body
+        Check ($saved.tasks[0].id -eq 'legacy-retain') 'Could not write the old release task.'
+        if ($HostOnly) { Stop-App }
+    }
+    Run-Setup $Installer 'install.log'
+    $ownedInstall = $true
+    if ($PreviousInstaller) {
+        Check (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) 'Upgrade left the old launcher running.'
+    }
+    foreach ($entry in $release.payload) {
+        $filename = Join-Path $app $entry.path
+        Check ((Get-FileHash -LiteralPath $filename).Hash -eq $entry.sha256) "Installed payload differs: $($entry.path)"
+    }
+    Check ((Get-Content -LiteralPath (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version -eq $release.version) 'Installed version mismatch.'
+    $firstPid = Start-App
+    if ($PreviousInstaller) {
+        Check ((Read-Overview).tasks[0].id -eq 'legacy-retain') 'Upgrading lost the old release task.'
+        Write-Host "PASS: production v0.2.0 upgraded to $($release.version) and retained the original task (host-only: $HostOnly)."
+    } else {
+        Check (@((Read-Overview).tasks).Count -eq 0) 'A fresh installation must start with no tasks.'
+    }
+    if (-not $HostOnly) {
+        $log = Join-Path $userData 'logs\launcher.log'
+        $opens = @(Select-String -LiteralPath $log -SimpleMatch 'OPEN_DASHBOARD').Count
+        Start-Process -FilePath $desktopIcon
+        Wait-For { @(Select-String -LiteralPath $log -SimpleMatch 'OPEN_DASHBOARD').Count -gt $opens -and @(Get-Launchers).Count -eq 1 } 'duplicate shortcut activation'
+        Check (@(Get-Launchers)[0].Id -eq $firstPid) 'Duplicate shortcut did not reuse the existing launcher.'
+        Write-Host 'PASS: both production shortcuts share one native tray instance.'
+    }
+
+    $browserScript = Join-Path $PSScriptRoot 'windows-smoke\browser.mjs'
+    $browserArgs = @($browserScript, $origin, $work)
+    if ($ExerciseRecording) {
+        $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+        if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+        $fixture = Join-Path $work 'CoastalReader.exe'
+        & $csc /nologo /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$fixture" (Join-Path $PSScriptRoot 'windows-smoke\CoastalReader.cs')
+        Check ($LASTEXITCODE -eq 0) 'Synthetic Windows Forms document failed to compile.'
+        $browserArgs += $fixture
+    }
+    & $runtime @browserArgs
+    Check ($LASTEXITCODE -eq 0) 'Installed frontend browser acceptance failed.'
+    Write-Host 'PASS: installed files match the release manifest and both shortcut targets are correct.'
+    $backup = Join-Path $userData 'backups\qa-sample.txt'
+    [IO.File]::WriteAllText($backup,'Synthetic backup')
+    $files = @($backup, (Join-Path $userData 'config\focusdesk.config.json'), (Join-Path $userData 'data\tasks.json'))
+    $hashes = @{}
+    foreach ($item in $files) { $hashes[$item] = (Get-FileHash -LiteralPath $item).Hash }
+    Stop-App
+    $nextPid = Start-App
+    Check ($firstPid -ne $nextPid -and ((Read-Overview).tasks.title -contains 'Windows release sample task')) 'Restart lost the saved task.'
+    if ($HostOnly) { Stop-App }
+    Run-Setup $uninstall 'uninstall.log'
+    $ownedInstall = $false
+    Wait-For { @(Get-Launchers).Count -eq 0 -and -not (Test-Path -LiteralPath $launcher) } 'running uninstall'
+    Check (-not (Test-Path -LiteralPath $shortcut)) 'Uninstall left a broken Start menu shortcut.'
+    Check (-not (Test-Path -LiteralPath $desktopIcon)) 'Uninstall left a broken desktop shortcut.'
+    Check (-not (Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)) 'Uninstall left the server listening.'
+    foreach ($item in $files) {
+        Check ((Get-FileHash -LiteralPath $item).Hash -eq $hashes[$item]) "External user data changed: $item"
+    }
+    Write-Host 'PASS: restart retained the task; uninstall removed the program and retained task/config/backup files.'
+    Move-Item -LiteralPath $userData -Destination (Join-Path $work 'retained-profile')
+} finally {
+    if ($HostOnly) { Stop-App }
+    if ($ownedInstall -and (Test-Path -LiteralPath $uninstall)) {
+        Run-Setup $uninstall 'cleanup.log'
+    }
+}

@@ -8,6 +8,7 @@ import { createConnection } from 'node:net';
 import { ensureDesktopData } from '../backend/src/desktop-data.ts';
 import { loadRuntimeOptions } from '../backend/src/runtime-options.ts';
 import { parseDailyOverviewText } from '../contracts/daily-overview.ts';
+import { desktopEnvironment } from './desktop-environment.mjs';
 import { desktopPaths } from './desktop-paths.mjs';
 import { createDesktopLogger } from './desktop-logs.mjs';
 import { createImportClient } from './import-client.mjs';
@@ -20,7 +21,7 @@ const emit = line => process.stdout.write(line + '\n');
 let child, imports, logger = () => true, stopping = false, initialized = false, startupTimer;
 let errorCode = 'BACKEND_EXIT', childExit;
 const input = createInterface({ input: process.stdin });
-const safeEnv = { ...process.env }; delete safeEnv.NODE_OPTIONS; delete safeEnv.NODE_PATH;
+let safeEnv = { ...process.env }; delete safeEnv.NODE_OPTIONS; delete safeEnv.NODE_PATH;
 
 function finish(code) {
   clearTimeout(startupTimer); input.close(); process.stdin.destroy(); process.exitCode = code;
@@ -69,6 +70,7 @@ try {
   if (!logger('APPLICATION_START', { version: String(metadata.version), runtime: process.versions.node })) throw Error('LOG_WRITE_FAILED');
   await access(path.join(paths.dist, 'index.html'));
   await ensureDesktopData(paths.userRoot);
+  safeEnv = await desktopEnvironment(paths.userRoot);
   if (stopping) throw Error('STOPPED');
   const options = await loadRuntimeOptions(paths.appRoot, ['--config', paths.configPath]);
   // Windows can permit overlapping wildcard/specific-address TCP bindings.
@@ -124,7 +126,7 @@ try {
 } catch (error) {
   if (stopping) { finish(0); }
   else {
-  const code = ['RUNTIME_MISMATCH', 'RUNTIME_VERSION', 'PORT_IN_USE'].includes(error.message) ? error.message :
+  const code = ['RUNTIME_MISMATCH', 'RUNTIME_VERSION', 'PORT_IN_USE', 'CONFIG_INVALID'].includes(error.message) ? error.message :
     error.code === 'IMPORT_INVALID_SOURCE' ? 'DATA_INVALID' : /configuration/i.test(error.message) ? 'CONFIG_INVALID' : 'USER_DATA_UNAVAILABLE';
   fail(code);
   }

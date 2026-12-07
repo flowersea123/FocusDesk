@@ -7,11 +7,11 @@ import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } from 'node:fs/promi
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { collectPayloadSources } from '../../scripts/build-installer.mjs';
+import { collectPayloadSources, compileLauncher } from '../../scripts/build-installer.mjs';
+import { DEFAULT_TOOL_CACHE, NODE_RUNTIME } from '../../scripts/fetch-runtime.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const RUNTIME = path.join(ROOT, '.cache/m1-toolchain/node-v24.16.0-win-x64/node.exe');
-const NATIVE = path.join(ROOT, '.cache/m1-native/launcher/FocusDesk.exe');
+const RUNTIME = path.join(DEFAULT_TOOL_CACHE, `node-v${NODE_RUNTIME.version}-win-x64/node.exe`);
 const nativeOnly = { skip: process.platform !== 'win32' && 'Requires the native Windows tray launcher and Job Objects' };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(check, timeout = 20000) {
@@ -36,7 +36,8 @@ async function setup(t) {
     await mkdir(path.dirname(path.join(app, file)), { recursive: true }); await copyFile(path.join(ROOT, file), path.join(app, file));
   }
   await mkdir(path.join(app, 'runtime'), { recursive: true }); await copyFile(RUNTIME, path.join(app, 'runtime/node.exe'));
-  await mkdir(path.join(app, 'launcher'), { recursive: true }); const executable = path.join(app, 'launcher/FocusDesk.exe'); await copyFile(NATIVE, executable);
+  const executable = path.join(app, 'launcher/FocusDesk.exe');
+  await compileLauncher({ projectRoot: ROOT, output: executable, compiler: process.env.FOCUSDESK_TEST_CXX });
   await mkdir(path.join(user, 'config'), { recursive: true }); const port = await freePort();
   await writeFile(path.join(user, 'config/focusdesk.config.json'), JSON.stringify({ host: '0.0.0.0', port }));
   function launch(extra = []) {

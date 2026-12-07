@@ -29,7 +29,8 @@ test('maps foreground pages across title changes, bounds visible titles and disc
   t.after(()=>session.close());
   const first = await session.capture(control.signal), second = await session.capture(control.signal);
   assert.equal(first.pageTitle.length,160);
-  assert.deepEqual(Object.keys(first).sort(), ['app','image','pageKey','pageTitle']);
+  assert.deepEqual(Object.keys(first).sort(), ['app','image','pageKey','pageTitle','windowTitle']);
+  assert.equal(first.windowTitle,first.pageTitle);
   assert.match(first.pageKey,/^[a-f0-9]{64}$/);
   assert.notEqual(first.pageKey,second.pageKey);
   await session.close(); await session.close();

@@ -14,7 +14,7 @@ const x11Script = path.join(directory, 'x11.py');
 const MAX_RESPONSE = 1_410_000;
 const failed = (message: string) => ({ supported: false, message });
 type Support = { supported: boolean; message: string };
-type Frame = { image: string; app: string; pageKey: string; pageTitle?: string };
+type Frame = { image: string; app: string; pageKey: string; pageTitle?: string; windowTitle?: string };
 type Options = { signal: AbortSignal; onStop: (reason?:string) => void };
 type PlatformResult = Frame | AppOnlySample | null;
 type PlatformSession = { capture(signal: AbortSignal, rules?:readonly AppCaptureRule[]): Promise<PlatformResult>; close(): Promise<void> };
@@ -75,7 +75,8 @@ function parseFrame(raw: unknown): PlatformResult {
     throw new Error('前台窗口返回的 JPEG 无效。');
   }
   const pageKey = createHash('sha256').update(JSON.stringify([row.windowId, row.app, row.pageTitle])).digest('hex');
-  return { image:row.image, app:row.app, pageKey, pageTitle:[...row.pageTitle].slice(0,160).join('') };
+  const title = [...row.pageTitle].slice(0,160).join('');
+  return { image:row.image, app:row.app, pageKey, pageTitle:title, windowTitle:title };
 }
 
 // A ready message is emitted by the native indicator only after its Stop button is visible.

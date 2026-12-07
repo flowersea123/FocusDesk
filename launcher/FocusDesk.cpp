@@ -259,11 +259,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     CloseHandle(instanceMutex); return existing ? 0 : 1;
   }
   WNDCLASSW klass{}; klass.lpfnWndProc = procedure; klass.hInstance = instance; klass.lpszClassName = windowClass.c_str();
+  klass.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
   if (!RegisterClassW(&klass)) return 1;
   windowHandle = CreateWindowExW(0, windowClass.c_str(), L"FocusDesk", WS_OVERLAPPED, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
   if (!windowHandle) return 1;
   tray.cbSize = sizeof(tray); tray.hWnd = windowHandle; tray.uID = 1; tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-  tray.uCallbackMessage = TRAY; tray.hIcon = LoadIconW(nullptr, IDI_APPLICATION); lstrcpynW(tray.szTip, L"FocusDesk — 右键打开菜单", 128);
+  tray.uCallbackMessage = TRAY; tray.hIcon = klass.hIcon; lstrcpynW(tray.szTip, L"FocusDesk — 右键打开菜单", 128);
   if (!Shell_NotifyIconW(NIM_ADD, &tray)) {
     logEvent("TRAY_UNAVAILABLE"); tell(L"无法创建 FocusDesk 托盘图标，因此没有启动后台服务。请检查 Windows 通知区域后重新启动。", true);
     DestroyWindow(windowHandle); ReleaseMutex(instanceMutex); CloseHandle(instanceMutex); return 1;

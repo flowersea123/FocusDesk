@@ -9,7 +9,7 @@ type Box = { text: string; x: number; y: number; height: number; width?: number;
 export type WindowText = { width: number; height: number; boxes: Box[] };
 export const browserAddressText = (text: string) => text.trim().replace(/^(?:[-—–·]+|(?:[×✕X]\s+)?[°○◯])\s+/u,'').replace(/\s*\/\s*/gu,'/');
 const script = fileURLToPath(new URL('./paper-header.js', import.meta.url));
-const presentationApp = /^(?:Microsoft PowerPoint|PowerPoint|Keynote|WPS(?: Office)?|WPS 演示|LibreOffice Impress)$/iu;
+const presentationApp = /^(?:Microsoft PowerPoint|PowerPoint|POWERPNT|Keynote|WPS(?: Office)?|WPS 演示|wpp|LibreOffice Impress)(?:\.exe)?$/iu;
 
 function documentTitle(frame: ForegroundFrame) {
   const namedFile = materialWindowTitle(frame.pageTitle, frame.app);
@@ -46,6 +46,8 @@ export function documentFromText(title: string, isPresentation: boolean, { width
 }
 
 export function recognizeWindowText(image: string, signal?: AbortSignal, mode: 'window'|'visible-crop' = 'window'): Promise<WindowText | undefined> {
+  if (process.platform === 'win32') return import('../foreground-platform/windows-text.ts').then(({recognizeWindowsText}) => recognizeWindowsText(image,signal));
+  if (process.platform !== 'darwin') return Promise.resolve(undefined);
   return new Promise(resolve => {
     const child = execFile('/usr/bin/osascript', ['-l', 'JavaScript', script, mode], {
       timeout: 5500, killSignal: 'SIGKILL', maxBuffer: 120_000, signal,

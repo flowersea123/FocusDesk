@@ -92,7 +92,6 @@ async function ensureChecksumFile(cacheDir, fetchImpl) {
 }
 
 export async function ensureNodeRuntime({ cacheDir = DEFAULT_TOOL_CACHE, fetchImpl = fetch } = {}) {
-  if (process.platform !== 'win32') throw new Error('Windows runtime extraction requires Windows.');
   cacheDir = path.resolve(cacheDir);
   await ensureChecksumFile(cacheDir, fetchImpl);
   const archive = await verifiedDownload({ url: NODE_RUNTIME.url,
@@ -115,9 +114,15 @@ export async function ensureNodeRuntime({ cacheDir = DEFAULT_TOOL_CACHE, fetchIm
         `$entry=$z.GetEntry('node-v24.16.0-win-x64/'+$name); if(-not $entry){throw 'Missing official Node entry'}; ` +
         `[IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $env:FD_NODE_DESTINATION $name),$false) } ` +
         `} finally {$z.Dispose()}`;
-      await runProcess('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {
-        env: { ...process.env, FD_NODE_ARCHIVE: archive, FD_NODE_DESTINATION: staging },
-      });
+      if (process.platform === 'win32') {
+        await runProcess('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {
+          env: { ...process.env, FD_NODE_ARCHIVE: archive, FD_NODE_DESTINATION: staging },
+        });
+      } else {
+        // The archive is checksum-verified; select only the two pinned files.
+        const prefix = `node-v${NODE_RUNTIME.version}-win-x64/`;
+        await runProcess('unzip', ['-j', archive, prefix + 'node.exe', prefix + 'LICENSE', '-d', staging]);
+      }
       if (await fileSha256(path.join(staging, 'node.exe')) !== NODE_RUNTIME.executableSha256)
         throw new Error('Extracted official node.exe hash mismatch.');
       await rename(staging, runtimeDir);
@@ -134,10 +139,13 @@ export async function ensureNodeRuntime({ cacheDir = DEFAULT_TOOL_CACHE, fetchIm
     throw new Error('Runtime node.exe does not match the pinned official release.');
   if (await fileSha256(license) !== NODE_RUNTIME.licenseSha256)
     throw new Error('Runtime LICENSE does not match the pinned official release.');
-  const { stdout } = await runProcess(executable, ['-p', "process.version+' '+process.platform+' '+process.arch"]);
-  if (stdout.trim() !== 'v24.16.0 win32 x64') throw new Error('Extracted runtime version/architecture mismatch.');
+  if (process.platform === 'win32') {
+    const { stdout } = await runProcess(executable, ['-p', "process.version+' '+process.platform+' '+process.arch"]);
+    if (stdout.trim() !== `v${NODE_RUNTIME.version} win32 x64`) throw new Error('Extracted runtime version/architecture mismatch.');
+  }
   return { directory: runtimeDir, executable, license,
     archiveSha256: NODE_RUNTIME.sha256, executableSha256: NODE_RUNTIME.executableSha256,
+    executionVerified: process.platform === 'win32',
     licenseSha256: await fileSha256(license), version: NODE_RUNTIME.version,
     url: NODE_RUNTIME.url, checksumsUrl: NODE_RUNTIME.checksumsUrl };
 }

@@ -11,13 +11,15 @@ import { promisify } from 'node:util';
 
 test(
   'the installed Outlook component can be started without a developer checkout, account or network login',
-  { skip: process.platform !== 'darwin' && 'macOS distribution' },
+  { skip: !['darwin', 'win32'].includes(process.platform) && 'Windows/macOS distribution' },
   async (t) => {
     const root = await mkdtemp(path.join(tmpdir(), 'focusdesk-packaged-mail-'));
     const target = path.join(root, 'Mail component');
     t.after(() => rm(root, { recursive: true, force: true }));
-    const build = fileURLToPath(new URL('../package-macos.mjs', import.meta.url));
+    const build = fileURLToPath(new URL('../package-component.mjs', import.meta.url));
     await promisify(execFile)(process.execPath, [build, target]);
+    const native = await import(pathToFileURL(path.join(target, 'keyring.cjs')).href);
+    assert.equal(typeof native.default.AsyncEntry, 'function', 'packaged vault addon must load before any account is used');
     const state = process.env.FOCUSDESK_OUTLOOK_DATA_DIR;
     process.env.FOCUSDESK_OUTLOOK_DATA_DIR = path.join(root, 'empty-account');
     t.after(() => {
